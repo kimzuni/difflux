@@ -53,7 +53,11 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── schemas.ts        # Zod runtime schemas for domain & LLM models
 │   │   ├── guards.ts         # Type guard wrappers & ScanConfig validator
 │   │   └── json.ts           # Markdown fence stripper & LLM JSON response parser
-│   ├── orchestrator/         # FSM pipeline & scan metrics collector
+│   ├── orchestrator/         # FSM pipeline & scan metrics collector + `index.ts` barrel
+│   │   ├── index.ts          # Public barrel re-exporting orchestrator modules
+│   │   ├── fsm.ts            # Recon->Graph->Scan->Verify->Compile->Report FSM runner
+│   │   ├── verify.ts         # Targeted `difflux verify` pipeline & seed helpers
+│   │   └── metrics.ts        # Stage timing, token usage & A/B metrics.json collector
 │   ├── scanners/             # Subprocess wrappers & parsers + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting scanners
 │   │   ├── spawn.ts          # Timeout-bounded Bun.spawn runner
@@ -84,7 +88,10 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── index.ts          # Public barrel re-exporting compiler modules
 │   │   ├── nuclei-yaml.ts    # Single/multi-step Confirmed finding to Nuclei v3 YAML compiler
 │   │   └── validator.ts      # Template disk writer & `nuclei -validate` runner
-│   └── reporter/             # Markdown & JSON report writers
+│   └── reporter/             # Markdown & JSON report writers + `index.ts` barrel
+│       ├── index.ts          # Public barrel re-exporting reporter modules
+│       ├── markdown.ts       # Severity-sorted report.md renderer
+│       └── writer.ts         # report.md & report.json disk writer
 ├── tests/                    # Unit & integration tests (`bun run test`)
 │   ├── cli.test.ts           # CLI arg parsing & doctor diagnostics tests
 │   ├── guards.test.ts        # Domain runtime type guard & LLM JSON parser tests
@@ -97,6 +104,8 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   ├── ai-client.test.ts     # OpenAI-compatible LLM client retry & fallback tests
 │   ├── planner.test.ts       # Multi-step AI chaining planner & AuthContext update tests
 │   ├── compiler.test.ts      # Nuclei v3 YAML compiler & real `nuclei -validate` tests
+│   ├── orchestrator.test.ts  # Full 6-stage FSM pipeline & metrics.json integration tests
+│   ├── reporter.test.ts      # Markdown & JSON report renderer/writer tests
 │   └── graph.test.ts         # Attack Surface Graph builder, scorer & AI serializer tests
 ├── package.json
 ├── tsconfig.json

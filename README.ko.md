@@ -1,0 +1,126 @@
+# difflux
+
+[English](./README.md) | **한국어**
+
+실제 HTTP Baseline 응답과 차분(Differential)을 비교해 오탐을 걸러내고, 확정된 취약점을 재사용 가능한
+[Nuclei](https://github.com/projectdiscovery/nuclei) v3 YAML 템플릿으로 컴파일하는 블랙박스 웹 보안 진단 CLI입니다.
+
+`difflux`는 `nmap`, `katana`, `nuclei` 결과를 하나의 공격 표면 그래프로 정리한 뒤, 정상 응답과 실제 프로브
+응답의 차이를 확인해 확정된 건만 리포트와 Nuclei YAML 템플릿으로 남깁니다.
+
+> [!CAUTION]
+> 본인이 소유하거나 서면으로 사전 허가를 받은 대상에만 `difflux`를 실행하세요.
+
+## 빠른 시작
+
+```bash
+bun install
+bun run dev:doctor
+bun run dev -- scan --target http://localhost:8080 --no-ai
+```
+
+단일 번들로 빌드해서 실행할 수도 있습니다.
+
+```bash
+bun run build
+bun dist/index.js scan --target http://localhost:8080 --no-ai
+```
+
+## 동작 방식
+
+```text
+nmap + katana  -->  Attack Surface Graph  -->  targeted nuclei (-tags)
+                                                      |
+report.md / json  <--  Nuclei YAML compiler  <--  Differential HTTP Verifier
+                                                  (heuristics + optional LLM)
+```
+
+1. **정찰 및 그래프 구성**: `nmap` 서비스 정보와 `katana` 크롤링 결과를 합쳐 중복과 정적 파일을 제거하고,
+   파라미터·HTTP 메서드·관리자/인증 키워드 기준으로 점검 우선순위를 매깁니다.
+2. **차분 HTTP 검증**: 프로브를 보내기 전에 정상 응답(상태 코드, 본문 길이, 지연 시간, HTML/JSON 구조 해시)을
+   먼저 기록합니다. 반사 토큰, 오류 지표, 응답 지연, 상태·구조 변화 같은 명확한 차이가 확인된 경우에만
+   `Confirmed`로 분류합니다.
+3. **Nuclei YAML 컴파일**: 확정된 단일 요청이나 다단계 토큰·쿠키 체인을 `templates/difflux-*.yaml`로 저장하고,
+   `nuclei -validate -duc`로 문법까지 확인합니다.
+4. **코드 레벨 가드레일**: 모든 아웃바운드 요청과 리다이렉트는 `assertInScope`(호스트, 서브도메인, CIDR, 포트,
+   IP 우회 차단), `assertNonDestructivePayload`, 동시성 제한을 거칩니다.
+
+## 사용법
+
+### 결정론적 모드 (`--no-ai`)
+
+LLM 없이 `nmap`, `katana`, 기술 스택 기반 `nuclei`, 기본 차분 프로브만으로 실행합니다.
+
+```bash
+bun run dev -- scan --target http://localhost:8080 --no-ai
+```
+
+### 하이브리드 모드 (Ollama / OpenAI 호환 API)
+
+OpenAI 호환 `/v1/chat/completions` 엔드포인트를 연결하면 다단계 인증·토큰 체이닝 가설까지 함께 검증합니다.
+
+```bash
+export LLM_BASE_URL="http://localhost:11434"
+export LLM_MODEL="qwen2.5:14b"
+export LLM_API_KEY="sk-..." # 로컬 Ollama 사용 시 생략 가능
+
+bun run dev -- scan --target http://localhost:8080
+```
+
+> [!NOTE]
+> `LLM_BASE_URL`이 비어 있거나 연결에 실패해도 스캔을 멈추지 않고 `--no-ai` 모드로 자동 전환됩니다.
+
+### 패치 후 재검증 (`verify`)
+
+컴파일된 템플릿이나 특정 URL을 대상으로 빠르게 다시 확인합니다.
+
+```bash
+bun run dev -- verify --target http://localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
+```
+
+> [!WARNING]
+> `--template`에는 직접 확인한 로컬 YAML 파일만 지정하세요. 외부 템플릿에는 임의의 호스트나 요청 대상이 포함될
+> 수 있습니다.
+
+### 주요 옵션
+
+| 옵션                  | 설명                                             | 기본값             |
+| --------------------- | ------------------------------------------------ | ------------------ |
+| `-t, --target <url>`  | 대상 URL 또는 호스트 (`scan`, `verify` 필수)     | -                  |
+| `--no-ai`             | LLM 호출 없이 결정론적 모드로만 실행             | `false`            |
+| `-o, --output <dir>`  | 리포트, 메트릭, 템플릿 저장 경로                 | `./difflux-output` |
+| `--cookie <k=v>`      | 요청에 넣을 쿠키 (여러 번 지정 가능)             | `[]`               |
+| `--header <Key: Val>` | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)      | `{}`               |
+| `--concurrency <n>`   | 동시 HTTP 프로브 최대 수                         | `5`                |
+| `--timeout <ms>`      | 요청 및 외부 스캐너 타임아웃 (ms)                | `10000`            |
+| `--template <path>`   | 로컬 Nuclei YAML 템플릿 경로 (`verify` 전용)     | -                  |
+
+## 결과물 구조
+
+```text
+difflux-output/
+├── report.md                # 심각도순 리포트, 차분 근거, 재현용 curl, 대응 방안
+├── report.json              # 자동화 연동용 JSON 리포트
+├── metrics.json             # 단계별 소요 시간, 프로브·가설 수, 토큰 사용량, 오탐 통계
+└── templates/
+    └── difflux-*.yaml       # Confirmed 결과에서 생성·검증된 Nuclei v3 템플릿
+```
+
+## 요구 사항
+
+- [Bun](https://bun.sh) `>= 1.4.5`
+- `PATH`에 설치된 바이너리:
+  + `nmap`
+  + `katana`
+  + `nuclei`
+
+`bun run dev:doctor`를 실행하면 바이너리 설치 여부와 `LLM_BASE_URL` 연결 상태를 바로 확인할 수 있습니다.
+
+## 개발 명령어
+
+```bash
+bun run test         # 단위 및 통합 테스트
+bun run typecheck    # 타입 체크
+bun run lint:eslint  # ESLint 검사
+bun run build        # dist/index.js 번들 빌드
+```

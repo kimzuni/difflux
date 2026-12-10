@@ -1,0 +1,87 @@
+import {
+	buildAttackSurfaceGraph,
+} from "@/graph/index.ts";
+import {
+	runNucleiScan,
+	type SubprocessRunner,
+} from "@/scanners/index.ts";
+import {
+	type EndpointNode,
+	type ScanConfig,
+	type VulnerabilityFinding,
+} from "@/types/index.ts";
+import {
+	assertInScope,
+	type FetchLike,
+	runHeuristicVerification,
+} from "@/verifier/index.ts";
+
+
+
+/** Optional dependency overrides for `runVerifyPipeline`. */
+export interface VerifyPipelineDependencies {
+	runCmd?: SubprocessRunner;
+	fetchFn?: FetchLike;
+}
+
+
+
+/** Merges `config.headers` with a `Cookie` header assembled from `config.cookies`. */
+export function buildHeadersWithCookies(config: ScanConfig): Record<string, string> {
+	const headers: Record<string, string> = { ...config.headers };
+	if (config.cookies.length > 0 && !Object.keys(headers).some((k) => k.toLowerCase() === "cookie")) {
+		headers.Cookie = config.cookies.join("; ");
+	}
+	return headers;
+}
+
+/** Synthesizes a seed `EndpointNode` from the user-supplied target URL when crawlers return no endpoints. */
+export function buildSeedEndpoint(targetUrl: string): EndpointNode {
+	const parsed = new URL(targetUrl);
+	return {
+		id: `GET:${parsed.origin}${parsed.pathname}`,
+		url: parsed.toString(),
+		method: "GET",
+		path: parsed.pathname || "/",
+		queryParams: [...new Set(parsed.searchParams.keys())],
+		formFields: [],
+		headers: {},
+		authRequired: false,
+		attackSurfaceScore: 0,
+		tags: [],
+		source: "manual",
+	};
+}
+
+/** Runs targeted verification for `difflux verify` using either a specific Nuclei template or deterministic heuristics. */
+export async function runVerifyPipeline(
+	config: ScanConfig,
+	templatePath?: string,
+	deps: VerifyPipelineDependencies = {},
+): Promise<{ findings: VulnerabilityFinding[]; warnings: string[] }> {
+	const targetUrl = assertInScope(config.target, config.scope);
+
+	if (templatePath?.trim()) {
+		const res = await runNucleiScan(targetUrl.toString(), {
+			templatePath: templatePath.trim(),
+			timeoutMs: config.timeoutMs,
+			headers: config.headers,
+			cookies: config.cookies,
+			runCmd: deps.runCmd,
+		});
+		return { findings: res.findings, warnings: res.warnings };
+	}
+
+	const graph = buildAttackSurfaceGraph({
+		target: targetUrl.toString(),
+		endpoints: [buildSeedEndpoint(targetUrl.toString())],
+	});
+	const res = await runHeuristicVerification(graph, {
+		scope: config.scope,
+		concurrency: config.concurrency,
+		timeoutMs: config.timeoutMs,
+		headers: buildHeadersWithCookies(config),
+		fetchFn: deps.fetchFn,
+	});
+	return { findings: res.findings, warnings: res.warnings };
+}

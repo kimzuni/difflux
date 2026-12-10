@@ -138,7 +138,7 @@ function buildProgram(onParsed?: (result: ParsedCliOptions) => void): Command {
 			.command("verify")
 			.description("Verify a target using a specific Nuclei template or differential probe")
 			.requiredOption("-t, --target <url>", "Target URL or host")
-			.option("--template <path>", "Nuclei YAML template path"),
+			.option("--template <path>", "Trusted local Nuclei YAML template path"),
 	).action((opts: SharedFlagValues) => {
 		onParsed?.(toOptions("verify", opts));
 	});

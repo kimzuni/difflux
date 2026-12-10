@@ -49,6 +49,7 @@ export interface AiPlannerResult {
 	findings: VulnerabilityFinding[];
 	updatedGraph: AttackSurfaceGraph;
 	hypothesesProposed: number;
+	probesExecuted: number;
 	fallbackUsed: boolean;
 	usage: LLMTokenUsage;
 	warnings: string[];
@@ -106,6 +107,7 @@ export async function runAiPlanner(
 			findings: [],
 			updatedGraph: graph,
 			hypothesesProposed: 0,
+			probesExecuted: 0,
 			fallbackUsed: planResult.fallbackUsed,
 			usage: planResult.usage,
 			warnings,
@@ -115,6 +117,7 @@ export async function runAiPlanner(
 	const hypotheses = planResult.plan.hypotheses.slice(0, maxHypotheses);
 	const findings: VulnerabilityFinding[] = [];
 	const discoveredAuth: AuthContext[] = [];
+	let probesExecuted = 0;
 
 	for (const hypothesis of hypotheses) {
 		try {
@@ -124,6 +127,7 @@ export async function runAiPlanner(
 				headers: options.headers,
 				fetchFn: options.fetchFn,
 			});
+			probesExecuted++;
 			warnings.push(...res.warnings);
 			if (res.authContext) {
 				discoveredAuth.push(res.authContext);
@@ -146,6 +150,7 @@ export async function runAiPlanner(
 		findings,
 		updatedGraph,
 		hypothesesProposed: hypotheses.length,
+		probesExecuted,
 		fallbackUsed: false,
 		usage: planResult.usage,
 		warnings,

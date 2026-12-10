@@ -1,1 +1,128 @@
 # difflux
+
+**English** | [한국어](./README.ko.md)
+
+Differential black-box web pentest CLI that verifies findings against a live HTTP baseline and compiles confirmed
+issues into reusable [Nuclei](https://github.com/projectdiscovery/nuclei) v3 YAML templates.
+
+`difflux` runs `nmap`, `katana`, and `nuclei` into a deduplicated attack surface graph, checks every probe against
+a recorded baseline response, and turns confirmed findings into deterministic YAML templates you can re-run in
+milliseconds.
+
+> [!CAUTION]
+> Only run `difflux` against targets you own or have explicit written authorization to test.
+
+## Quick Start
+
+```bash
+bun install
+bun run dev:doctor
+bun run dev -- scan --target http://localhost:8080 --no-ai
+```
+
+Or build the standalone bundle:
+
+```bash
+bun run build
+bun dist/index.js scan --target http://localhost:8080 --no-ai
+```
+
+## How It Works
+
+```text
+nmap + katana  -->  Attack Surface Graph  -->  targeted nuclei (-tags)
+                                                      |
+report.md / json  <--  Nuclei YAML compiler  <--  Differential HTTP Verifier
+                                                  (heuristics + optional LLM)
+```
+
+1. **Recon & Graph**: Merges `nmap` services and `katana` endpoints, drops static assets, and ranks endpoints by
+   parameters, HTTP method, and auth/admin keywords.
+2. **Differential Verification**: Records a baseline response (status, body length, latency, normalized HTML/JSON
+   structure hash) before sending probes. Findings are marked `Confirmed` only when a measurable delta appears
+   (reflection token, error indicator, latency jump, or status/structure transition).
+3. **Closed-Loop Compilation**: Serializes `Confirmed` findings (including multi-step token/cookie chains) into
+   Nuclei v3 templates under `templates/difflux-*.yaml` and checks syntax with `nuclei -validate -duc`.
+4. **Hardcoded Guardrails**: Every outbound request and redirect passes `assertInScope` (host, subdomain, CIDR, port,
+   IP-obfuscation checks), `assertNonDestructivePayload`, and a bounded concurrency limiter.
+
+## Usage
+
+### Deterministic mode (`--no-ai`)
+
+No external LLM calls. Uses `nmap`, `katana`, stack-mapped `nuclei`, and deterministic probes:
+
+```bash
+bun run dev -- scan --target http://localhost:8080 --no-ai
+```
+
+### Hybrid mode (Ollama / OpenAI-compatible API)
+
+Point `difflux` at any `/v1/chat/completions` endpoint to propose and verify multi-step HTTP chains:
+
+```bash
+export LLM_BASE_URL="http://localhost:11434"
+export LLM_MODEL="qwen2.5:14b"
+export LLM_API_KEY="sk-..." # optional for local Ollama
+
+bun run dev -- scan --target http://localhost:8080
+```
+
+> [!NOTE]
+> If `LLM_BASE_URL` is unset, unreachable, or returns invalid JSON, `difflux` falls back to `--no-ai` heuristics and
+> finishes the scan.
+
+### Re-verify a finding (`verify`)
+
+Re-run a compiled template (or direct heuristic checks) after patching:
+
+```bash
+bun run dev -- verify --target http://localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
+```
+
+> [!WARNING]
+> Only pass trusted local YAML files to `--template`. Third-party templates can define arbitrary host headers or
+> targets.
+
+### CLI Options
+
+| Flag                  | Description                                            | Default            |
+| --------------------- | ------------------------------------------------------ | ------------------ |
+| `-t, --target <url>`  | Target URL or host (required for `scan` and `verify`)  | -                  |
+| `--no-ai`             | Run deterministic mode only (skip LLM calls)           | `false`            |
+| `-o, --output <dir>`  | Directory for reports, metrics, and templates          | `./difflux-output` |
+| `--cookie <k=v>`      | Cookie header entry (repeatable)                       | `[]`               |
+| `--header <Key: Val>` | Custom HTTP header (repeatable)                        | `{}`               |
+| `--concurrency <n>`   | Max concurrent outbound HTTP probes                    | `5`                |
+| `--timeout <ms>`      | Request and scanner subprocess timeout in ms           | `10000`            |
+| `--template <path>`   | Trusted local Nuclei YAML template (`verify` only)     | -                  |
+
+## Output Layout
+
+```text
+difflux-output/
+├── report.md                # Severity-sorted findings, diff evidence, curl PoCs, remediations
+├── report.json              # Structured JSON report
+├── metrics.json             # Stage timings, probe/hypothesis counts, token usage, FP stats
+└── templates/
+    └── difflux-*.yaml       # Validated Nuclei v3 templates for Confirmed findings
+```
+
+## Requirements
+
+- [Bun](https://bun.sh) `>= 1.4.5`
+- External binaries in `PATH`:
+  + `nmap`
+  + `katana`
+  + `nuclei`
+
+Run `bun run dev:doctor` to check installed binaries and `LLM_BASE_URL` connectivity.
+
+## Development
+
+```bash
+bun run test         # Run unit and integration tests
+bun run typecheck    # Type-check with Bun
+bun run lint:eslint  # Lint TypeScript sources
+bun run build        # Bundle into dist/index.js
+```

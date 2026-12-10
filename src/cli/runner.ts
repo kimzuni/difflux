@@ -1,6 +1,11 @@
 import chalk from "chalk";
 
 import {
+	runScanPipeline,
+	runVerifyPipeline,
+} from "@/orchestrator/index.ts";
+
+import {
 	DIFFLUX_VERSION,
 	getUsageText,
 	parseCliArgs,
@@ -38,16 +43,33 @@ export async function runCli(argv: string[]): Promise<number> {
 			case "scan": {
 				const config = buildScanConfig(options);
 				console.log(
-					`[difflux] scan initialized for ${config.target} (mode=${config.noAi ? "deterministic" : "ai-hybrid"}, output=${config.outputDir})`,
+					chalk.bold(`[difflux] Starting scan for ${config.target}`)
+					+ ` (mode=${config.noAi ? "deterministic" : "ai-hybrid"}, output=${config.outputDir})`,
 				);
-				console.log("[difflux] Recon/Scan orchestrator pipeline is not implemented yet (scheduled for M1-M4).");
+				const result = await runScanPipeline(config);
+				console.log(
+					`${chalk.green("[DONE]")} Confirmed=${result.metrics.counts.confirmed}, `
+					+ `Suspected=${result.metrics.counts.suspected}, `
+					+ `Templates=${result.compiledTemplates.length}, `
+					+ `Reports=${result.reportPaths.join(", ") || result.metricsPath}`,
+				);
+				for (const warn of result.warnings) {
+					console.warn(`${chalk.yellow("[WARN]")} ${warn}`);
+				}
 				return 0;
 			}
 			case "verify": {
 				const config = buildScanConfig(options);
 				const templateNote = options.templatePath ? ` using template ${options.templatePath}` : "";
-				console.log(`[difflux] verify initialized for ${config.target}${templateNote}`);
-				console.log("[difflux] Differential verifier & Nuclei verification are scheduled for M2-M3.");
+				console.log(chalk.bold(`[difflux] Verifying ${config.target}${templateNote}`));
+				const result = await runVerifyPipeline(config, options.templatePath);
+				const confirmed = result.findings.filter((f) => f.status === "Confirmed").length;
+				console.log(
+					`${chalk.green("[DONE]")} Findings=${result.findings.length} (Confirmed=${confirmed})`,
+				);
+				for (const warn of result.warnings) {
+					console.warn(`${chalk.yellow("[WARN]")} ${warn}`);
+				}
 				return 0;
 			}
 		}
