@@ -5,8 +5,12 @@ import {
 import {
 	type ServiceNode,
 } from "@/types/index.ts";
-
-import { runSubprocess, type SubprocessRunner } from "./spawn.ts";
+import {
+	evaluateSubprocessResult,
+	getErrorMessage,
+	runSubprocess,
+	type SubprocessRunner,
+} from "@/utils/index.ts";
 
 
 
@@ -163,18 +167,13 @@ export async function runNmapScan(
 
 	try {
 		const res = await runCmd(args, timeoutMs);
-		const warnings: string[] = [];
-		if (res.timedOut) {
-			warnings.push(`nmap timed out after ${timeoutMs}ms for ${targetHost}`);
-		}
-		if (res.exitCode !== 0 && !res.stdout.trim()) {
-			warnings.push(`nmap exited with code ${res.exitCode}: ${res.stderr.trim() || "no output"}`);
+		const { warnings, hasUsableOutput } = evaluateSubprocessResult("nmap", targetHost, res, timeoutMs);
+		if (!hasUsableOutput) {
 			return { services: [], warnings };
 		}
 		const services = parseNmapXml(res.stdout, targetHost);
 		return { services, warnings };
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		return { services: [], warnings: [`nmap execution failed: ${message}`] };
+		return { services: [], warnings: [`nmap execution failed: ${getErrorMessage(error)}`] };
 	}
 }

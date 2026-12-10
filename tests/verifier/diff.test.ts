@@ -10,8 +10,8 @@ import {
 	type TargetScope,
 } from "@/types/index.ts";
 import {
-	buildCurlCommand,
-	computeStructureHash,
+	classifyDifferentialResult,
+	computeDifferentialMetrics,
 	ScopeViolationError,
 	verifyDifferentialProbe,
 } from "@/verifier/index.ts";
@@ -54,8 +54,7 @@ beforeAll(() => {
 			}
 
 			if (url.pathname === "/slow") {
-				const delay = url.searchParams.get("probe") === "1";
-				if (delay) {
+				if (url.searchParams.get("probe") === "1") {
 					await Bun.sleep(100);
 				}
 				return new Response(JSON.stringify({ ok: true }), {
@@ -166,19 +165,47 @@ describe("differential HTTP verifier", () => {
 		expect(caught).toBeInstanceOf(ScopeViolationError);
 	});
 
-	it("computes stable structure hashes and generates shell-escaped curl commands", () => {
-		const h1 = computeStructureHash("{\"id\":1,\"name\":\"a\"}", "application/json");
-		const h2 = computeStructureHash("{\"id\":999,\"name\":\"zzz\"}", "application/json");
-		expect(h1).toBe(h2);
+	it("classifies status/length structure changes and server error transitions accurately", () => {
+		expect(classifyDifferentialResult(
+			{ statusDelta: -203, lengthDelta: 20, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: false, matchedIndicators: [] },
+			403,
+			200,
+		).status).toBe("Suspected");
 
-		const cmd = buildCurlCommand({
-			method: "POST",
-			url: "http://app.local/api?q=a'b",
-			headers: { "Content-Type": "application/json" },
-			body: "{\"x\":\"1'2\"}",
+		expect(classifyDifferentialResult(
+			{ statusDelta: 0, lengthDelta: 250, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: false, matchedIndicators: [] },
+			200,
+			200,
+		).status).toBe("Suspected");
+
+		const serverErr = classifyDifferentialResult(
+			{ statusDelta: 300, lengthDelta: 40, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: false, matchedIndicators: [] },
+			200,
+			500,
+		);
+		expect(serverErr.status).toBe("Confirmed");
+		expect(serverErr.reason).toContain("server error transition");
+	});
+
+	it("computes differential metrics excluding indicators already present in baseline", () => {
+		const baseline = {
+			body: "Welcome error-baseline",
+			snapshot: { status: 200, bodyLength: 22, latencyMs: 10, structureHash: "h1", headers: {} },
+		};
+		const probe = {
+			body: "Welcome error-baseline and NEW_SQL_ERR difflux_tok",
+			snapshot: { status: 500, bodyLength: 50, latencyMs: 35, structureHash: "h2", headers: {} },
+		};
+
+		const diff = computeDifferentialMetrics(baseline, probe, {
+			reflectionToken: "difflux_tok",
+			expectedIndicators: ["error-baseline", "new_sql_err", "  "],
 		});
-		expect(cmd).toContain("-X POST");
-		expect(cmd).toContain("'Content-Type: application/json'");
-		expect(cmd).toContain("'http://app.local/api?q=a'\\''b'");
+		expect(diff.statusDelta).toBe(300);
+		expect(diff.lengthDelta).toBe(28);
+		expect(diff.latencyDeltaMs).toBe(25);
+		expect(diff.structureHashChanged).toBe(true);
+		expect(diff.reflectionMatched).toBe(true);
+		expect(diff.matchedIndicators).toEqual(["new_sql_err"]);
 	});
 });

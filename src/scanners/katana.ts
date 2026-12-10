@@ -4,11 +4,15 @@ import {
 	type EndpointNode,
 	type HttpMethod,
 } from "@/types/index.ts";
-
 import {
+	appendHeaderFlags,
+	evaluateSubprocessResult,
+	getErrorMessage,
+	getHeaderCaseInsensitive,
+	parseJsonlWithSchema,
 	runSubprocess,
 	type SubprocessRunner,
-} from "./spawn.ts";
+} from "@/utils/index.ts";
 
 
 
@@ -126,37 +130,12 @@ function extractFormFields(reqBody?: string, resBody?: string): string[] {
 	return [...fields];
 }
 
-function getHeaderCaseInsensitive(headers: Record<string, string> | undefined, name: string): string | undefined {
-	if (!headers) return undefined;
-	const target = name.toLowerCase();
-	for (const [k, v] of Object.entries(headers)) {
-		if (k.toLowerCase() === target) {
-			return v;
-		}
-	}
-	return undefined;
-}
-
 /** Parses `katana -jsonl` stdout into filtered `EndpointNode` entries, skipping static assets and malformed lines. */
 export function parseKatanaJsonl(jsonl: string): EndpointNode[] {
 	const endpoints: EndpointNode[] = [];
-	const lines = jsonl.split(/\r?\n/);
+	const items = parseJsonlWithSchema(jsonl, KatanaLineSchema);
 
-	for (const line of lines) {
-		const trimmed = line.trim();
-		if (!trimmed) continue;
-
-		let raw: unknown;
-		try {
-			raw = JSON.parse(trimmed);
-		} catch {
-			continue;
-		}
-
-		const parsed = KatanaLineSchema.safeParse(raw);
-		if (!parsed.success) continue;
-
-		const { request, response } = parsed.data;
+	for (const { request, response } of items) {
 		if (isStaticAssetUrl(request.endpoint)) {
 			continue;
 		}
@@ -207,26 +186,16 @@ export async function runKatanaScan(
 	if (options.depth !== undefined && Number.isInteger(options.depth) && options.depth > 0) {
 		args.push("-d", String(options.depth));
 	}
-	for (const [k, v] of Object.entries(options.headers ?? {})) {
-		args.push("-H", `${k}: ${v}`);
-	}
-	if (options.cookies && options.cookies.length > 0) {
-		args.push("-H", `Cookie: ${options.cookies.join("; ")}`);
-	}
+	appendHeaderFlags(args, options.headers, options.cookies);
 
 	try {
 		const res = await runCmd(args, timeoutMs);
-		const warnings: string[] = [];
-		if (res.timedOut) {
-			warnings.push(`katana timed out after ${timeoutMs}ms for ${targetUrl}`);
-		}
-		if (res.exitCode !== 0 && !res.stdout.trim()) {
-			warnings.push(`katana exited with code ${res.exitCode}: ${res.stderr.trim() || "no output"}`);
+		const { warnings, hasUsableOutput } = evaluateSubprocessResult("katana", targetUrl, res, timeoutMs);
+		if (!hasUsableOutput) {
 			return { endpoints: [], warnings };
 		}
 		return { endpoints: parseKatanaJsonl(res.stdout), warnings };
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		return { endpoints: [], warnings: [`katana execution failed: ${message}`] };
+		return { endpoints: [], warnings: [`katana execution failed: ${getErrorMessage(error)}`] };
 	}
 }

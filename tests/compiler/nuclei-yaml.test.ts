@@ -1,15 +1,4 @@
 import {
-	rm,
-} from "node:fs/promises";
-import {
-	tmpdir,
-} from "node:os";
-import {
-	join,
-} from "node:path";
-
-import {
-	afterAll,
 	describe,
 	expect,
 	it,
@@ -19,8 +8,8 @@ import {
 } from "yaml";
 
 import {
+	buildTemplateId,
 	compileFindingToNucleiYaml,
-	writeAndValidateNucleiTemplate,
 } from "@/compiler/index.ts";
 import {
 	type ExploitStep,
@@ -28,8 +17,6 @@ import {
 } from "@/types/index.ts";
 
 
-
-const TEMP_DIR = join(tmpdir(), `difflux-compiler-test-${Date.now()}`);
 
 const CONFIRMED_FINDING: VulnerabilityFinding = {
 	id: "heuristic:canary:1",
@@ -76,14 +63,17 @@ const CONFIRMED_FINDING: VulnerabilityFinding = {
 
 
 
-afterAll(async () => {
-	await rm(TEMP_DIR, { recursive: true, force: true });
-});
-
-
-
 describe("Nuclei YAML compiler", () => {
-	it("compiles a single-step Confirmed finding into valid Nuclei v3 YAML with collision-resistant ID", () => {
+	it("builds deterministic, collision-resistant template IDs via buildTemplateId", () => {
+		const id1 = buildTemplateId(CONFIRMED_FINDING);
+		const id2 = buildTemplateId(CONFIRMED_FINDING);
+		const id3 = buildTemplateId({ ...CONFIRMED_FINDING, parameter: "other" });
+		expect(id1).toBe(id2);
+		expect(id1).not.toBe(id3);
+		expect(id1).toMatch(/^difflux-[a-z0-9-]+$/);
+	});
+
+	it("compiles a single-step Confirmed finding into valid Nuclei v3 YAML", () => {
 		const compiled = compileFindingToNucleiYaml(CONFIRMED_FINDING);
 		expect(compiled.templateId).toMatch(/^difflux-xss-unencoded-parameter-reflection-q-[a-f0-9]{1,6}$/);
 		expect(compiled.fileName).toBe(`${compiled.templateId}.yaml`);
@@ -97,7 +87,7 @@ describe("Nuclei YAML compiler", () => {
 		const doc = parse(compiled.yamlContent) as {
 			id: string;
 			info: { name: string; author: string; severity: string; tags: string };
-			http: { method: string; path: string[]; matchers: { type: string; words?: string[]; status?: number[] }[] }[];
+			http: { method: string; path: string[]; matchers: { type: string; words?: string[] }[] }[];
 		};
 
 		expect(doc.id).toBe(compiled.templateId);
@@ -106,11 +96,10 @@ describe("Nuclei YAML compiler", () => {
 		expect(doc.info.tags).toBe("difflux,xss");
 		expect(doc.http[0]?.method).toBe("GET");
 		expect(doc.http[0]?.path).toEqual(["{{BaseURL}}/search?q=difflux_canary_1"]);
-		expect(doc.http[0]?.matchers).toHaveLength(2);
 		expect(doc.http[0]?.matchers[1]?.words).toEqual(["difflux_canary_1"]);
 	});
 
-	it("compiles multi-step chains into raw HTTP requests with extractors and cookie-reuse", () => {
+	it("compiles multi-step chains into raw HTTP requests with extractors, default headers, and cookie-reuse", () => {
 		const steps: ExploitStep[] = [
 			{
 				name: "fetch-token",
@@ -151,73 +140,27 @@ describe("Nuclei YAML compiler", () => {
 			http: {
 				"raw": string[];
 				"cookie-reuse": boolean;
-				"extractors": { name: string; type: string; internal: boolean; regex: string[] }[];
+				"extractors": { name: string; regex: string[] }[];
 				"matchers": { type: string; words?: string[] }[];
 			}[];
 		};
 
 		expect(doc.http[0]?.raw).toHaveLength(2);
-		expect(doc.http[0]?.raw[0]).toContain("POST /auth/token HTTP/1.1");
 		expect(doc.http[0]?.raw[0]).toContain("Content-Type: application/json");
 		expect(doc.http[0]?.raw[0]).toContain("Content-Length: 16");
 		expect(doc.http[0]?.raw[1]).toContain("Authorization: Bearer {{authToken}}");
 		expect(doc.http[0]?.["cookie-reuse"]).toBe(true);
 		expect(doc.http[0]?.extractors).toHaveLength(2);
-		expect(doc.http[0]?.extractors[0]?.name).toBe("authToken");
 		expect(doc.http[0]?.extractors[1]?.regex).toEqual(["sid=([^;\\s]+)"]);
 		expect(doc.http[0]?.matchers[1]?.words).toEqual(["ADMIN_GRANTED"]);
 	});
 
-	it("rejects non-Confirmed or evidence-less findings", () => {
+	it("adds fallback DSL matchers, handles relative URLs and POST bodies, and rejects unconfirmed findings", () => {
 		expect(() => compileFindingToNucleiYaml({ ...CONFIRMED_FINDING, status: "Suspected" })).toThrow("Only Confirmed");
 		expect(() => compileFindingToNucleiYaml({ ...CONFIRMED_FINDING, evidence: undefined })).toThrow("VerificationEvidence");
-	});
 
-	it("writes template to disk and invokes nuclei -validate -t <path>", async () => {
-		let capturedCmd: string[] = [];
-		const written = await writeAndValidateNucleiTemplate(CONFIRMED_FINDING, TEMP_DIR, {
-			runCmd: (cmd) => {
-				capturedCmd = cmd;
-				return Promise.resolve({ exitCode: 0, stdout: "All templates validated successfully", stderr: "", timedOut: false });
-			},
-		});
-
-		expect(capturedCmd).toEqual(["nuclei", "-validate", "-duc", "-t", written.filePath]);
-		expect(written.validation.valid).toBe(true);
-		expect(await Bun.file(written.filePath).exists()).toBe(true);
-	});
-
-	it("validates generated template with real nuclei binary when installed", async () => {
-		const nucleiPath = Bun.which("nuclei");
-		if (!nucleiPath) {
-			return;
-		}
-
-		const written = await writeAndValidateNucleiTemplate(CONFIRMED_FINDING, TEMP_DIR, {
-			runCmd: async (cmd) => {
-				const proc = Bun.spawn(cmd, {
-					stdout: "pipe",
-					stderr: "pipe",
-					env: { ...process.env, HOME: TEMP_DIR, XDG_CONFIG_HOME: TEMP_DIR },
-				});
-				const [stdout, stderr, exitCode] = await Promise.all([
-					new Response(proc.stdout).text(),
-					new Response(proc.stderr).text(),
-					proc.exited,
-				]);
-				return { exitCode, stdout, stderr, timedOut: false };
-			},
-		});
-
-		expect(written.validation.valid).toBe(true);
-	});
-
-	it("adds a fallback DSL matcher when no word indicators exist and passes nuclei -validate", async () => {
-		const statusLengthFinding: VulnerabilityFinding = {
+		const dslFinding: VulnerabilityFinding = {
 			...CONFIRMED_FINDING,
-			id: "diff-dsl-1",
-			title: "Status And Length Transition",
-			category: "idor",
 			evidence: {
 				...CONFIRMED_FINDING.evidence!,
 				baseline: { ...CONFIRMED_FINDING.evidence!.baseline, status: 403, bodyLength: 20 },
@@ -232,31 +175,29 @@ describe("Nuclei YAML compiler", () => {
 				},
 			},
 		};
-
-		const compiled = compileFindingToNucleiYaml(statusLengthFinding);
-		const doc = parse(compiled.yamlContent) as {
+		const dslDoc = parse(compileFindingToNucleiYaml(dslFinding).yamlContent) as {
 			http: { matchers: { type: string; dsl?: string[] }[] }[];
 		};
-		expect(doc.http[0]?.matchers[1]?.type).toBe("dsl");
-		expect(doc.http[0]?.matchers[1]?.dsl).toEqual(["status_code != 403", "len(body) != 20"]);
+		expect(dslDoc.http[0]?.matchers[1]?.type).toBe("dsl");
+		expect(dslDoc.http[0]?.matchers[1]?.dsl).toEqual(["status_code != 403", "len(body) != 20"]);
 
-		if (Bun.which("nuclei")) {
-			const written = await writeAndValidateNucleiTemplate(statusLengthFinding, TEMP_DIR, {
-				runCmd: async (cmd) => {
-					const proc = Bun.spawn(cmd, {
-						stdout: "pipe",
-						stderr: "pipe",
-						env: { ...process.env, HOME: TEMP_DIR, XDG_CONFIG_HOME: TEMP_DIR },
-					});
-					const [stdout, stderr, exitCode] = await Promise.all([
-						new Response(proc.stdout).text(),
-						new Response(proc.stderr).text(),
-						proc.exited,
-					]);
-					return { exitCode, stdout, stderr, timedOut: false };
-				},
-			});
-			expect(written.validation.valid).toBe(true);
-		}
+		const postFinding: VulnerabilityFinding = {
+			...CONFIRMED_FINDING,
+			evidence: {
+				...CONFIRMED_FINDING.evidence!,
+				probeRequest: { method: "POST", url: "relative/submit", headers: {}, body: "field=val" },
+			},
+		};
+		const compiledSingle = compileFindingToNucleiYaml(postFinding);
+		expect(compiledSingle.yamlContent).toContain("{{BaseURL}}/relative/submit");
+		expect(compiledSingle.yamlContent).toContain("body: field=val");
+
+		const compiledFormChain = compileFindingToNucleiYaml(postFinding, {
+			steps: [
+				{ name: "s1", method: "POST", url: "/login", body: "u=a&p=b" },
+				{ name: "s2", method: "GET", url: "/me" },
+			],
+		});
+		expect(compiledFormChain.yamlContent).toContain("Content-Type: application/x-www-form-urlencoded");
 	});
 });

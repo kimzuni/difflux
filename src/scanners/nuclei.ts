@@ -8,14 +8,19 @@ import {
 	type VulnerabilityCategory,
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
+import {
+	appendHeaderFlags,
+	evaluateSubprocessResult,
+	getErrorMessage,
+	nonEmpty,
+	parseJsonlWithSchema,
+	runSubprocess,
+	type SubprocessRunner,
+} from "@/utils/index.ts";
 
 import {
 	resolveNucleiTags,
 } from "./nuclei-tags.ts";
-import {
-	runSubprocess,
-	type SubprocessRunner,
-} from "./spawn.ts";
 
 
 
@@ -92,31 +97,12 @@ function inferCategory(tags: string[]): VulnerabilityCategory {
 	return "nuclei";
 }
 
-function nonEmpty(value?: string): string | undefined {
-	const trimmed = value?.trim();
-	return trimmed && trimmed.length > 0 ? trimmed : undefined;
-}
-
 /** Parses `nuclei -jsonl` stdout into `VulnerabilityFinding` entries, skipping malformed lines. */
 export function parseNucleiJsonl(jsonl: string): VulnerabilityFinding[] {
 	const findings: VulnerabilityFinding[] = [];
-	const lines = jsonl.split(/\r?\n/);
+	const items = parseJsonlWithSchema(jsonl, NucleiLineSchema);
 
-	for (const line of lines) {
-		const trimmed = line.trim();
-		if (!trimmed) continue;
-
-		let raw: unknown;
-		try {
-			raw = JSON.parse(trimmed);
-		} catch {
-			continue;
-		}
-
-		const parsed = NucleiLineSchema.safeParse(raw);
-		if (!parsed.success) continue;
-
-		const item = parsed.data;
+	for (const item of items) {
 		const endpointUrl = nonEmpty(item["matched-at"]) ?? nonEmpty(item.host);
 		if (!endpointUrl) continue;
 
@@ -158,27 +144,16 @@ export async function runNucleiScan(
 	} else if (tags.length > 0) {
 		args.push("-tags", tags.join(","));
 	}
-
-	for (const [k, v] of Object.entries(options.headers ?? {})) {
-		args.push("-H", `${k}: ${v}`);
-	}
-	if (options.cookies && options.cookies.length > 0) {
-		args.push("-H", `Cookie: ${options.cookies.join("; ")}`);
-	}
+	appendHeaderFlags(args, options.headers, options.cookies);
 
 	try {
 		const res = await runCmd(args, timeoutMs);
-		const warnings: string[] = [];
-		if (res.timedOut) {
-			warnings.push(`nuclei timed out after ${timeoutMs}ms for ${targetUrl}`);
-		}
-		if (res.exitCode !== 0 && !res.stdout.trim()) {
-			warnings.push(`nuclei exited with code ${res.exitCode}: ${res.stderr.trim() || "no output"}`);
+		const { warnings, hasUsableOutput } = evaluateSubprocessResult("nuclei", targetUrl, res, timeoutMs);
+		if (!hasUsableOutput) {
 			return { findings: [], tags, warnings };
 		}
 		return { findings: parseNucleiJsonl(res.stdout), tags, warnings };
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		return { findings: [], tags, warnings: [`nuclei execution failed: ${message}`] };
+		return { findings: [], tags, warnings: [`nuclei execution failed: ${getErrorMessage(error)}`] };
 	}
 }

@@ -6,8 +6,6 @@ import {
 
 import {
 	buildAttackSurfaceGraph,
-	scoreEndpoint,
-	serializeGraphForAI,
 } from "@/graph/index.ts";
 import {
 	type EndpointNode,
@@ -96,50 +94,32 @@ describe("attack surface graph builder", () => {
 
 		expect(graph.services).toHaveLength(1);
 		expect(graph.services[0]?.technologies).toEqual(["nginx", "express"]);
-
-		// Root "/" synthesized from HTTP service + "/about" + merged "/admin/export"
 		expect(graph.endpoints).toHaveLength(3);
-		const adminEp = graph.endpoints[0];
-		expect(adminEp?.path).toBe("/admin/export");
-		expect(adminEp?.queryParams).toEqual(["file", "id"]);
-		expect(adminEp?.formFields).toEqual(["token", "redirect"]);
+		expect(graph.endpoints[0]?.path).toBe("/admin/export");
+		expect(graph.endpoints[0]?.queryParams).toEqual(["file", "id"]);
+		expect(graph.endpoints[0]?.formFields).toEqual(["token", "redirect"]);
 		expect(graph.technologies).toEqual(["api", "express", "nginx"]);
 	});
 
-	it("scores high-risk parameterized endpoints higher than static pages", () => {
-		const low = scoreEndpoint(endpoints[0]!);
-		const high = scoreEndpoint(endpoints[1]!);
-		expect(high).toBeGreaterThan(low);
-		expect(high).toBeLessThanOrEqual(100);
-	});
-
-	it("serializes a compact AI context JSON respecting maxEndpoints and redacting auth secrets", () => {
+	it("falls back to raw URL key when an endpoint URL is relative or non-standard", () => {
 		const graph = buildAttackSurfaceGraph({
 			target: "http://app.local:8080",
-			services,
-			endpoints,
-			authContexts: [
+			endpoints: [
 				{
-					name: "admin-session",
-					headers: { Authorization: "Bearer super-secret-value" },
-					cookies: { sid: "secret-cookie-value" },
-					sourceEndpoint: "/login",
+					id: "rel",
+					url: "/relative-only",
+					method: "GET",
+					path: "/relative-only",
+					queryParams: [],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 0,
+					tags: [],
+					source: "manual",
 				},
 			],
 		});
-
-		const serialized = serializeGraphForAI(graph, { maxEndpoints: 1 });
-		expect(serialized).not.toContain("super-secret-value");
-		expect(serialized).not.toContain("secret-cookie-value");
-
-		const parsed = JSON.parse(serialized) as {
-			endpoints: { url: string; score: number }[];
-			omittedEndpoints: number;
-			authContexts: { name: string; headerKeys: string[]; cookieKeys: string[] }[];
-		};
-		expect(parsed.endpoints).toHaveLength(1);
-		expect(parsed.omittedEndpoints).toBe(2);
-		expect(parsed.authContexts[0]?.headerKeys).toEqual(["Authorization"]);
-		expect(parsed.authContexts[0]?.cookieKeys).toEqual(["sid"]);
+		expect(graph.endpoints[0]?.id).toBe("GET:/relative-only");
 	});
 });

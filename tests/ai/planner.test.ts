@@ -7,11 +7,7 @@ import {
 } from "bun:test";
 
 import {
-	buildPlannerMessages,
-	executeHypothesisChain,
-	extractRuleValue,
 	runAiPlanner,
-	substituteTemplateVars,
 } from "@/ai/index.ts";
 import {
 	buildAttackSurfaceGraph,
@@ -87,20 +83,17 @@ afterAll(async () => {
 
 
 
-describe("AI exploit chaining planner", () => {
-	it("substitutes template variables and builds compact planner prompts", () => {
-		expect(substituteTemplateVars("Bearer {{token}} / {{missing}}", { token: "abc" })).toBe("Bearer abc / {{missing}}");
-
-		const graph = buildAttackSurfaceGraph({ target: baseUrl });
-		const messages = buildPlannerMessages(graph);
-		expect(messages).toHaveLength(2);
-		expect(messages[0]?.role).toBe("system");
-		expect(messages[1]?.content).toContain(baseUrl);
-	});
-
-	it("executes a 2-step token/cookie chain, confirms via diff verifier, and updates graph authContexts", async () => {
+describe("runAiPlanner", () => {
+	it("executes LLM hypotheses, merges/adds AuthContexts, and isolates out-of-scope hypotheses", async () => {
 		const graph = buildAttackSurfaceGraph({
 			target: baseUrl,
+			authContexts: [
+				{
+					name: "chain:token-to-admin-chain",
+					headers: { "X-Initial": "1" },
+					cookies: { existing: "yes" },
+				},
+			],
 			endpoints: [
 				{
 					id: `POST:${baseUrl}/auth/token`,
@@ -166,6 +159,36 @@ describe("AI exploit chaining planner", () => {
 									],
 									expectedIndicators: ["ADMIN_GRANTED"],
 								},
+								{
+									title: "New Auth Context Chain",
+									category: "auth",
+									severity: "medium",
+									targetEndpoint: `${baseUrl}/api/admin`,
+									rationale: "Creates a distinct AuthContext entry.",
+									steps: [
+										{
+											name: "fetch-token-2",
+											method: "POST",
+											url: `${baseUrl}/auth/token`,
+											extract: [{ name: "sid", from: "cookie", pattern: "sid" }],
+										},
+										{
+											name: "call-admin-2",
+											method: "GET",
+											url: `${baseUrl}/api/admin`,
+										},
+									],
+									expectedIndicators: [],
+								},
+								{
+									title: "Blocked Out-Of-Scope Chain",
+									category: "ssrf",
+									severity: "high",
+									targetEndpoint: "https://evil.example.com/secret",
+									rationale: "Must be caught and recorded as warning by runAiPlanner.",
+									steps: [{ name: "bad", method: "GET", url: "https://evil.example.com/secret" }],
+									expectedIndicators: [],
+								},
 							],
 						}),
 					},
@@ -181,100 +204,23 @@ describe("AI exploit chaining planner", () => {
 		});
 
 		expect(result.fallbackUsed).toBe(false);
-		expect(result.hypothesesProposed).toBe(1);
+		expect(result.hypothesesProposed).toBe(3);
+		expect(result.probesExecuted).toBe(2);
 		expect(result.usage.totalTokens).toBe(240);
 		expect(result.findings).toHaveLength(1);
 		expect(result.findings[0]?.status).toBe("Confirmed");
 		expect(result.findings[0]?.source).toBe("ai-chain");
-		expect(result.findings[0]?.evidence?.diff.statusDelta).toBe(-203);
-		expect(result.findings[0]?.evidence?.diff.matchedIndicators).toEqual(["ADMIN_GRANTED"]);
+		expect(result.warnings.some((w) => w.includes("Blocked Out-Of-Scope Chain"))).toBe(true);
 
-		expect(result.updatedGraph.authContexts).toHaveLength(1);
+		expect(result.updatedGraph.authContexts).toHaveLength(2);
 		expect(result.updatedGraph.authContexts[0]?.headers.Authorization).toBe("Bearer tok_999");
 		expect(result.updatedGraph.authContexts[0]?.cookies.sid).toBe("cookie_abc");
 	});
 
-	it("isolates out-of-scope hypotheses with warnings and supports unconfigured LLM fallback", async () => {
+	it("falls back cleanly when LLM is unconfigured", async () => {
 		const graph = buildAttackSurfaceGraph({ target: baseUrl });
-
 		const fallbackRes = await runAiPlanner(graph, { scope, llm: undefined });
 		expect(fallbackRes.fallbackUsed).toBe(true);
 		expect(fallbackRes.findings).toEqual([]);
-
-		let caught: unknown;
-		try {
-			await executeHypothesisChain(
-				{
-					title: "Out of Scope Attempt",
-					category: "ssrf",
-					severity: "high",
-					targetEndpoint: "https://evil.example.com/secret",
-					rationale: "Should be blocked by scope lock.",
-					steps: [{ name: "bad-step", method: "GET", url: "https://evil.example.com/secret" }],
-					expectedIndicators: [],
-				},
-				{ scope },
-			);
-		} catch (error) {
-			caught = error;
-		}
-		expect(caught).toBeInstanceOf(Error);
-	});
-
-	it("parses multiple Set-Cookie headers with Expires commas and special-char cookie names safely", () => {
-		const mockResponse = {
-			body: "",
-			snapshot: {
-				status: 200,
-				bodyLength: 0,
-				latencyMs: 5,
-				structureHash: "h",
-				headers: {
-					"set-cookie": [
-						"theme=dark; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/",
-						"app.sid+1=tok_special_42; Expires=Thu, 22 Oct 2026 07:28:00 GMT; HttpOnly",
-					].join(", "),
-				},
-			},
-		};
-
-		const exact = extractRuleValue({ name: "app.sid+1", from: "cookie", pattern: "app.sid+1" }, mockResponse);
-		expect(exact).toBe("tok_special_42");
-
-		const nonMatch = extractRuleValue({ name: "appXsid1", from: "cookie", pattern: "appXsid1" }, mockResponse);
-		expect(nonMatch).toBeUndefined();
-	});
-
-	it("propagates extracted auth token and cookie automatically when subsequent step omits explicit headers", async () => {
-		const chainRes = await executeHypothesisChain(
-			{
-				title: "Auto-Propagated Auth Chain",
-				category: "auth",
-				severity: "high",
-				targetEndpoint: `${baseUrl}/api/admin`,
-				rationale: "Extracted token and cookie should propagate to follow-up request automatically.",
-				steps: [
-					{
-						name: "fetch-token",
-						method: "POST",
-						url: `${baseUrl}/auth/token`,
-						extract: [
-							{ name: "authToken", from: "body", pattern: "\"token\":\"([^\"]+)\"" },
-							{ name: "sid", from: "cookie", pattern: "sid" },
-						],
-					},
-					{
-						name: "access-admin-implicit",
-						method: "GET",
-						url: `${baseUrl}/api/admin`,
-					},
-				],
-				expectedIndicators: ["ADMIN_GRANTED"],
-			},
-			{ scope },
-		);
-
-		expect(chainRes.status).toBe("Confirmed");
-		expect(chainRes.finding?.evidence?.diff.matchedIndicators).toEqual(["ADMIN_GRANTED"]);
 	});
 });

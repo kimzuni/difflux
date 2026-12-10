@@ -39,3 +39,21 @@ export async function runSubprocess(cmd: string[], timeoutMs: number): Promise<S
 		clearTimeout(timer);
 	}
 }
+
+/** Evaluates a `SubprocessResult` for timeout or non-zero exit warnings and indicates whether stdout is usable. */
+export function evaluateSubprocessResult(
+	toolName: string,
+	target: string,
+	res: SubprocessResult,
+	timeoutMs: number,
+): { warnings: string[]; hasUsableOutput: boolean } {
+	const warnings: string[] = [];
+	if (res.timedOut) {
+		warnings.push(`${toolName} timed out after ${timeoutMs}ms for ${target}`);
+	}
+	if (res.exitCode !== 0 && !res.stdout.trim()) {
+		warnings.push(`${toolName} exited with code ${res.exitCode}: ${res.stderr.trim() || "no output"}`);
+		return { warnings, hasUsableOutput: false };
+	}
+	return { warnings, hasUsableOutput: true };
+}

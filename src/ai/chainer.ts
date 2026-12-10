@@ -9,6 +9,10 @@ import {
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
 import {
+	hasHeaderCaseInsensitive,
+	slugify,
+} from "@/utils/index.ts";
+import {
 	type CapturedHttpResponse,
 	type FetchLike,
 	sendScopedRequest,
@@ -39,11 +43,6 @@ export interface ChainExecutionResult {
 /** Replaces `{{varName}}` placeholders with values captured from earlier steps. */
 export function substituteTemplateVars(input: string, vars: Record<string, string>): string {
 	return input.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (full, name: string) => vars[name] ?? full);
-}
-
-function hasHeaderCaseInsensitive(headers: Record<string, string>, name: string): boolean {
-	const target = name.toLowerCase();
-	return Object.keys(headers).some((k) => k.toLowerCase() === target);
 }
 
 function buildStepRequest(
@@ -210,7 +209,7 @@ export async function executeHypothesisChain(
 	let authContext: AuthContext | undefined;
 	if (hasAuth) {
 		authContext = {
-			name: `chain:${hypothesis.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32)}`,
+			name: `chain:${slugify(hypothesis.title, 32)}`,
 			headers: capturedHeaders,
 			cookies: capturedCookies,
 			sourceEndpoint,
@@ -220,7 +219,7 @@ export async function executeHypothesisChain(
 	let finding: VulnerabilityFinding | undefined;
 	if (verification.status !== "FalsePositive") {
 		finding = {
-			id: `ai-chain:${Date.now()}:${hypothesis.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24)}`,
+			id: `ai-chain:${Date.now()}:${slugify(hypothesis.title, 24)}`,
 			title: hypothesis.title,
 			severity: hypothesis.severity,
 			status: verification.status,

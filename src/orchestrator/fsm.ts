@@ -18,13 +18,16 @@ import {
 	runKatanaScan,
 	runNmapScan,
 	runNucleiScan,
-	type SubprocessRunner,
 } from "@/scanners/index.ts";
 import {
 	type AttackSurfaceGraph,
 	type ScanConfig,
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
+import {
+	getErrorMessage,
+	type SubprocessRunner,
+} from "@/utils/index.ts";
 import {
 	assertInScope,
 	type FetchLike,
@@ -189,8 +192,7 @@ export async function runScanPipeline(
 				compiledTemplates.push(written.filePath);
 				warnings.push(...written.validation.warnings);
 			} catch (error) {
-				const msg = error instanceof Error ? error.message : String(error);
-				warnings.push(`Template compilation failed for ${finding.id}: ${msg}`);
+				warnings.push(`Template compilation failed for ${finding.id}: ${getErrorMessage(error)}`);
 			}
 		}
 	});

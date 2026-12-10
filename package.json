@@ -16,6 +16,7 @@
 		"lint:markdown": "markdownlint-cli2 .",
 		"lint:eslint": "eslint .",
 		"test": "bun test",
+		"test:coverage": "bun test --coverage",
 		"typecheck": "bun check",
 		"check": "bun run typecheck && bun run test && bun run lint",
 		"prepare": "husky"

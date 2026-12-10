@@ -6,6 +6,9 @@ import {
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
 import {
+	getErrorMessage,
+} from "@/utils/index.ts";
+import {
 	type FetchLike,
 } from "@/verifier/index.ts";
 
@@ -136,8 +139,7 @@ export async function runAiPlanner(
 				findings.push(res.finding);
 			}
 		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			warnings.push(`Hypothesis "${hypothesis.title}" skipped: ${message}`);
+			warnings.push(`Hypothesis "${hypothesis.title}" skipped: ${getErrorMessage(error)}`);
 		}
 	}
 

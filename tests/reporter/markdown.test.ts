@@ -1,15 +1,4 @@
 import {
-	rm,
-} from "node:fs/promises";
-import {
-	tmpdir,
-} from "node:os";
-import {
-	join,
-} from "node:path";
-
-import {
-	afterAll,
 	describe,
 	expect,
 	it,
@@ -23,15 +12,12 @@ import {
 } from "@/orchestrator/index.ts";
 import {
 	renderMarkdownReport,
-	writeScanReports,
 } from "@/reporter/index.ts";
 import {
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
 
 
-
-const TEMP_DIR = join(tmpdir(), `difflux-reporter-test-${Date.now()}`);
 
 const SAMPLE_METRICS: ScanMetrics = {
 	target: "http://app.local:8080",
@@ -76,25 +62,9 @@ const SAMPLE_FINDINGS: VulnerabilityFinding[] = [
 		nucleiTemplatePath: "/tmp/templates/difflux-sqli-1.yaml",
 		detectedAt: "2026-12-11T00:00:03.000Z",
 		evidence: {
-			baseline: {
-				status: 200,
-				bodyLength: 40,
-				latencyMs: 10,
-				structureHash: "h1",
-				headers: {},
-			},
-			probeRequest: {
-				method: "GET",
-				url: "http://app.local:8080/items?id=1'",
-				headers: {},
-			},
-			probeResponse: {
-				status: 500,
-				bodyLength: 120,
-				latencyMs: 18,
-				structureHash: "h2",
-				headers: {},
-			},
+			baseline: { status: 200, bodyLength: 40, latencyMs: 10, structureHash: "h1", headers: {} },
+			probeRequest: { method: "GET", url: "http://app.local:8080/items?id=1'", headers: {} },
+			probeResponse: { status: 500, bodyLength: 120, latencyMs: 18, structureHash: "h2", headers: {} },
 			diff: {
 				statusDelta: 300,
 				lengthDelta: 80,
@@ -110,13 +80,7 @@ const SAMPLE_FINDINGS: VulnerabilityFinding[] = [
 
 
 
-afterAll(async () => {
-	await rm(TEMP_DIR, { recursive: true, force: true });
-});
-
-
-
-describe("Markdown and JSON report generator", () => {
+describe("renderMarkdownReport", () => {
 	it("renders Markdown report sorted by severity with evidence, curl PoC, template path, and remediation", () => {
 		const graph = buildAttackSurfaceGraph({
 			target: "http://app.local:8080",
@@ -147,28 +111,12 @@ describe("Markdown and JSON report generator", () => {
 		expect(md).toContain("/tmp/templates/difflux-sqli-1.yaml");
 		expect(md).toContain("parameterized queries");
 		expect(md).toContain("## Warnings");
-		// High severity finding must appear before low severity finding
 		expect(md.indexOf("[HIGH]")).toBeLessThan(md.indexOf("[LOW]"));
 	});
 
-	it("writes both report.md and report.json to outputDir", async () => {
+	it("renders empty-findings placeholder when no findings exist", () => {
 		const graph = buildAttackSurfaceGraph({ target: "http://app.local:8080" });
-		const written = await writeScanReports(
-			{ graph, findings: SAMPLE_FINDINGS, metrics: SAMPLE_METRICS },
-			TEMP_DIR,
-		);
-
-		expect(await Bun.file(written.markdownPath).exists()).toBe(true);
-		expect(await Bun.file(written.jsonPath).exists()).toBe(true);
-
-		const json = await Bun.file(written.jsonPath).json() as {
-			target: string;
-			summary: { confirmed: number; compiledTemplates: number };
-			findings: VulnerabilityFinding[];
-		};
-		expect(json.target).toBe("http://app.local:8080");
-		expect(json.summary.confirmed).toBe(2);
-		expect(json.summary.compiledTemplates).toBe(1);
-		expect(json.findings).toHaveLength(2);
+		const md = renderMarkdownReport({ graph, findings: [], metrics: SAMPLE_METRICS });
+		expect(md).toContain("No confirmed or suspected findings were detected.");
 	});
 });

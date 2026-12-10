@@ -1,8 +1,15 @@
 import {
+	type z,
+} from "zod";
+
+import {
 	type LLMPlanResponse,
 	type ValidationResult,
 } from "@/types/index.ts";
 
+import {
+	getErrorMessage,
+} from "./helpers.ts";
 import {
 	LLMPlanResponseSchema,
 } from "./schemas.ts";
@@ -23,9 +30,30 @@ export function parseJsonUnknown(raw: string): ValidationResult<unknown> {
 		const parsed: unknown = JSON.parse(cleaned);
 		return { ok: true, value: parsed };
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		return { ok: false, error: `Failed to parse JSON: ${message}` };
+		return { ok: false, error: `Failed to parse JSON: ${getErrorMessage(error)}` };
 	}
+}
+
+/** Parses newline-delimited JSON (JSONL) and validates each line against `schema`, skipping malformed lines. */
+export function parseJsonlWithSchema<T>(jsonl: string, schema: z.ZodType<T>): T[] {
+	const results: T[] = [];
+	for (const line of jsonl.split(/\r?\n/)) {
+		const trimmed = line.trim();
+		if (!trimmed) continue;
+
+		let raw: unknown;
+		try {
+			raw = JSON.parse(trimmed);
+		} catch {
+			continue;
+		}
+
+		const parsed = schema.safeParse(raw);
+		if (parsed.success) {
+			results.push(parsed.data);
+		}
+	}
+	return results;
 }
 
 /** Parses and validates an LLM exploit planner response from raw JSON text or an unknown object. */

@@ -1,0 +1,227 @@
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	it,
+} from "bun:test";
+
+import {
+	buildAttackSurfaceGraph,
+} from "@/graph/index.ts";
+import {
+	parseKatanaJsonl,
+	parseNmapXml,
+} from "@/scanners/index.ts";
+import {
+	type TargetScope,
+} from "@/types/index.ts";
+import {
+	runHeuristicVerification,
+} from "@/verifier/index.ts";
+
+
+
+let server: ReturnType<typeof Bun.serve>;
+let baseUrl: string;
+let scope: TargetScope;
+
+
+
+beforeAll(() => {
+	server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch(req) {
+			const url = new URL(req.url);
+
+			if (url.pathname === "/search") {
+				const q = url.searchParams.get("q") ?? "";
+				return new Response(`<html><body><h1>Search: ${q}</h1></body></html>`, {
+					status: 200,
+					headers: { "Content-Type": "text/html" },
+				});
+			}
+
+			if (url.pathname === "/default-sqli") {
+				const id = url.searchParams.get("id") ?? "1";
+				if (id.includes("'") || id.includes("\"")) {
+					return new Response("Database error: SQL syntax error near quote", { status: 500 });
+				}
+				return new Response(JSON.stringify({ id: 1 }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				});
+			}
+
+			if (url.pathname === "/default-file") {
+				const file = url.searchParams.get("file") ?? "readme.txt";
+				if (file.includes("..")) {
+					return new Response("Error: ENOENT no such file or directory", { status: 400 });
+				}
+				return new Response("readme content", { status: 200 });
+			}
+
+			if (url.pathname === "/default-render") {
+				const name = url.searchParams.get("name") ?? "alice";
+				if (name === "{{7*7}}") {
+					return new Response("Rendered: 49", { status: 200 });
+				}
+				return new Response("Rendered: guest", { status: 200 });
+			}
+
+			if (url.pathname === "/default-safe") {
+				return new Response(JSON.stringify({ status: "ok" }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				});
+			}
+
+			return new Response("Not Found", { status: 404 });
+		},
+	});
+
+	baseUrl = `http://127.0.0.1:${server.port}`;
+	scope = {
+		rawTarget: baseUrl,
+		allowedHosts: ["127.0.0.1"],
+		allowedCidrs: ["127.0.0.1/32"],
+		allowedPorts: [server.port!],
+		allowSubdomains: false,
+	};
+});
+
+afterAll(async () => {
+	await server.stop(true);
+});
+
+
+
+describe("runHeuristicVerification", () => {
+	it("runs end-to-end recon -> graph -> heuristic differential verification without AI", async () => {
+		const nmapXml = `<?xml version="1.0"?><nmaprun><host><address addr="127.0.0.1" addrtype="ipv4"/><ports><port protocol="tcp" portid="${server.port}"><state state="open"/><service name="http" product="Bun"/></port></ports></host></nmaprun>`;
+		const katanaJsonl = JSON.stringify({
+			request: { method: "GET", endpoint: `${baseUrl}/search?q=hello` },
+			response: { status_code: 200, headers: { "content-type": "text/html" } },
+		});
+
+		const graph = buildAttackSurfaceGraph({
+			target: baseUrl,
+			services: parseNmapXml(nmapXml, "127.0.0.1"),
+			endpoints: parseKatanaJsonl(katanaJsonl),
+		});
+
+		const result = await runHeuristicVerification(graph, {
+			scope,
+			concurrency: 2,
+			tokenFactory: (idx) => `difflux_canary_test_${idx}`,
+		});
+
+		expect(result.warnings).toEqual([]);
+		const reflectionFinding = result.findings.find((f) => f.parameter === "q");
+		expect(reflectionFinding?.status).toBe("Confirmed");
+		expect(reflectionFinding?.evidence?.diff.reflectionMatched).toBe(true);
+	});
+
+	it("runs default custom probe templates, confirms expected categories, and filters FalsePositives", async () => {
+		const graph = buildAttackSurfaceGraph({
+			target: baseUrl,
+			endpoints: [
+				{
+					id: `GET:${baseUrl}/default-sqli`,
+					url: `${baseUrl}/default-sqli?id=1`,
+					method: "GET",
+					path: "/default-sqli",
+					queryParams: ["id"],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 90,
+					tags: [],
+					source: "manual",
+				},
+				{
+					id: `GET:${baseUrl}/default-file`,
+					url: `${baseUrl}/default-file?file=readme.txt`,
+					method: "GET",
+					path: "/default-file",
+					queryParams: ["file"],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 85,
+					tags: [],
+					source: "manual",
+				},
+				{
+					id: `GET:${baseUrl}/default-render`,
+					url: `${baseUrl}/default-render?name=alice`,
+					method: "GET",
+					path: "/default-render",
+					queryParams: ["name"],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 80,
+					tags: [],
+					source: "manual",
+				},
+			],
+		});
+
+		const result = await runHeuristicVerification(graph, { scope, concurrency: 3 });
+		expect(result.findings.some((f) => f.category === "sqli" && f.status === "Confirmed")).toBe(true);
+		expect(result.findings.some((f) => f.category === "path-traversal" && f.status === "Confirmed")).toBe(true);
+		expect(result.findings.some((f) => f.category === "ssti" && f.status === "Confirmed")).toBe(true);
+
+		const safeGraph = buildAttackSurfaceGraph({
+			target: baseUrl,
+			endpoints: [
+				{
+					id: `GET:${baseUrl}/default-safe`,
+					url: `${baseUrl}/default-safe?q=normal`,
+					method: "GET",
+					path: "/default-safe",
+					queryParams: ["q"],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 40,
+					tags: [],
+					source: "manual",
+				},
+			],
+		});
+		const safeRes = await runHeuristicVerification(safeGraph, { scope, concurrency: 2 });
+		expect(safeRes.findings).toEqual([]);
+	});
+
+	it("records warnings instead of throwing when a probe request fails", async () => {
+		const graph = buildAttackSurfaceGraph({
+			target: baseUrl,
+			endpoints: [
+				{
+					id: `GET:${baseUrl}/fail`,
+					url: `${baseUrl}/fail?x=1`,
+					method: "GET",
+					path: "/fail",
+					queryParams: ["x"],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 50,
+					tags: [],
+					source: "manual",
+				},
+			],
+		});
+
+		const res = await runHeuristicVerification(graph, {
+			scope,
+			customTemplates: [],
+			fetchFn: () => Promise.reject(new Error("connection reset")),
+		});
+		expect(res.findings).toEqual([]);
+		expect(res.warnings[0]).toContain("connection reset");
+	});
+});

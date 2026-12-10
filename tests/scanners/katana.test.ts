@@ -46,6 +46,7 @@ describe("katana JSONL parser and runner", () => {
 		expect(isStaticAssetUrl("http://app.local/fonts/inter.woff2?v=1")).toBe(true);
 		expect(isStaticAssetUrl("http://app.local/api/users.json")).toBe(false);
 		expect(isStaticAssetUrl("http://app.local/login")).toBe(false);
+		expect(isStaticAssetUrl("not-a-valid-url")).toBe(false);
 	});
 
 	it("parses JSONL endpoints, skips static assets and invalid lines, and extracts params/forms", () => {
@@ -106,5 +107,29 @@ describe("katana JSONL parser and runner", () => {
 
 		expect(result.endpoints).toEqual([]);
 		expect(result.warnings[0]).toContain("katana exited with code 1");
+
+		const jsonBodyLine = [
+			JSON.stringify({
+				request: { method: "POST", endpoint: "http://app.local:8080/api/json", body: "{\"user\":\"a\",\"role\":\"b\"}" },
+				response: { status_code: 200 },
+			}),
+			JSON.stringify({
+				request: { method: "POST", endpoint: "http://app.local:8080/api/bad-json", body: "{not-valid-json" },
+				response: { status_code: 200 },
+			}),
+			JSON.stringify({
+				request: { method: "GET", endpoint: "not-a-valid-url" },
+				response: { status_code: 200 },
+			}),
+		].join("\n");
+		const parsedJson = parseKatanaJsonl(jsonBodyLine);
+		expect(parsedJson).toHaveLength(2);
+		expect(parsedJson[0]?.formFields).toEqual(["user", "role"]);
+		expect(parsedJson[1]?.formFields).toEqual([]);
+
+		const crashed = await runKatanaScan("http://app.local:8080", {
+			runCmd: () => Promise.reject(new Error("spawn ENOENT")),
+		});
+		expect(crashed.warnings[0]).toContain("spawn ENOENT");
 	});
 });

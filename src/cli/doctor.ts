@@ -1,6 +1,11 @@
 import chalk from "chalk";
 
 import {
+	getErrorMessage,
+	runSubprocess,
+} from "@/utils/index.ts";
+
+import {
 	DIFFLUX_VERSION,
 } from "./args.ts";
 
@@ -44,32 +49,10 @@ const REQUIRED_BINARIES = ["nmap", "katana", "nuclei"] as const;
 
 async function defaultGetBinaryVersion(binary: string, timeoutMs: number): Promise<string | undefined> {
 	const versionFlag = binary === "nmap" ? "--version" : "-version";
-	const proc = Bun.spawn([binary, versionFlag], {
-		stdout: "pipe",
-		stderr: "pipe",
-	});
-
-	let timedOut = false;
-	const timer = setTimeout(() => {
-		timedOut = true;
-		proc.kill();
-	}, timeoutMs);
-
-	try {
-		const [stdoutText, stderrText] = await Promise.all([
-			new Response(proc.stdout).text(),
-			new Response(proc.stderr).text(),
-		]);
-		await proc.exited;
-		if (timedOut) {
-			return undefined;
-		}
-		const combined = `${stdoutText}\n${stderrText}`.trim();
-		const firstLine = combined.split(/\r?\n/).find((line) => line.trim().length > 0);
-		return firstLine?.trim();
-	} finally {
-		clearTimeout(timer);
-	}
+	const res = await runSubprocess([binary, versionFlag], timeoutMs);
+	const combined = res.timedOut ? "" : `${res.stdout}\n${res.stderr}`.trim();
+	const firstLine = combined.split(/\r?\n/).find((line) => line.trim().length > 0);
+	return firstLine?.trim();
 }
 
 function buildModelsEndpoint(baseUrl: string): string {
@@ -85,7 +68,7 @@ export async function runDoctor(
 	timeoutMs = 5_000,
 	deps: DoctorDependencies = {},
 ): Promise<DoctorReport> {
-	const whichFn = deps.which ?? ((bin: string) => Bun.which(bin));
+	const whichFn = deps.which ?? Bun.which.bind(Bun);
 	const versionFn = deps.getBinaryVersion ?? defaultGetBinaryVersion;
 	const fetchFn = deps.fetchFn ?? fetch;
 	const env = deps.env ?? process.env;
@@ -102,12 +85,11 @@ export async function runDoctor(
 			const version = await versionFn(name, timeoutMs);
 			binaries.push({ name, available: true, path: resolvedPath, version });
 		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
 			binaries.push({
 				name,
 				available: true,
 				path: resolvedPath,
-				error: `Version check failed: ${message}`,
+				error: `Version check failed: ${getErrorMessage(error)}`,
 			});
 		}
 	}
@@ -148,13 +130,12 @@ export async function runDoctor(
 					: `Endpoint responded with HTTP ${response.status} (${endpoint})`,
 			};
 		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
 			llm = {
 				configured: true,
 				reachable: false,
 				baseUrl,
 				model,
-				message: `Connection failed (${endpoint}): ${message}`,
+				message: `Connection failed (${endpoint}): ${getErrorMessage(error)}`,
 			};
 		}
 	}

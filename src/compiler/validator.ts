@@ -6,12 +6,13 @@ import {
 } from "node:path";
 
 import {
-	runSubprocess,
-	type SubprocessRunner,
-} from "@/scanners/index.ts";
-import {
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
+import {
+	getErrorMessage,
+	runSubprocess,
+	type SubprocessRunner,
+} from "@/utils/index.ts";
 
 import {
 	type CompiledNucleiTemplate,
@@ -73,11 +74,10 @@ export async function validateNucleiTemplate(
 			warnings,
 		};
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
 		return {
 			valid: false,
 			output: "",
-			warnings: [`nuclei -validate failed: ${message}`],
+			warnings: [`nuclei -validate failed: ${getErrorMessage(error)}`],
 		};
 	}
 }

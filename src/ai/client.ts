@@ -7,6 +7,7 @@ import {
 	type LLMPlanResponse,
 } from "@/types/index.ts";
 import {
+	getErrorMessage,
 	parseLLMPlanResponse,
 } from "@/utils/index.ts";
 import {
@@ -133,9 +134,9 @@ export async function requestChatCompletion(
 		response_format: { type: "json_object" },
 	});
 
-	let lastError: Error | undefined;
+	const retries = Math.max(0, maxRetries);
 
-	for (let attempt = 0; attempt <= maxRetries; attempt++) {
+	for (let attempt = 0; ; attempt++) {
 		try {
 			const response = await fetchFn(endpoint, {
 				method: "POST",
@@ -147,8 +148,7 @@ export async function requestChatCompletion(
 			if (!response.ok) {
 				const errText = (await response.text()).slice(0, 200);
 				const httpError = new Error(`LLM HTTP ${response.status}: ${errText || response.statusText}`);
-				if (isRetryableStatus(response.status) && attempt < maxRetries) {
-					lastError = httpError;
+				if (isRetryableStatus(response.status) && attempt < retries) {
 					await Bun.sleep(retryDelayMs * (attempt + 1));
 					continue;
 				}
@@ -173,15 +173,12 @@ export async function requestChatCompletion(
 		} catch (error) {
 			const err = error instanceof Error ? error : new Error(String(error));
 			const isClientHttpError = /^LLM HTTP 4\d\d:/.test(err.message) && !err.message.startsWith("LLM HTTP 429:");
-			if (isClientHttpError || attempt >= maxRetries) {
+			if (isClientHttpError || attempt >= retries) {
 				throw err;
 			}
-			lastError = err;
 			await Bun.sleep(retryDelayMs * (attempt + 1));
 		}
 	}
-
-	throw lastError ?? new Error("LLM request failed");
 }
 
 /**
@@ -223,13 +220,12 @@ export async function requestValidatedPlan(
 			usage: completion.usage,
 		};
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
 		return {
 			ok: false,
 			fallbackUsed: true,
 			plan: { hypotheses: [] },
 			usage: ZERO_USAGE,
-			reason: `LLM request failed (${message}); falling back to deterministic heuristics`,
+			reason: `LLM request failed (${getErrorMessage(error)}); falling back to deterministic heuristics`,
 		};
 	}
 }

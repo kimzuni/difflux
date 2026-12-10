@@ -3,13 +3,16 @@ import {
 } from "@/graph/index.ts";
 import {
 	runNucleiScan,
-	type SubprocessRunner,
 } from "@/scanners/index.ts";
 import {
 	type EndpointNode,
 	type ScanConfig,
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
+import {
+	hasHeaderCaseInsensitive,
+	type SubprocessRunner,
+} from "@/utils/index.ts";
 import {
 	assertInScope,
 	type FetchLike,
@@ -29,7 +32,7 @@ export interface VerifyPipelineDependencies {
 /** Merges `config.headers` with a `Cookie` header assembled from `config.cookies`. */
 export function buildHeadersWithCookies(config: ScanConfig): Record<string, string> {
 	const headers: Record<string, string> = { ...config.headers };
-	if (config.cookies.length > 0 && !Object.keys(headers).some((k) => k.toLowerCase() === "cookie")) {
+	if (config.cookies.length > 0 && !hasHeaderCaseInsensitive(headers, "cookie")) {
 		headers.Cookie = config.cookies.join("; ");
 	}
 	return headers;

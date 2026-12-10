@@ -52,7 +52,9 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── index.ts          # Public barrel re-exporting utils
 │   │   ├── schemas.ts        # Zod runtime schemas for domain & LLM models
 │   │   ├── guards.ts         # Type guard wrappers & ScanConfig validator
-│   │   └── json.ts           # Markdown fence stripper & LLM JSON response parser
+│   │   ├── helpers.ts        # Shared error, string/slug, header & CLI-flag helpers
+│   │   ├── json.ts           # Markdown fence stripper, JSONL & LLM JSON parsers
+│   │   └── spawn.ts          # Timeout-bounded Bun.spawn runner & warning evaluator
 │   ├── orchestrator/         # FSM pipeline & scan metrics collector + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting orchestrator modules
 │   │   ├── fsm.ts            # Recon->Graph->Scan->Verify->Compile->Report FSM runner
@@ -60,7 +62,6 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   └── metrics.ts        # Stage timing, token usage & A/B metrics.json collector
 │   ├── scanners/             # Subprocess wrappers & parsers + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting scanners
-│   │   ├── spawn.ts          # Timeout-bounded Bun.spawn runner
 │   │   ├── nmap.ts           # Nmap XML parser & async scan wrapper
 │   │   ├── katana.ts         # Katana JSONL parser, static asset filter & crawler wrapper
 │   │   ├── nuclei-tags.ts    # Tech-stack to Nuclei `-tags` dynamic mapper
@@ -92,21 +93,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │       ├── index.ts          # Public barrel re-exporting reporter modules
 │       ├── markdown.ts       # Severity-sorted report.md renderer
 │       └── writer.ts         # report.md & report.json disk writer
-├── tests/                    # Unit & integration tests (`bun run test`)
-│   ├── cli.test.ts           # CLI arg parsing & doctor diagnostics tests
-│   ├── guards.test.ts        # Domain runtime type guard & LLM JSON parser tests
-│   ├── scope.test.ts         # Scope lock, CIDR, redirect & safety guardrail tests
-│   ├── diff.test.ts          # Mock-server differential HTTP verifier & curl builder tests
-│   ├── heuristics.test.ts    # Deterministic --no-ai pipeline & heuristic runner E2E tests
-│   ├── nmap.test.ts          # Nmap XML fixture parser & runner tests
-│   ├── katana.test.ts        # Katana JSONL parser & static asset filter tests
-│   ├── nuclei.test.ts        # Nuclei tag mapper, JSONL parser & runner tests
-│   ├── ai-client.test.ts     # OpenAI-compatible LLM client retry & fallback tests
-│   ├── planner.test.ts       # Multi-step AI chaining planner & AuthContext update tests
-│   ├── compiler.test.ts      # Nuclei v3 YAML compiler & real `nuclei -validate` tests
-│   ├── orchestrator.test.ts  # Full 6-stage FSM pipeline & metrics.json integration tests
-│   ├── reporter.test.ts      # Markdown & JSON report renderer/writer tests
-│   └── graph.test.ts         # Attack Surface Graph builder, scorer & AI serializer tests
+├── tests/                    # Unit & integration tests mirroring src/ 1:1 (<module>/<file>.test.ts)
 ├── package.json
 ├── tsconfig.json
 ├── eslint.config.mjs

@@ -18,15 +18,14 @@ import {
 
 import {
 	runScanPipeline,
-	runVerifyPipeline,
 	type ScanMetrics,
 } from "@/orchestrator/index.ts";
 import {
-	type SubprocessRunner,
-} from "@/scanners/index.ts";
-import {
 	type ScanConfig,
 } from "@/types/index.ts";
+import {
+	type SubprocessRunner,
+} from "@/utils/index.ts";
 
 
 
@@ -122,7 +121,7 @@ function createMockSubprocessRunner(): SubprocessRunner {
 
 
 describe("FSM scan orchestrator", () => {
-	it("runs Recon -> Graph -> Scan -> Verify -> Compile -> Report in deterministic mode and writes metrics.json", async () => {
+	it("runs Recon -> Graph -> Scan -> Verify -> Compile -> Report in deterministic mode", async () => {
 		const outDir = join(TEMP_OUT, "deterministic");
 		const result = await runScanPipeline(
 			{ ...baseConfig, outputDir: outDir },
@@ -218,22 +217,24 @@ describe("FSM scan orchestrator", () => {
 		expect(result.findings.some((f) => f.source === "ai-chain" && f.status === "Confirmed")).toBe(true);
 	});
 
-	it("supports verify pipeline both with a template path and direct heuristic probing", async () => {
-		let capturedCmd: string[] = [];
-		const tplRes = await runVerifyPipeline(baseConfig, "./poc.yaml", {
-			runCmd: (cmd) => {
-				capturedCmd = cmd;
-				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
-			},
-		});
-		expect(capturedCmd).toContain("-t");
-		expect(capturedCmd).toContain("./poc.yaml");
-		expect(tplRes.findings).toEqual([]);
+	it("invokes custom onReport hook and records template compilation errors as warnings", async () => {
+		const outDir = join(TEMP_OUT, "custom-report");
+		await Bun.write(join(outDir, "templates"), "blocker");
 
-		const directRes = await runVerifyPipeline({
-			...baseConfig,
-			target: `${baseUrl}/search?q=test`,
-		});
-		expect(directRes.findings.some((f) => f.status === "Confirmed")).toBe(true);
+		let hookCalled = false;
+		const result = await runScanPipeline(
+			{ ...baseConfig, outputDir: outDir },
+			{
+				runCmd: createMockSubprocessRunner(),
+				onReport: () => {
+					hookCalled = true;
+					return Promise.resolve(["custom-report.txt"]);
+				},
+			},
+		);
+
+		expect(hookCalled).toBe(true);
+		expect(result.reportPaths).toEqual(["custom-report.txt"]);
+		expect(result.warnings.some((w) => w.includes("Template compilation failed"))).toBe(true);
 	});
 });

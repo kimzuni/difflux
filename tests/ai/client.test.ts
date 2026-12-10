@@ -139,5 +139,30 @@ describe("OpenAI-compatible LLM client", () => {
 		expect(invalidSchema.fallbackUsed).toBe(true);
 		expect(invalidSchema.reason).toContain("Schema validation failed");
 		expect(invalidSchema.usage.totalTokens).toBe(15);
+
+		// Invalid OpenAI envelope and transient network-error retry
+		let netAttempts = 0;
+		const recovered = await requestChatCompletion(TEST_CONFIG, [{ role: "user", content: "hi" }], {
+			maxRetries: 1,
+			retryDelayMs: 5,
+			fetchFn: () => {
+				netAttempts++;
+				if (netAttempts === 1) {
+					return Promise.reject(new Error("ECONNRESET"));
+				}
+				return Promise.resolve(
+					new Response(JSON.stringify({ choices: [{ message: { content: "{\"hypotheses\":[]}" } }] }), { status: 200 }),
+				);
+			},
+		});
+		expect(netAttempts).toBe(2);
+		expect(recovered.content).toBe("{\"hypotheses\":[]}");
+
+		const badEnvelope = await requestValidatedPlan(TEST_CONFIG, [{ role: "user", content: "hi" }], {
+			maxRetries: 0,
+			fetchFn: () => Promise.resolve(new Response(JSON.stringify({}), { status: 200 })),
+		});
+		expect(badEnvelope.fallbackUsed).toBe(true);
+		expect(badEnvelope.reason).toContain("Invalid OpenAI chat completion response envelope");
 	});
 });

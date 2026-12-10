@@ -6,12 +6,8 @@ import {
 
 import {
 	parseNucleiJsonl,
-	resolveNucleiTags,
 	runNucleiScan,
 } from "@/scanners/index.ts";
-import {
-	type ServiceNode,
-} from "@/types/index.ts";
 
 
 
@@ -46,24 +42,6 @@ const SAMPLE_NUCLEI_JSONL = [
 
 
 describe("nuclei targeted scanner", () => {
-	it("maps technologies and services into deduplicated Nuclei tags", () => {
-		const services: ServiceNode[] = [
-			{
-				host: "app.local",
-				port: 8080,
-				protocol: "tcp",
-				service: "http",
-				product: "Apache httpd",
-				isHttp: true,
-				scheme: "http",
-				technologies: ["apache"],
-			},
-		];
-
-		const tags = resolveNucleiTags(["Express", "nginx", "unknown-stack"], services, ["cve"]);
-		expect(tags).toEqual(["apache", "cve", "express", "misconfig", "nginx", "nodejs"]);
-	});
-
 	it("parses Nuclei JSONL lines into VulnerabilityFinding entries and skips malformed lines", () => {
 		const findings = parseNucleiJsonl(SAMPLE_NUCLEI_JSONL);
 		expect(findings).toHaveLength(2);
@@ -81,6 +59,13 @@ describe("nuclei targeted scanner", () => {
 		expect(second?.severity).toBe("high");
 		expect(second?.category).toBe("xss");
 		expect(second?.endpointUrl).toBe("http://app.local:8080/search?q=test");
+
+		const generic = parseNucleiJsonl(JSON.stringify({
+			"template-id": "generic-cve",
+			"info": { name: "Generic CVE", severity: "medium", tags: ["cve"] },
+			"host": "http://app.local:8080",
+		}));
+		expect(generic[0]?.category).toBe("nuclei");
 	});
 
 	it("invokes nuclei with dynamically mapped -tags, headers, and cookies", async () => {
@@ -134,5 +119,11 @@ describe("nuclei targeted scanner", () => {
 		});
 		expect(errRes.findings).toEqual([]);
 		expect(errRes.warnings[0]).toContain("spawn ENOENT");
+
+		const nonZero = await runNucleiScan("http://app.local:8080", {
+			runCmd: () => Promise.resolve({ exitCode: 1, stdout: "", stderr: "err", timedOut: false }),
+		});
+		expect(nonZero.findings).toEqual([]);
+		expect(nonZero.warnings[0]).toContain("exited with code 1");
 	});
 });

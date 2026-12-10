@@ -7,6 +7,9 @@ import {
 	type HttpRequestSpec,
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
+import {
+	slugify,
+} from "@/utils/index.ts";
 
 
 
@@ -26,14 +29,6 @@ export interface CompiledNucleiTemplate {
 }
 
 
-
-function slugify(value: string): string {
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.slice(0, 48);
-}
 
 /** Generates a collision-resistant Nuclei template ID (`difflux-<slug>-<hash6>`) from a finding. */
 export function buildTemplateId(finding: VulnerabilityFinding): string {

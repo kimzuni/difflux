@@ -67,8 +67,10 @@ describe("nmap XML parser and runner", () => {
 		expect(https?.product).toBe("Apache httpd");
 	});
 
-	it("returns empty array for empty XML", () => {
+	it("returns empty array for empty XML and skips out-of-range ports", () => {
 		expect(parseNmapXml("")).toEqual([]);
+		const badPortXml = `<nmaprun><host><address addr="127.0.0.1" addrtype="ipv4"/><ports><port protocol="tcp" portid="99999"><state state="open"/></port></ports></host></nmaprun>`;
+		expect(parseNmapXml(badPortXml)).toEqual([]);
 	});
 
 	it("invokes nmap with safe argument array and parses stdout", async () => {
@@ -99,5 +101,11 @@ describe("nmap XML parser and runner", () => {
 
 		expect(result.services).toEqual([]);
 		expect(result.warnings[0]).toContain("spawn ENOENT");
+
+		const nonZero = await runNmapScan("app.local", {
+			runCmd: () => Promise.resolve({ exitCode: 1, stdout: "", stderr: "failed", timedOut: false }),
+		});
+		expect(nonZero.services).toEqual([]);
+		expect(nonZero.warnings[0]).toContain("exited with code 1");
 	});
 });

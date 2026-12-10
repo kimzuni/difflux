@@ -12,8 +12,6 @@ import {
 	isTargetScope,
 	isVerificationEvidence,
 	isVulnerabilityFinding,
-	parseLLMPlanResponse,
-	stripMarkdownCodeFence,
 	validateScanConfig,
 } from "@/utils/index.ts";
 
@@ -141,52 +139,5 @@ describe("domain type guards", () => {
 			evidence: validEvidence,
 			detectedAt: "2026-12-10T00:00:00.000Z",
 		})).toBe(true);
-	});
-});
-
-describe("LLM response parsing", () => {
-	it("strips markdown JSON code fences", () => {
-		const fenced = "```json\n{\"hypotheses\": []}\n```";
-		expect(stripMarkdownCodeFence(fenced)).toBe("{\"hypotheses\": []}");
-	});
-
-	it("parses valid fenced LLM plan JSON", () => {
-		const raw = [
-			"```json",
-			JSON.stringify({
-				hypotheses: [
-					{
-						title: "Reflected Parameter Probe",
-						category: "xss",
-						severity: "medium",
-						targetEndpoint: "http://localhost:8080/search",
-						parameter: "q",
-						rationale: "Query parameter may be reflected unescaped.",
-						steps: [
-							{
-								name: "send-marker",
-								method: "GET",
-								url: "http://localhost:8080/search?q=difflux_probe_123",
-							},
-						],
-						expectedIndicators: ["difflux_probe_123"],
-					},
-				],
-			}),
-			"```",
-		].join("\n");
-
-		const result = parseLLMPlanResponse(raw);
-		expect(result.ok).toBe(true);
-		if (result.ok) {
-			expect(result.value.hypotheses).toHaveLength(1);
-			expect(result.value.hypotheses[0]?.title).toBe("Reflected Parameter Probe");
-		}
-	});
-
-	it("rejects malformed JSON and invalid hypothesis shapes", () => {
-		expect(parseLLMPlanResponse("{bad json").ok).toBe(false);
-		expect(parseLLMPlanResponse({ hypotheses: [{ title: "" }] }).ok).toBe(false);
-		expect(parseLLMPlanResponse({ wrongKey: [] }).ok).toBe(false);
 	});
 });

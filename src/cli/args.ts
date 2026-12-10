@@ -177,20 +177,16 @@ export function parseCliArgs(argv: string[]): ParsedCliOptions {
 		program.parse(argv, { from: "user" });
 	} catch (error) {
 		if (error instanceof CommanderError) {
-			if (error.code === "commander.helpDisplayed") {
+			if (error.code === "commander.helpDisplayed" || error.code === "commander.help") {
 				return createDefaultOptions("help");
 			}
 			if (error.code === "commander.version") {
 				return createDefaultOptions("version");
 			}
-			throw new Error(error.message.replace(/^error:\s*/i, ""), { cause: error });
 		}
-		throw error;
+		const message = error instanceof Error ? error.message.replace(/^error:\s*/i, "") : String(error);
+		throw new Error(message, { cause: error });
 	}
 
-	if (!parsed) {
-		return createDefaultOptions("help");
-	}
-
-	return parsed;
+	return parsed ?? createDefaultOptions("help");
 }

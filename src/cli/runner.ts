@@ -4,6 +4,9 @@ import {
 	runScanPipeline,
 	runVerifyPipeline,
 } from "@/orchestrator/index.ts";
+import {
+	getErrorMessage,
+} from "@/utils/index.ts";
 
 import {
 	DIFFLUX_VERSION,
@@ -20,11 +23,24 @@ import {
 
 
 
+/** Optional handler overrides for testing `runCli` subcommand routing without spawning external tools. */
+export interface CliRunnerDependencies {
+	runDoctorFn?: typeof runDoctor;
+	runScanFn?: typeof runScanPipeline;
+	runVerifyFn?: typeof runVerifyPipeline;
+}
+
+
+
 /**
  * Executes the `difflux` CLI for the given argument vector and returns a process exit code.
  * @returns `0` on success, `1` on argument errors or missing required binaries in `doctor`.
  */
-export async function runCli(argv: string[]): Promise<number> {
+export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): Promise<number> {
+	const doctorFn = deps.runDoctorFn ?? runDoctor;
+	const scanFn = deps.runScanFn ?? runScanPipeline;
+	const verifyFn = deps.runVerifyFn ?? runVerifyPipeline;
+
 	try {
 		const options = parseCliArgs(argv);
 
@@ -36,7 +52,7 @@ export async function runCli(argv: string[]): Promise<number> {
 				console.log(`difflux v${DIFFLUX_VERSION}`);
 				return 0;
 			case "doctor": {
-				const report = await runDoctor(options.timeoutMs);
+				const report = await doctorFn(options.timeoutMs);
 				console.log(formatDoctorReport(report));
 				return report.allBinariesAvailable ? 0 : 1;
 			}
@@ -46,7 +62,7 @@ export async function runCli(argv: string[]): Promise<number> {
 					chalk.bold(`[difflux] Starting scan for ${config.target}`)
 					+ ` (mode=${config.noAi ? "deterministic" : "ai-hybrid"}, output=${config.outputDir})`,
 				);
-				const result = await runScanPipeline(config);
+				const result = await scanFn(config);
 				console.log(
 					`${chalk.green("[DONE]")} Confirmed=${result.metrics.counts.confirmed}, `
 					+ `Suspected=${result.metrics.counts.suspected}, `
@@ -62,7 +78,7 @@ export async function runCli(argv: string[]): Promise<number> {
 				const config = buildScanConfig(options);
 				const templateNote = options.templatePath ? ` using template ${options.templatePath}` : "";
 				console.log(chalk.bold(`[difflux] Verifying ${config.target}${templateNote}`));
-				const result = await runVerifyPipeline(config, options.templatePath);
+				const result = await verifyFn(config, options.templatePath);
 				const confirmed = result.findings.filter((f) => f.status === "Confirmed").length;
 				console.log(
 					`${chalk.green("[DONE]")} Findings=${result.findings.length} (Confirmed=${confirmed})`,
@@ -74,8 +90,7 @@ export async function runCli(argv: string[]): Promise<number> {
 			}
 		}
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		console.error(`${chalk.red("Error:")} ${message}`);
+		console.error(`${chalk.red("Error:")} ${getErrorMessage(error)}`);
 		console.error(chalk.dim("Run 'difflux --help' for usage."));
 		return 1;
 	}

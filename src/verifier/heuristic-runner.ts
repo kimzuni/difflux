@@ -4,6 +4,9 @@ import {
 	type TargetScope,
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
+import {
+	getErrorMessage,
+} from "@/utils/index.ts";
 
 import {
 	type DifferentialVerificationResult,
@@ -100,8 +103,7 @@ export async function runHeuristicVerification(
 				});
 			}
 		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			warnings.push(`Probe ${probeCase.id} skipped: ${message}`);
+			warnings.push(`Probe ${probeCase.id} skipped: ${getErrorMessage(error)}`);
 		}
 	}));
 
