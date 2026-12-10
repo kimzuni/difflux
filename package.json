@@ -17,6 +17,11 @@
 		"check": "bun run typecheck && bun run test && bun run lint",
 		"prepare": "husky"
 	},
+	"dependencies": {
+		"chalk": "^6.0.1",
+		"commander": "^15.1.0",
+		"zod": "^4.6.7"
+	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
 		"@stylistic/eslint-plugin": "^6.1.0",

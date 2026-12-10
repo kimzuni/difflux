@@ -1,0 +1,196 @@
+import {
+	Command,
+	CommanderError,
+	InvalidArgumentError,
+} from "commander";
+
+
+
+/** Current semantic version of the `difflux` CLI. */
+export const DIFFLUX_VERSION = "0.1.0";
+
+/** Default directory path for generated reports and Nuclei YAML templates. */
+export const DEFAULT_OUTPUT_DIR = "./difflux-output";
+
+/** Default maximum number of concurrent outbound HTTP probes. */
+export const DEFAULT_CONCURRENCY = 5;
+
+/** Default timeout in milliseconds for outbound HTTP probes and scanner subprocesses. */
+export const DEFAULT_TIMEOUT_MS = 10_000;
+
+
+
+/** Top-level subcommands accepted by the CLI. */
+export type CliCommand = "scan" | "verify" | "doctor" | "help" | "version";
+
+/** Parsed command and normalized flag values from `process.argv`. */
+export interface ParsedCliOptions {
+	command: CliCommand;
+	target?: string;
+	noAi: boolean;
+	outputDir: string;
+	cookies: string[];
+	headers: Record<string, string>;
+	concurrency: number;
+	/** Timeout in milliseconds for outbound requests and subprocesses. */
+	timeoutMs: number;
+	templatePath?: string;
+}
+
+interface SharedFlagValues {
+	target?: string;
+	ai?: boolean;
+	output?: string;
+	cookie?: string[];
+	header?: Record<string, string>;
+	concurrency?: number;
+	timeout?: number;
+	template?: string;
+}
+
+
+
+function createDefaultOptions(command: CliCommand): ParsedCliOptions {
+	return {
+		command,
+		noAi: false,
+		outputDir: DEFAULT_OUTPUT_DIR,
+		cookies: [],
+		headers: {},
+		concurrency: DEFAULT_CONCURRENCY,
+		timeoutMs: DEFAULT_TIMEOUT_MS,
+	};
+}
+
+function parsePositiveInt(raw: string): number {
+	if (!/^\d+$/.test(raw)) {
+		throw new InvalidArgumentError(`Expected positive integer, received "${raw}"`);
+	}
+	const parsed = Number.parseInt(raw, 10);
+	if (!Number.isSafeInteger(parsed) || parsed < 1) {
+		throw new InvalidArgumentError(`Expected positive integer, received "${raw}"`);
+	}
+	return parsed;
+}
+
+function collectCookies(value: string, previous: string[]): string[] {
+	return [...previous, value];
+}
+
+function collectHeaders(raw: string, previous: Record<string, string>): Record<string, string> {
+	const separatorIndex = raw.indexOf(":");
+	if (separatorIndex <= 0) {
+		throw new InvalidArgumentError(`Invalid --header format "${raw}" (expected "Key: Value")`);
+	}
+	const key = raw.slice(0, separatorIndex).trim();
+	const value = raw.slice(separatorIndex + 1).trim();
+	if (key.length === 0) {
+		throw new InvalidArgumentError(`Invalid --header key in "${raw}"`);
+	}
+	return { ...previous, [key]: value };
+}
+
+function attachSharedOptions(cmd: Command): Command {
+	return cmd
+		.option("--no-ai", "Run in deterministic heuristic mode without LLM calls")
+		.option("-o, --output <dir>", "Output directory for reports/templates", DEFAULT_OUTPUT_DIR)
+		.option("--cookie <name=value>", "Cookie to include in requests (repeatable)", collectCookies, [])
+		.option("--header <Key: Value>", "Custom HTTP header to include in requests (repeatable)", collectHeaders, {})
+		.option("--concurrency <n>", "Max concurrent requests", parsePositiveInt, DEFAULT_CONCURRENCY)
+		.option("--timeout <ms>", "Request/subprocess timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS);
+}
+
+function buildProgram(onParsed?: (result: ParsedCliOptions) => void): Command {
+	const program = new Command();
+	program
+		.name("difflux")
+		.description("Autonomous differential black-box pentest CLI")
+		.version(DIFFLUX_VERSION, "-v, --version", "Show version")
+		.exitOverride()
+		.configureOutput({
+			writeOut: () => undefined,
+			writeErr: () => undefined,
+		});
+
+	const toOptions = (command: "scan" | "verify" | "doctor", opts: SharedFlagValues): ParsedCliOptions => ({
+		command,
+		target: opts.target,
+		noAi: opts.ai === false,
+		outputDir: opts.output ?? DEFAULT_OUTPUT_DIR,
+		cookies: opts.cookie ?? [],
+		headers: opts.header ?? {},
+		concurrency: opts.concurrency ?? DEFAULT_CONCURRENCY,
+		timeoutMs: opts.timeout ?? DEFAULT_TIMEOUT_MS,
+		templatePath: opts.template,
+	});
+
+	attachSharedOptions(
+		program
+			.command("scan")
+			.description("Run recon, attack surface graph, scanning, differential verification, and reporting")
+			.requiredOption("-t, --target <url>", "Target URL or host"),
+	).action((opts: SharedFlagValues) => {
+		onParsed?.(toOptions("scan", opts));
+	});
+
+	attachSharedOptions(
+		program
+			.command("verify")
+			.description("Verify a target using a specific Nuclei template or differential probe")
+			.requiredOption("-t, --target <url>", "Target URL or host")
+			.option("--template <path>", "Nuclei YAML template path"),
+	).action((opts: SharedFlagValues) => {
+		onParsed?.(toOptions("verify", opts));
+	});
+
+	attachSharedOptions(
+		program
+			.command("doctor")
+			.description("Check local scanner binaries (nmap, katana, nuclei) and LLM endpoint connectivity"),
+	).action((opts: SharedFlagValues) => {
+		onParsed?.(toOptions("doctor", opts));
+	});
+
+	return program;
+}
+
+/** Formats the CLI help and command reference text generated by Commander. */
+export function getUsageText(): string {
+	return buildProgram().helpInformation();
+}
+
+/**
+ * Parses CLI positional subcommand and flags into `ParsedCliOptions` using Commander.
+ * @throws {Error} On unknown commands/options, malformed headers, invalid integers, or missing `--target`.
+ */
+export function parseCliArgs(argv: string[]): ParsedCliOptions {
+	if (argv.length === 0) {
+		return createDefaultOptions("help");
+	}
+
+	let parsed: ParsedCliOptions | undefined;
+	const program = buildProgram((result) => {
+		parsed = result;
+	});
+
+	try {
+		program.parse(argv, { from: "user" });
+	} catch (error) {
+		if (error instanceof CommanderError) {
+			if (error.code === "commander.helpDisplayed") {
+				return createDefaultOptions("help");
+			}
+			if (error.code === "commander.version") {
+				return createDefaultOptions("version");
+			}
+			throw new Error(error.message.replace(/^error:\s*/i, ""), { cause: error });
+		}
+		throw error;
+	}
+
+	if (!parsed) {
+		return createDefaultOptions("help");
+	}
+
+	return parsed;
+}

@@ -1,0 +1,51 @@
+/** Supported HTTP methods tracked in the attack surface graph and verifier. */
+export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
+
+/** Network service discovered during port and service enumeration. */
+export interface ServiceNode {
+	host: string;
+	port: number;
+	protocol: "tcp" | "udp";
+	service: string;
+	product?: string;
+	version?: string;
+	banner?: string;
+	isHttp: boolean;
+	scheme?: "http" | "https";
+	technologies: string[];
+}
+
+/** Deduplicated HTTP endpoint discovered by crawlers or manual input. */
+export interface EndpointNode {
+	id: string;
+	url: string;
+	method: HttpMethod;
+	path: string;
+	queryParams: string[];
+	formFields: string[];
+	headers: Record<string, string>;
+	statusCode?: number;
+	contentType?: string;
+	authRequired: boolean;
+	attackSurfaceScore: number;
+	tags: string[];
+	source: "nmap" | "katana" | "manual";
+}
+
+/** Captured session headers and cookies reusable across chained exploit steps. */
+export interface AuthContext {
+	name: string;
+	headers: Record<string, string>;
+	cookies: Record<string, string>;
+	sourceEndpoint?: string;
+}
+
+/** Normalized, deduplicated model of target services, endpoints, tech stacks, and auth contexts. */
+export interface AttackSurfaceGraph {
+	target: string;
+	generatedAt: string;
+	services: ServiceNode[];
+	endpoints: EndpointNode[];
+	technologies: string[];
+	authContexts: AuthContext[];
+}

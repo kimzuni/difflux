@@ -35,10 +35,24 @@ Keep this directory map synchronized whenever new submodules are added or split:
 
 ```plaintext
 ├── src/
-│   ├── index.ts              # Thin CLI entrypoint (calls cli/runner.ts only)
-│   ├── cli/                  # CLI arg parsing, config builder, doctor checks (`index.ts` barrel)
-│   ├── types/                # Domain interfaces split by concern (`index.ts` barrel)
-│   ├── utils/                # Shared runtime guards, JSON sanitizers, helpers
+│   ├── index.ts              # Thin CLI entrypoint (calls cli/index.ts only)
+│   ├── cli/                  # CLI submodules + `index.ts` barrel
+│   │   ├── index.ts          # Public barrel re-exporting CLI submodules
+│   │   ├── args.ts           # Subcommand/flag parsing & usage text
+│   │   ├── config.ts         # TargetScope & ScanConfig builders
+│   │   ├── doctor.ts         # External scanner & LLM connectivity diagnostics
+│   │   └── runner.ts         # Subcommand routing (`runCli`)
+│   ├── types/                # Domain interfaces split by concern + `index.ts` barrel
+│   │   ├── index.ts          # Public barrel re-exporting domain types
+│   │   ├── config.ts         # TargetScope, LLMConfig, ScanConfig, ValidationResult
+│   │   ├── graph.ts          # HttpMethod, ServiceNode, EndpointNode, AuthContext, AttackSurfaceGraph
+│   │   ├── finding.ts        # Severity, FindingStatus, VerificationEvidence, VulnerabilityFinding
+│   │   └── ai.ts             # ExploitExtractRule, ExploitStep, ExploitHypothesis, LLMPlanResponse
+│   ├── utils/                # Zod schemas, runtime guards & JSON sanitizers + `index.ts` barrel
+│   │   ├── index.ts          # Public barrel re-exporting utils
+│   │   ├── schemas.ts        # Zod runtime schemas for domain & LLM models
+│   │   ├── guards.ts         # Type guard wrappers & ScanConfig validator
+│   │   └── json.ts           # Markdown fence stripper & LLM JSON response parser
 │   ├── orchestrator/         # FSM pipeline & scan metrics collector
 │   ├── scanners/             # Subprocess wrappers & parsers for nmap, katana, nuclei
 │   ├── graph/                # Attack Surface State Graph builder, scorer, AI serializer
@@ -47,6 +61,8 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   ├── compiler/             # Closed-loop PoC-to-Nuclei YAML generator & validator
 │   └── reporter/             # Markdown & JSON report writers
 ├── tests/                    # Unit & integration tests (`bun run test`)
+│   ├── cli.test.ts           # CLI arg parsing & doctor diagnostics tests
+│   └── guards.test.ts        # Domain runtime type guard & LLM JSON parser tests
 ├── package.json
 ├── tsconfig.json
 ├── eslint.config.mjs
