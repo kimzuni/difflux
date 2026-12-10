@@ -154,6 +154,10 @@ export async function sendScopedRequest(
 	finalResponse.headers.forEach((value, key) => {
 		headers[key.toLowerCase()] = value;
 	});
+	const setCookies = finalResponse.headers.getSetCookie();
+	if (setCookies.length > 0) {
+		headers["set-cookie"] = setCookies.join("\n");
+	}
 
 	return {
 		body,

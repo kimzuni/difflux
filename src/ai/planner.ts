@@ -1,0 +1,153 @@
+import {
+	type AttackSurfaceGraph,
+	type AuthContext,
+	type LLMConfig,
+	type TargetScope,
+	type VulnerabilityFinding,
+} from "@/types/index.ts";
+import {
+	type FetchLike,
+} from "@/verifier/index.ts";
+
+import {
+	executeHypothesisChain,
+} from "./chainer.ts";
+import {
+	type LLMTokenUsage,
+	requestValidatedPlan,
+} from "./client.ts";
+import {
+	buildPlannerMessages,
+} from "./prompts.ts";
+
+
+
+const DEFAULT_MAX_HYPOTHESES = 5;
+
+
+
+/** Options controlling AI hypothesis generation and multi-step differential verification. */
+export interface AiPlannerOptions {
+	scope: TargetScope;
+	llm?: LLMConfig;
+	/** Maximum endpoints serialized into the LLM prompt (default: `25`). */
+	maxEndpoints?: number;
+	/** Maximum hypotheses executed per scan (default: `5`). */
+	maxHypotheses?: number;
+	/** Per-request timeout in milliseconds for HTTP verification and LLM calls. */
+	timeoutMs?: number;
+	/** Custom HTTP headers applied to verification requests. */
+	headers?: Record<string, string>;
+	/** Optional `fetch` override for target HTTP verification requests. */
+	fetchFn?: FetchLike;
+	/** Optional `fetch` override for LLM API requests. */
+	llmFetchFn?: FetchLike;
+}
+
+/** Aggregated output from `runAiPlanner`, including updated graph auth contexts and token usage. */
+export interface AiPlannerResult {
+	findings: VulnerabilityFinding[];
+	updatedGraph: AttackSurfaceGraph;
+	hypothesesProposed: number;
+	fallbackUsed: boolean;
+	usage: LLMTokenUsage;
+	warnings: string[];
+}
+
+
+
+function mergeAuthContexts(existing: AuthContext[], discovered: AuthContext[]): AuthContext[] {
+	const byName = new Map<string, AuthContext>();
+	for (const ctx of existing) {
+		byName.set(ctx.name, ctx);
+	}
+	for (const ctx of discovered) {
+		const prev = byName.get(ctx.name);
+		if (!prev) {
+			byName.set(ctx.name, ctx);
+		} else {
+			byName.set(ctx.name, {
+				...prev,
+				headers: { ...prev.headers, ...ctx.headers },
+				cookies: { ...prev.cookies, ...ctx.cookies },
+				sourceEndpoint: ctx.sourceEndpoint ?? prev.sourceEndpoint,
+			});
+		}
+	}
+	return [...byName.values()];
+}
+
+/**
+ * Generates multi-step verification hypotheses from `graph` via an OpenAI-compatible LLM,
+ * executes each hypothesis through `verifier/diff.ts`, and merges discovered auth contexts back into `updatedGraph`.
+ */
+export async function runAiPlanner(
+	graph: AttackSurfaceGraph,
+	options: AiPlannerOptions,
+): Promise<AiPlannerResult> {
+	const maxHypotheses = options.maxHypotheses ?? DEFAULT_MAX_HYPOTHESES;
+	const messages = buildPlannerMessages(graph, {
+		maxEndpoints: options.maxEndpoints,
+		maxHypotheses,
+	});
+
+	const planResult = await requestValidatedPlan(options.llm, messages, {
+		timeoutMs: options.timeoutMs,
+		fetchFn: options.llmFetchFn,
+	});
+
+	const warnings: string[] = [];
+	if (planResult.reason) {
+		warnings.push(planResult.reason);
+	}
+
+	if (!planResult.ok || planResult.plan.hypotheses.length === 0) {
+		return {
+			findings: [],
+			updatedGraph: graph,
+			hypothesesProposed: 0,
+			fallbackUsed: planResult.fallbackUsed,
+			usage: planResult.usage,
+			warnings,
+		};
+	}
+
+	const hypotheses = planResult.plan.hypotheses.slice(0, maxHypotheses);
+	const findings: VulnerabilityFinding[] = [];
+	const discoveredAuth: AuthContext[] = [];
+
+	for (const hypothesis of hypotheses) {
+		try {
+			const res = await executeHypothesisChain(hypothesis, {
+				scope: options.scope,
+				timeoutMs: options.timeoutMs,
+				headers: options.headers,
+				fetchFn: options.fetchFn,
+			});
+			warnings.push(...res.warnings);
+			if (res.authContext) {
+				discoveredAuth.push(res.authContext);
+			}
+			if (res.finding) {
+				findings.push(res.finding);
+			}
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			warnings.push(`Hypothesis "${hypothesis.title}" skipped: ${message}`);
+		}
+	}
+
+	const updatedGraph: AttackSurfaceGraph = {
+		...graph,
+		authContexts: mergeAuthContexts(graph.authContexts, discoveredAuth),
+	};
+
+	return {
+		findings,
+		updatedGraph,
+		hypothesesProposed: hypotheses.length,
+		fallbackUsed: false,
+		usage: planResult.usage,
+		warnings,
+	};
+}

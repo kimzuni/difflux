@@ -66,7 +66,12 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── builder.ts        # Service/endpoint deduplication & graph builder
 │   │   ├── scorer.ts         # Attack Surface Score heuristics
 │   │   └── serializer.ts     # Token-efficient AI context serializer
-│   ├── ai/                   # OpenAI-compatible LLM client, prompts, exploit chain planner
+│   ├── ai/                   # OpenAI-compatible LLM client & planner + `index.ts` barrel
+│   │   ├── index.ts          # Public barrel re-exporting AI modules
+│   │   ├── client.ts         # OpenAI-compatible /v1/chat/completions client & fallback validator
+│   │   ├── prompts.ts        # Compact AttackSurfaceGraph prompt builder
+│   │   ├── chainer.ts        # Multi-step HTTP chain executor & token/cookie extractor
+│   │   └── planner.ts        # AI hypothesis planner & AuthContext graph updater
 │   ├── verifier/             # Guardrails & differential verifier + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting verifier modules
 │   │   ├── scope.ts          # Strict TargetScope & CIDR/redirect enforcement
@@ -75,7 +80,10 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── diff.ts           # Baseline recorder & differential HTTP verifier
 │   │   ├── heuristics.ts     # Deterministic canary probe generator & custom template hook
 │   │   └── heuristic-runner.ts # Bounded-concurrency heuristic verification runner
-│   ├── compiler/             # Closed-loop PoC-to-Nuclei YAML generator & validator
+│   ├── compiler/             # Closed-loop PoC-to-Nuclei YAML compiler + `index.ts` barrel
+│   │   ├── index.ts          # Public barrel re-exporting compiler modules
+│   │   ├── nuclei-yaml.ts    # Single/multi-step Confirmed finding to Nuclei v3 YAML compiler
+│   │   └── validator.ts      # Template disk writer & `nuclei -validate` runner
 │   └── reporter/             # Markdown & JSON report writers
 ├── tests/                    # Unit & integration tests (`bun run test`)
 │   ├── cli.test.ts           # CLI arg parsing & doctor diagnostics tests
@@ -86,6 +94,9 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   ├── nmap.test.ts          # Nmap XML fixture parser & runner tests
 │   ├── katana.test.ts        # Katana JSONL parser & static asset filter tests
 │   ├── nuclei.test.ts        # Nuclei tag mapper, JSONL parser & runner tests
+│   ├── ai-client.test.ts     # OpenAI-compatible LLM client retry & fallback tests
+│   ├── planner.test.ts       # Multi-step AI chaining planner & AuthContext update tests
+│   ├── compiler.test.ts      # Nuclei v3 YAML compiler & real `nuclei -validate` tests
 │   └── graph.test.ts         # Attack Surface Graph builder, scorer & AI serializer tests
 ├── package.json
 ├── tsconfig.json
