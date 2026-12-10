@@ -1,0 +1,169 @@
+import {
+	type HttpRequestSpec,
+	type HttpResponseSnapshot,
+	type TargetScope,
+} from "@/types/index.ts";
+
+import {
+	assertNonDestructivePayload,
+} from "./safety.ts";
+import {
+	assertInScope,
+	assertRedirectInScope,
+} from "./scope.ts";
+
+
+
+const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_MAX_REDIRECTS = 3;
+const BODY_SNIPPET_LIMIT = 512;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+
+
+/** Function signature compatible with Bun's native `fetch` for test injection. */
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** Options controlling scoped HTTP probe execution. */
+export interface ScopedHttpOptions {
+	scope: TargetScope;
+	/** Request timeout in milliseconds (default: `10000`). */
+	timeoutMs?: number;
+	/** Maximum number of in-scope redirects to follow (default: `3`). */
+	maxRedirects?: number;
+	/** Optional `fetch` override for deterministic unit tests. */
+	fetchFn?: FetchLike;
+}
+
+/** Captured response snapshot paired with full response body text for differential analysis. */
+export interface CapturedHttpResponse {
+	snapshot: HttpResponseSnapshot;
+	body: string;
+}
+
+
+
+function shellQuote(value: string): string {
+	return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+function normalizeJsonShape(value: unknown): unknown {
+	if (Array.isArray(value)) {
+		return value.length > 0 ? [normalizeJsonShape(value[0])] : [];
+	}
+	if (typeof value === "object" && value !== null) {
+		const shape: Record<string, unknown> = {};
+		for (const key of Object.keys(value).sort()) {
+			shape[key] = normalizeJsonShape((value as Record<string, unknown>)[key]);
+		}
+		return shape;
+	}
+	return typeof value;
+}
+
+/** Computes a stable structural fingerprint of an HTTP response body, ignoring dynamic literal values. */
+export function computeStructureHash(body: string, contentType?: string): string {
+	const trimmed = body.trim();
+	const lowerType = (contentType ?? "").toLowerCase();
+
+	let normalized: string;
+	if (lowerType.includes("json") || trimmed.startsWith("{") || trimmed.startsWith("[")) {
+		try {
+			const parsed: unknown = JSON.parse(trimmed);
+			normalized = JSON.stringify(normalizeJsonShape(parsed));
+		} catch {
+			normalized = trimmed.replace(/\d+/g, "#").replace(/\s+/g, " ");
+		}
+	} else if (lowerType.includes("html") || trimmed.startsWith("<")) {
+		const tags = trimmed.match(/<\/?[a-z][a-z0-9-]*/gi);
+		normalized = tags ? tags.map((t) => t.toLowerCase()).join("|") : trimmed.replace(/\s+/g, " ");
+	} else {
+		normalized = trimmed.replace(/\d+/g, "#").replace(/\s+/g, " ");
+	}
+
+	return Bun.hash(normalized).toString(16);
+}
+
+/** Generates a reproducible, shell-escaped `curl` command for an `HttpRequestSpec`. */
+export function buildCurlCommand(request: HttpRequestSpec): string {
+	const parts: string[] = ["curl", "-sS", "-i"];
+	if (request.method !== "GET") {
+		parts.push("-X", request.method);
+	}
+	for (const [key, value] of Object.entries(request.headers)) {
+		parts.push("-H", shellQuote(`${key}: ${value}`));
+	}
+	if (request.body !== undefined && request.body.length > 0) {
+		parts.push("--data-raw", shellQuote(request.body));
+	}
+	parts.push(shellQuote(request.url));
+	return parts.join(" ");
+}
+
+/**
+ * Executes an HTTP request after enforcing `assertInScope`, `assertNonDestructivePayload`, and in-scope redirect checks.
+ * @throws {ScopeViolationError} If the initial URL or any redirect target escapes `options.scope`.
+ * @throws {DestructivePayloadError} If the URL or request body matches a blocked destructive pattern.
+ */
+export async function sendScopedRequest(
+	request: HttpRequestSpec,
+	options: ScopedHttpOptions,
+): Promise<CapturedHttpResponse> {
+	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+	const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
+	const fetchFn = options.fetchFn ?? fetch;
+
+	assertNonDestructivePayload(request.url);
+	if (request.body) {
+		assertNonDestructivePayload(request.body);
+	}
+
+	let currentUrl = assertInScope(request.url, options.scope).toString();
+	let currentMethod = request.method;
+	let currentBody = request.body;
+
+	const startedAt = performance.now();
+	let response: Response | undefined;
+
+	for (let hop = 0; hop <= maxRedirects; hop++) {
+		response = await fetchFn(currentUrl, {
+			method: currentMethod,
+			headers: request.headers,
+			body: currentMethod === "GET" || currentMethod === "HEAD" ? undefined : currentBody,
+			redirect: "manual",
+			signal: AbortSignal.timeout(timeoutMs),
+		});
+
+		const location = response.headers.get("location");
+		if (REDIRECT_STATUSES.has(response.status) && location && hop < maxRedirects) {
+			currentUrl = assertRedirectInScope(currentUrl, location, options.scope).toString();
+			if (response.status === 303) {
+				currentMethod = "GET";
+				currentBody = undefined;
+			}
+			continue;
+		}
+		break;
+	}
+
+	const finalResponse = response!;
+	const body = await finalResponse.text();
+	const latencyMs = Math.round((performance.now() - startedAt) * 100) / 100;
+
+	const headers: Record<string, string> = {};
+	finalResponse.headers.forEach((value, key) => {
+		headers[key.toLowerCase()] = value;
+	});
+
+	return {
+		body,
+		snapshot: {
+			status: finalResponse.status,
+			bodyLength: body.length,
+			latencyMs,
+			structureHash: computeStructureHash(body, headers["content-type"]),
+			headers,
+			bodySnippet: body.length > 0 ? body.slice(0, BODY_SNIPPET_LIMIT) : undefined,
+		},
+	};
+}

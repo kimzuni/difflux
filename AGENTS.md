@@ -58,7 +58,9 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── index.ts          # Public barrel re-exporting scanners
 │   │   ├── spawn.ts          # Timeout-bounded Bun.spawn runner
 │   │   ├── nmap.ts           # Nmap XML parser & async scan wrapper
-│   │   └── katana.ts         # Katana JSONL parser, static asset filter & crawler wrapper
+│   │   ├── katana.ts         # Katana JSONL parser, static asset filter & crawler wrapper
+│   │   ├── nuclei-tags.ts    # Tech-stack to Nuclei `-tags` dynamic mapper
+│   │   └── nuclei.ts         # Nuclei JSONL parser & targeted scan wrapper
 │   ├── graph/                # Attack Surface State Graph + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting graph modules
 │   │   ├── builder.ts        # Service/endpoint deduplication & graph builder
@@ -68,15 +70,22 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   ├── verifier/             # Guardrails & differential verifier + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting verifier modules
 │   │   ├── scope.ts          # Strict TargetScope & CIDR/redirect enforcement
-│   │   └── safety.ts         # Destructive payload filter & concurrency limiter
+│   │   ├── safety.ts         # Destructive payload filter & concurrency limiter
+│   │   ├── http.ts           # Scoped HTTP client, structure hasher & curl builder
+│   │   ├── diff.ts           # Baseline recorder & differential HTTP verifier
+│   │   ├── heuristics.ts     # Deterministic canary probe generator & custom template hook
+│   │   └── heuristic-runner.ts # Bounded-concurrency heuristic verification runner
 │   ├── compiler/             # Closed-loop PoC-to-Nuclei YAML generator & validator
 │   └── reporter/             # Markdown & JSON report writers
 ├── tests/                    # Unit & integration tests (`bun run test`)
 │   ├── cli.test.ts           # CLI arg parsing & doctor diagnostics tests
 │   ├── guards.test.ts        # Domain runtime type guard & LLM JSON parser tests
 │   ├── scope.test.ts         # Scope lock, CIDR, redirect & safety guardrail tests
+│   ├── diff.test.ts          # Mock-server differential HTTP verifier & curl builder tests
+│   ├── heuristics.test.ts    # Deterministic --no-ai pipeline & heuristic runner E2E tests
 │   ├── nmap.test.ts          # Nmap XML fixture parser & runner tests
 │   ├── katana.test.ts        # Katana JSONL parser & static asset filter tests
+│   ├── nuclei.test.ts        # Nuclei tag mapper, JSONL parser & runner tests
 │   └── graph.test.ts         # Attack Surface Graph builder, scorer & AI serializer tests
 ├── package.json
 ├── tsconfig.json
