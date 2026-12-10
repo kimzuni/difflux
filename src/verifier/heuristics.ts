@@ -57,8 +57,53 @@ export interface HeuristicProbeOptions {
  * Populate this function or pass `options.customTemplates` to enable additional category-specific checks.
  */
 export function getDefaultCustomProbeTemplates(): CustomProbeTemplate[] {
-	// TODO: Add user-defined diagnostic probe templates here if desired.
-	return [];
+	return [
+		{
+			label: "SQL syntax quote boundary probe",
+			category: "sqli",
+			severity: "high",
+			value: "'\"",
+			expectedIndicators: [
+				"sql syntax",
+				"syntax error",
+				"unclosed quotation mark",
+				"quoted string not properly terminated",
+				"pg_query",
+				"sqlite3",
+				"mysql_fetch",
+				"ora-",
+			],
+		},
+		{
+			label: "Boolean tautology differential probe",
+			category: "sqli",
+			severity: "medium",
+			value: "1 AND 1=1",
+			expectedIndicators: [],
+			matchParam: (paramName) => /^(id|user|item|no|num|page|idx)$/i.test(paramName),
+		},
+		{
+			label: "Relative path traversal normalization probe",
+			category: "path-traversal",
+			severity: "high",
+			value: "../../../nonexistent_difflux_probe_path",
+			expectedIndicators: [
+				"no such file or directory",
+				"failed to open stream",
+				"path traversal",
+				"invalid path",
+				"enoent",
+			],
+			matchParam: (paramName) => /(file|path|dir|template|include|doc|page|img|view)/i.test(paramName),
+		},
+		{
+			label: "Template expression evaluation probe",
+			category: "ssti",
+			severity: "medium",
+			value: "{{7*7}}",
+			expectedIndicators: ["49"],
+		},
+	];
 }
 
 function buildMutatedRequest(

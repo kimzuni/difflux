@@ -68,6 +68,48 @@ beforeAll(() => {
 				return new Response("normal response", { status: 200 });
 			}
 
+			if (url.pathname === "/default-sqli") {
+				const id = url.searchParams.get("id") ?? "1";
+				if (id.includes("'") || id.includes("\"")) {
+					return new Response("Database error: SQL syntax error near quote", { status: 500 });
+				}
+				if (id.includes("AND 1=1")) {
+					return new Response(
+						JSON.stringify({
+							rows: Array.from({ length: 10 }, (_, idx) => ({ id: idx + 1, name: `item-${idx + 1}` })),
+						}),
+						{ status: 200, headers: { "Content-Type": "application/json" } },
+					);
+				}
+				return new Response(JSON.stringify({ id: 1 }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				});
+			}
+
+			if (url.pathname === "/default-file") {
+				const file = url.searchParams.get("file") ?? "readme.txt";
+				if (file.includes("..")) {
+					return new Response("Error: ENOENT no such file or directory", { status: 400 });
+				}
+				return new Response("readme content", { status: 200 });
+			}
+
+			if (url.pathname === "/default-render") {
+				const name = url.searchParams.get("name") ?? "alice";
+				if (name === "{{7*7}}") {
+					return new Response("Rendered: 49", { status: 200 });
+				}
+				return new Response("Rendered: guest", { status: 200 });
+			}
+
+			if (url.pathname === "/default-safe") {
+				return new Response(JSON.stringify({ status: "ok" }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				});
+			}
+
 			return new Response("Not Found", { status: 404 });
 		},
 	});
@@ -227,5 +269,93 @@ describe("deterministic heuristic verifier (--no-ai pipeline)", () => {
 		const customFinding = result.findings.find((f) => f.title.includes("Custom Diagnostic Check"));
 		expect(customFinding?.status).toBe("Confirmed");
 		expect(customFinding?.evidence?.diff.matchedIndicators).toEqual(["DIAG_TRIGGERED_OK"]);
+	});
+
+	it("runs default custom probe templates against mock endpoints and confirms expected categories", async () => {
+		const graph = buildAttackSurfaceGraph({
+			target: baseUrl,
+			endpoints: [
+				{
+					id: `GET:${baseUrl}/default-sqli`,
+					url: `${baseUrl}/default-sqli?id=1`,
+					method: "GET",
+					path: "/default-sqli",
+					queryParams: ["id"],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 90,
+					tags: [],
+					source: "manual",
+				},
+				{
+					id: `GET:${baseUrl}/default-file`,
+					url: `${baseUrl}/default-file?file=readme.txt`,
+					method: "GET",
+					path: "/default-file",
+					queryParams: ["file"],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 85,
+					tags: [],
+					source: "manual",
+				},
+				{
+					id: `GET:${baseUrl}/default-render`,
+					url: `${baseUrl}/default-render?name=alice`,
+					method: "GET",
+					path: "/default-render",
+					queryParams: ["name"],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 80,
+					tags: [],
+					source: "manual",
+				},
+			],
+		});
+
+		const result = await runHeuristicVerification(graph, { scope, concurrency: 3 });
+		expect(result.warnings).toEqual([]);
+
+		const sqliFinding = result.findings.find((f) => f.category === "sqli" && f.status === "Confirmed");
+		expect(sqliFinding?.parameter).toBe("id");
+		expect(sqliFinding?.evidence?.diff.matchedIndicators).toContain("sql syntax");
+
+		const traversalFinding = result.findings.find((f) => f.category === "path-traversal" && f.status === "Confirmed");
+		expect(traversalFinding?.parameter).toBe("file");
+		expect(traversalFinding?.evidence?.diff.matchedIndicators).toContain("no such file or directory");
+
+		const sstiFinding = result.findings.find((f) => f.category === "ssti" && f.status === "Confirmed");
+		expect(sstiFinding?.parameter).toBe("name");
+		expect(sstiFinding?.evidence?.diff.matchedIndicators).toContain("49");
+	});
+
+	it("filters out FalsePositive responses when an endpoint ignores default custom probes", async () => {
+		const graph = buildAttackSurfaceGraph({
+			target: baseUrl,
+			endpoints: [
+				{
+					id: `GET:${baseUrl}/default-safe`,
+					url: `${baseUrl}/default-safe?q=normal`,
+					method: "GET",
+					path: "/default-safe",
+					queryParams: ["q"],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 40,
+					tags: [],
+					source: "manual",
+				},
+			],
+		});
+
+		const result = await runHeuristicVerification(graph, { scope, concurrency: 2 });
+		expect(result.warnings).toEqual([]);
+		expect(result.probesExecuted).toBeGreaterThan(0);
+		expect(result.findings).toEqual([]);
 	});
 });
