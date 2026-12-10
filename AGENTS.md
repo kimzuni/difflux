@@ -1,0 +1,204 @@
+# AGENTS.md
+
+## 1. Project Overview
+
+- **Project Name**: `difflux`
+- **Goal**: Build an open-source, lightweight, black-box autonomous penetration testing CLI.
+- **Core Value Proposition (USP)**: Unlike existing AI pentest wrappers that dump raw scanner logs into an LLM and report unverified guesses, this tool combines:
+  1. **Attack Surface State Graph**: Compresses and normalizes outputs from `nmap`, `katana`, and `nuclei` into a deduplicated graph of endpoints, parameters, auth contexts, and tech stacks.
+  2. **Multi-Step Exploit Chaining & Differential HTTP Verifier**: Uses AI reasoning (via OpenAI-compatible endpoints such as local Ollama or cloud APIs) to generate non-destructive test payloads, executes them via Bun's native `fetch`, and verifies true positives by comparing differential responses (status, length, latency, body structure) against a baseline request.
+  3. **Closed-Loop PoC-to-Nuclei Compiler**: Compiles verified HTTP exploit flows into reusable multi-step `nuclei` YAML templates (`*.yaml`) so subsequent scans or patch verifications run deterministically in milliseconds without AI calls.
+  4. **Hardcoded Guardrails**: Enforces strict target scope locks (blocking out-of-scope domains/IPs), rate limits, and destructive command filters at the code level.
+
+## 2. Tech Stack & Runtime Environment
+
+- **Language & Runtime**: TypeScript executed on **Bun** (`>= 1.4.5`).
+- **Bundling**: Bundle source and dependencies into `dist/index.js` via `bun run build`.
+- **Integrated External Binaries** (invoked via `Bun.spawn`):
+  - `nmap` (XML output `-oX -` for port/service discovery)
+  - `katana` (JSONL output `-jsonl` for JS-aware web crawling)
+  - `nuclei` (JSONL output `-jsonl` for template scanning and custom YAML verification)
+- **LLM Integration**:
+	- Vendor-agnostic OpenAI-compatible `/v1/chat/completions` client configured via `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL`.
+	- Must gracefully fall back to deterministic heuristic payloads when `--no-ai` is passed or no LLM endpoint is configured.
+
+### Dependencies
+
+- Always check license compatibility (MIT, Apache-2.0, ISC, BSD) before adding any new dependency.
+- **Allowed without approval:** Well-established, widely adopted ecosystem packages (e.g., `zod`, `commander`, `citty`, `chalk`, `execa`, `yaml`) may be installed directly via `bun add <pkg>` even if the required logic is relatively short, provided they are actively maintained and license-compatible.
+- **Requires user approval:** Before installing obscure, low-adoption, experimental, or unmaintained packages—or any package with a copyleft/restrictive license—stop and ask the user for confirmation with the package name, purpose, and license.
+- **Avoid trivial micro-packages:** Do not install single-function micro-utilities (e.g., `is-odd`, `left-pad`) when native TypeScript or built-in Bun/Node.js APIs suffice.
+
+## 3. Project Structure
+
+Keep this directory map synchronized whenever new submodules are added or split:
+
+```plaintext
+├── src/
+│   ├── index.ts              # Thin CLI entrypoint (calls cli/runner.ts only)
+│   ├── cli/                  # CLI arg parsing, config builder, doctor checks (`index.ts` barrel)
+│   ├── types/                # Domain interfaces split by concern (`index.ts` barrel)
+│   ├── utils/                # Shared runtime guards, JSON sanitizers, helpers
+│   ├── orchestrator/         # FSM pipeline & scan metrics collector
+│   ├── scanners/             # Subprocess wrappers & parsers for nmap, katana, nuclei
+│   ├── graph/                # Attack Surface State Graph builder, scorer, AI serializer
+│   ├── ai/                   # OpenAI-compatible LLM client, prompts, exploit chain planner
+│   ├── verifier/             # Scope guardrail, baseline recorder, diff HTTP verifier, heuristics
+│   ├── compiler/             # Closed-loop PoC-to-Nuclei YAML generator & validator
+│   └── reporter/             # Markdown & JSON report writers
+├── tests/                    # Unit & integration tests (`bun run test`)
+├── package.json
+├── tsconfig.json
+├── eslint.config.mjs
+├── AGENTS.md
+└── TASKS.md
+```
+
+## 4. Coding Conventions & Quality Rules
+
+### Formatting & File Layout
+
+- Use **tab indentation** (`\t`) across all TypeScript, JSON, and YAML files.
+- Keep functions small, modular, and strictly typed; avoid `any` (use `unknown` with runtime schema validation).
+
+#### Import Ordering & Formatting
+
+- Use the `@/` alias for importing `src/` modules across both `src/` and `tests/` (avoid deep relative paths like `../../src/...`).
+- **Named imports:** Always place named specifiers (`{ ... }`) on separate lines, even when importing only a single item. Keep default imports (`import foo from '...'`) on a single line.
+
+Group imports in the following exact order, separated by **1 blank line** between each group:
+
+1. External packages (and built-in runtime modules such as `node:*` or `bun`)
+2. Path aliases (`@/...`)
+3. Parent directory relative imports (`../...`)
+4. Current directory subdirectory imports (`./path/to/...`)
+5. Current directory sibling file imports (`./file`)
+
+#### Section Spacing & Structure
+
+- Leave **3 blank lines** after the last `import` statement before starting the file body.
+- Organize file contents into distinct logical sections in this order:
+	1. Constants / Module-level variables
+	2. Types / Interfaces
+	3. Functions / Implementation
+- Separate each of these sections with **3 blank lines**.
+
+#### Example Layout
+
+```ts
+import defaultPkg from 'default-pkg';
+import {
+	z,
+} from 'zod';
+
+import {
+	config,
+} from '@/config';
+
+import {
+	parentHelper,
+} from '../utils';
+
+import {
+	subHelper,
+} from './helpers/sub';
+
+import {
+	localHelper,
+} from './local';
+
+
+
+const DEFAULT_TIMEOUT = 5000;
+
+
+
+export interface ScanOptions {
+	target: string;
+	timeout?: number;
+}
+
+
+
+export function runScan(options: ScanOptions): void {
+	// ...
+}
+```
+
+### Modularity & File Size Limits (Strict)
+
+- Keep every TypeScript file focused on a **single responsibility** and **under ~200 lines** (excluding test fixtures). If a file exceeds 250 lines or mixes distinct concerns (e.g., CLI flag parsing + binary health checks, or interfaces + runtime type guards), split it into cohesive submodules before marking the task done.
+- Keep `src/index.ts` and `src/types/index.ts` thin: `src/index.ts` should only invoke the CLI runner (`< 40 lines`), and `src/types/index.ts` should re-export split domain type modules (`scope.ts`, `graph.ts`, `finding.ts`, `ai.ts`).
+- Place generic runtime type guards and JSON sanitizers in `src/utils/guards.ts` rather than inside `src/types/`.
+
+### Barrel Export & Import Boundary
+
+- Every multi-file directory under `src/` (`cli/`, `types/`, `utils/`, `scanners/`, `graph/`, `ai/`, `verifier/`, `compiler/`, `reporter/`) MUST expose its public API through a thin `index.ts` barrel file (`export * from "./..."`).
+- Cross-module imports MUST target the directory's `index.ts` barrel (e.g., `import { type ScanConfig } from "../types/index.ts"`), rather than reaching into internal submodule paths (`../types/config.ts`). Direct submodule imports are only allowed between sibling files inside the same directory.
+
+### Concise Open-Source Style TSDoc
+
+- Add clean, single-purpose TSDoc comments (`/** ... */`) to all **exported** functions, interfaces, type aliases, classes, and non-trivial constants.
+- Write in crisp, direct English (1–2 sentences max) describing *what* it does, key invariants, or side effects—like Hono or Zod.
+- **Forbidden AI fluff**: Never write boilerplate filler such as `"This function is responsible for..."`, `"Helper function that..."`, or redundant `@param`/`@returns` tags that merely restate the TypeScript signature. Only use `@param`, `@returns`, or `@throws` when documenting non-obvious constraints, units (e.g., milliseconds), or error conditions.
+- Example:
+
+  ```ts
+  /** Default timeout in milliseconds for outbound HTTP probes and scanner subprocesses. */
+  export const DEFAULT_TIMEOUT_MS = 10_000;
+
+  /**
+    * Verifies that `targetUrl` stays within `allowedScope` before making an outbound request.
+    * @throws {ScopeViolationError} If the host, port, or resolved IP falls outside the scope.
+    */
+  export function assertInScope(targetUrl: string, allowedScope: TargetScope): URL
+  ```
+
+### Subprocess & Network Safety
+
+- Always pass arguments as string arrays to `Bun.spawn([...])`—never interpolate user input into shell strings (`sh -c`) to prevent command injection.
+- Every outbound HTTP request in `verifier/` MUST pass through `assertInScope(targetUrl, allowedScope)` before calling `fetch`.
+- Enforce timeouts and max concurrency limits on all `fetch` and `Bun.spawn` calls.
+
+### Error Handling
+
+- Never crash the entire scan pipeline if one scanner or endpoint fails; log structured warnings, record partial state, and continue to report generation.
+
+### Git & Release Hygiene
+
+- Follow **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`) for `semantic-release` compatibility.
+
+## 5. Build, Test & Verification Commands
+
+Always prefer the scripts defined in `package.json`:
+
+- **Run CLI with custom args**: `bun run dev -- <subcommand> [options]`
+- **Run sample scan**: `bun run dev:scan` (or `bun run dev:scan:no-ai` for deterministic mode)
+- **Check environment**: `bun run dev:doctor`
+- **Typecheck**: `bun run typecheck` (executes `bun check`)
+- **Run tests**: `bun run test`
+- **Run all checks**: `bun run check` (runs `typecheck` and `test`)
+- **Bundle for production**: `bun run build`
+
+## 6. Agent Implementation Priorities
+
+When implementing or modifying features, prioritize in this order:
+
+1. **Deterministic Pipeline & Guardrails first**: Ensure `nmap` -> `katana` -> `AttackSurfaceGraph` -> `nuclei` works reliably with `--no-ai` before adding LLM calls.
+2. **Differential Verification accuracy**: Minimize false positives by requiring measurable response differences (status code delta, body structure/length diff, reflection token, or time delta) before marking any finding as `Confirmed`.
+3. **Valid Nuclei YAML generation**: Ensure `compiler/` outputs syntactically valid `nuclei` v3 HTTP templates that pass `nuclei -validate -t <file.yaml>`.
+
+## 7. Autonomous Loop & Human-in-the-Loop Protocol
+
+Follow this exact execution loop without waiting for step-by-step instructions:
+
+1. **Pick Next Task**: Read `TASKS.md` and select the highest-priority `[ ]` item. Mark it `[~]`.
+2. **Implement & Self-Verify**: Write modular code adhering to Section 3 & 4 (splitting any file approaching >250 lines into focused submodules), then run `bun run typecheck`, `bun run lint:eslint`, and `bun run test`. Fix any errors autonomously until all checks pass.
+3. **Sync Docs & Checkpoint**:
+	- If you created, split, moved, or deleted files/submodules, update **Section 3 (Repository Structure)** in `AGENTS.md` to reflect the actual directory layout.
+	- Update the task status in `TASKS.md` to `[?]` with a brief summary of changed/split files and check results.
+	- When a milestone checkpoint (`[CHECKPOINT M0]` through `[CHECKPOINT M4]`) is reached, **STOP further code edits** and present a concise review summary to the user.
+4. **Checkpoint & Request Review**:
+    - Update the task status in `TASKS.md` to `[?]` with a brief 2-3 line summary of changes and test results.
+    - When a milestone checkpoint (`[CHECKPOINT M0]` through `[CHECKPOINT M4]`) is reached, **STOP further code edits** and present a concise review summary (changed files, verification output, next planned task) to the user.
+5. **Resume on Approval**: Once the user confirms approval, mark `[?]` as `[x]` in `TASKS.md` and immediately proceed to step 1 for the next milestone.

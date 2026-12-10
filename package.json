@@ -5,6 +5,10 @@
 	"type": "module",
 	"scripts": {
 		"dev": "bun run src/index.ts",
+		"dev:scan": "bun run src/index.ts scan --target http://localhost:8080",
+		"dev:scan:no-ai": "bun run src/index.ts scan --target http://localhost:8080 --no-ai",
+		"dev:doctor": "bun run src/index.ts doctor",
+		"build": "bun build src/index.ts --outdir dist --target bun --sourcemap=inline",
 		"lint": "run-p lint:*",
 		"lint:markdown": "markdownlint-cli2 .",
 		"lint:eslint": "eslint .",

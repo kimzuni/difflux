@@ -1,6 +1,8 @@
 {
 	"globs": ["**/*.md"],
 	"ignores": [
+		"**/AGENTS.md",
+		"**/TASKS.md",
 		"**/CHANGELOG.md"
 	],
 	"fix": false,
