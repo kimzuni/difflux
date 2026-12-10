@@ -54,15 +54,30 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── guards.ts         # Type guard wrappers & ScanConfig validator
 │   │   └── json.ts           # Markdown fence stripper & LLM JSON response parser
 │   ├── orchestrator/         # FSM pipeline & scan metrics collector
-│   ├── scanners/             # Subprocess wrappers & parsers for nmap, katana, nuclei
-│   ├── graph/                # Attack Surface State Graph builder, scorer, AI serializer
+│   ├── scanners/             # Subprocess wrappers & parsers + `index.ts` barrel
+│   │   ├── index.ts          # Public barrel re-exporting scanners
+│   │   ├── spawn.ts          # Timeout-bounded Bun.spawn runner
+│   │   ├── nmap.ts           # Nmap XML parser & async scan wrapper
+│   │   └── katana.ts         # Katana JSONL parser, static asset filter & crawler wrapper
+│   ├── graph/                # Attack Surface State Graph + `index.ts` barrel
+│   │   ├── index.ts          # Public barrel re-exporting graph modules
+│   │   ├── builder.ts        # Service/endpoint deduplication & graph builder
+│   │   ├── scorer.ts         # Attack Surface Score heuristics
+│   │   └── serializer.ts     # Token-efficient AI context serializer
 │   ├── ai/                   # OpenAI-compatible LLM client, prompts, exploit chain planner
-│   ├── verifier/             # Scope guardrail, baseline recorder, diff HTTP verifier, heuristics
+│   ├── verifier/             # Guardrails & differential verifier + `index.ts` barrel
+│   │   ├── index.ts          # Public barrel re-exporting verifier modules
+│   │   ├── scope.ts          # Strict TargetScope & CIDR/redirect enforcement
+│   │   └── safety.ts         # Destructive payload filter & concurrency limiter
 │   ├── compiler/             # Closed-loop PoC-to-Nuclei YAML generator & validator
 │   └── reporter/             # Markdown & JSON report writers
 ├── tests/                    # Unit & integration tests (`bun run test`)
 │   ├── cli.test.ts           # CLI arg parsing & doctor diagnostics tests
-│   └── guards.test.ts        # Domain runtime type guard & LLM JSON parser tests
+│   ├── guards.test.ts        # Domain runtime type guard & LLM JSON parser tests
+│   ├── scope.test.ts         # Scope lock, CIDR, redirect & safety guardrail tests
+│   ├── nmap.test.ts          # Nmap XML fixture parser & runner tests
+│   ├── katana.test.ts        # Katana JSONL parser & static asset filter tests
+│   └── graph.test.ts         # Attack Surface Graph builder, scorer & AI serializer tests
 ├── package.json
 ├── tsconfig.json
 ├── eslint.config.mjs
