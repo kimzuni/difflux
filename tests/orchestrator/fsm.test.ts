@@ -430,6 +430,49 @@ describe("FSM scan orchestrator", () => {
 								timedOut: false,
 							});
 						}
+						if (cmd.includes("-dast")) {
+							return Promise.resolve({
+								exitCode: 0,
+								stdout: JSON.stringify({
+									"template-id": "dast-reflected-xss",
+									"info": {
+										name: "DAST Reflected XSS",
+										severity: "high",
+										tags: ["dast", "xss"],
+									},
+									"matched-at": `${baseUrl}/search?q=hello`,
+								}),
+								stderr: "",
+								timedOut: false,
+							});
+						}
+						if (!cmd.includes("-validate")) {
+							return Promise.resolve({
+								exitCode: 0,
+								stdout: JSON.stringify({
+									"template-id": "dast-reflected-xss",
+									"info": {
+										name: "DAST Reflected XSS",
+										severity: "high",
+										tags: ["dast", "xss"],
+									},
+									"matched-at": `${baseUrl}/search?q=hello`,
+								}),
+								stderr: "",
+								timedOut: false,
+							});
+						}
+					}
+					if (cmd[0] === "katana") {
+						return Promise.resolve({
+							exitCode: 0,
+							stdout: JSON.stringify({
+								request: { method: "GET", endpoint: `${baseUrl}/search?q=hello` },
+								response: { status_code: 200 },
+							}),
+							stderr: "",
+							timedOut: false,
+						});
 					}
 					return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
 				},
@@ -441,6 +484,10 @@ describe("FSM scan orchestrator", () => {
 		expect(netCmd).toContain("ssl/");
 		expect(netCmd).toContain("-duc");
 		expect(netCmd).toContain("127.0.0.1:22");
+		const dastCmd = nucleiCmds.find((c) => c.includes("-dast"));
+		expect(dastCmd).toBeDefined();
+		expect(dastCmd).toContain(`${baseUrl}/search?q=hello`);
+		expect(result.findings.filter((f) => f.title === "DAST Reflected XSS")).toHaveLength(1);
 		expect(result.findings.some((f) => f.endpointUrl === "127.0.0.1:22" && f.title === "Weak SSH Key Exchange Algorithm")).toBe(true);
 
 		const reportMd = await Bun.file(join(outDir, "report.md")).text();

@@ -100,8 +100,8 @@ export function getDefaultCustomProbeTemplates(): CustomProbeTemplate[] {
 			label: "Template expression evaluation probe",
 			category: "ssti",
 			severity: "medium",
-			value: "{{7*7}}",
-			expectedIndicators: ["49"],
+			value: "dfx{{7*7}}",
+			expectedIndicators: ["dfx49"],
 		},
 	];
 }
@@ -175,7 +175,7 @@ export function generateHeuristicProbes(
 	const maxEndpoints = options.maxEndpoints ?? DEFAULT_MAX_ENDPOINTS;
 	const extraHeaders = options.headers ?? {};
 	const customTemplates = options.customTemplates ?? getDefaultCustomProbeTemplates();
-	const tokenFactory = options.tokenFactory ?? ((idx: number) => `difflux_canary_${idx}`);
+	const tokenFactory = options.tokenFactory ?? ((idx: number) => `difflux"'<>${idx}`);
 
 	const cases: DiagnosticProbeCase[] = [];
 	const candidates = graph.endpoints

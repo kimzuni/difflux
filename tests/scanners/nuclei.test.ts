@@ -20,10 +20,12 @@ import {
 import {
 	buildNonHttpTargets,
 	parseNucleiJsonl,
+	runNucleiDastScan,
 	runNucleiNetworkScan,
 	runNucleiScan,
 } from "@/scanners/index.ts";
 import {
+	type EndpointNode,
 	type ServiceNode,
 } from "@/types/index.ts";
 
@@ -271,5 +273,89 @@ describe("nuclei targeted scanner", () => {
 		expect(netRes.findings[0]?.source).toBe("nuclei");
 		expect(netRes.findings[1]?.endpointUrl).toBe("192.168.56.114:21");
 		expect(netRes.findings[1]?.severity).toBe("medium");
+	});
+
+	it("runs nuclei -dast against parameterized endpoints and skips when no parameters exist", async () => {
+		const bareEp: EndpointNode = {
+			id: "GET:http://app.local/",
+			url: "http://app.local/",
+			method: "GET",
+			path: "/",
+			queryParams: [],
+			formFields: [],
+			headers: {},
+			authRequired: false,
+			attackSurfaceScore: 1,
+			tags: [],
+			source: "nmap",
+		};
+		let skippedCalled = false;
+		const emptyRes = await runNucleiDastScan([bareEp], {
+			templatesDir: populatedDir,
+			runCmd: () => {
+				skippedCalled = true;
+				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+			},
+		});
+		expect(skippedCalled).toBe(false);
+		expect(emptyRes.findings).toEqual([]);
+		expect(emptyRes.tags).toEqual(["dast"]);
+
+		const paramEp: EndpointNode = {
+			...bareEp,
+			id: "GET:http://app.local/secret",
+			url: "http://app.local/secret",
+			path: "/secret",
+			formFields: ["s"],
+			source: "katana",
+		};
+		const paramEp2: EndpointNode = {
+			...bareEp,
+			id: "GET:http://app.local/search",
+			url: "http://app.local/search?q=hello",
+			path: "/search",
+			queryParams: ["q"],
+			source: "katana",
+		};
+		let capturedCmd: string[] = [];
+		const dastJsonl = [
+			JSON.stringify({
+				"template-id": "dast-sqli-error",
+				"info": { name: "DAST SQL Injection", severity: "high", tags: ["dast", "sqli"] },
+				"matched-at": "http://app.local/secret?s=sample%27",
+			}),
+			JSON.stringify({
+				"template-id": "dast-xss-reflected",
+				"info": { name: "DAST Reflected XSS", severity: "medium", tags: ["dast", "xss"] },
+				"matched-at": "http://app.local/search?q=probe",
+			}),
+		].join("\n");
+		const dastRes = await runNucleiDastScan([bareEp, paramEp, paramEp2], {
+			templatesDir: populatedDir,
+			headers: { "X-Test": "1" },
+			cookies: ["sid=abc"],
+			runCmd: (cmd) => {
+				capturedCmd = cmd;
+				return Promise.resolve({ exitCode: 0, stdout: dastJsonl, stderr: "", timedOut: false });
+			},
+		});
+		expect(capturedCmd).toEqual([
+			"nuclei",
+			"-jsonl",
+			"-silent",
+			"-duc",
+			"-dast",
+			"-u",
+			"http://app.local/secret?s=sample",
+			"-u",
+			"http://app.local/search?q=hello",
+			"-H",
+			"X-Test: 1",
+			"-H",
+			"Cookie: sid=abc",
+		]);
+		expect(dastRes.findings).toHaveLength(2);
+		expect(dastRes.findings[0]?.category).toBe("sqli");
+		expect(dastRes.findings[1]?.category).toBe("xss");
 	});
 });

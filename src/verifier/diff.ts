@@ -18,6 +18,7 @@ import {
 
 const DEFAULT_TIME_DELAY_THRESHOLD_MS = 3_000;
 const SIGNIFICANT_LENGTH_DELTA = 100;
+const HTML_CONTEXT_CHAR_PATTERN = /[<>"']/;
 const BUILTIN_ERROR_DEBUG_INDICATORS = [
 	"traceback (most recent call last):",
 	"using the urlconf defined in",
@@ -83,11 +84,23 @@ export function computeDifferentialMetrics(
 	const probeLower = probe.body.toLowerCase();
 
 	const token = options.reflectionToken?.trim();
-	const reflectionMatched = Boolean(
+	const exactReflection = Boolean(
 		token
 		&& probe.body.includes(token)
 		&& !baseline.body.includes(token),
 	);
+	const hasHtmlContextChars = Boolean(token && HTML_CONTEXT_CHAR_PATTERN.test(token));
+	const segments = token ? token.split(/[<>"']+/).filter(Boolean) : [];
+	const primarySegment = segments.reduce((longest, seg) => (seg.length > longest.length ? seg : longest), "");
+	const encodedOrAlnumReflection = Boolean(
+		!exactReflection
+		&& hasHtmlContextChars
+		&& primarySegment.length >= 4
+		&& segments.every((seg) => probe.body.includes(seg))
+		&& !baseline.body.includes(primarySegment),
+	);
+	const reflectionMatched = exactReflection || encodedOrAlnumReflection;
+	const unencodedReflection = exactReflection && hasHtmlContextChars;
 
 	const matchedIndicators: string[] = [];
 	const seenLower = new Set<string>();
@@ -112,6 +125,7 @@ export function computeDifferentialMetrics(
 		latencyDeltaMs: Math.round((probe.snapshot.latencyMs - baseline.snapshot.latencyMs) * 100) / 100,
 		structureHashChanged: probe.snapshot.structureHash !== baseline.snapshot.structureHash,
 		reflectionMatched,
+		unencodedReflection,
 		matchedIndicators,
 	};
 }
@@ -123,8 +137,8 @@ export function classifyDifferentialResult(
 	probeStatus: number,
 	timeDelayThresholdMs = DEFAULT_TIME_DELAY_THRESHOLD_MS,
 ): { status: FindingStatus; reason: string } {
-	if (diff.reflectionMatched) {
-		return { status: "Confirmed", reason: "Diagnostic reflection token appeared exclusively in probe response" };
+	if (diff.reflectionMatched && diff.unencodedReflection) {
+		return { status: "Confirmed", reason: "Unencoded HTML-context reflection token appeared exclusively in probe response" };
 	}
 
 	if (diff.matchedIndicators.length > 0) {
@@ -141,10 +155,17 @@ export function classifyDifferentialResult(
 		};
 	}
 
+	if (diff.reflectionMatched) {
+		return {
+			status: "Suspected",
+			reason: "Reflected parameter value appeared without surviving unencoded HTML-context characters",
+		};
+	}
+
 	if (baselineStatus < 500 && probeStatus >= 500 && diff.structureHashChanged) {
 		return {
-			status: "Confirmed",
-			reason: `Probe triggered server error transition (${baselineStatus} -> ${probeStatus}) with structure change`,
+			status: "Suspected",
+			reason: `Probe triggered server error transition (${baselineStatus} -> ${probeStatus}) without explicit error signature`,
 		};
 	}
 

@@ -171,6 +171,7 @@ export const DifferentialMetricsSchema: z.ZodType<DifferentialMetrics> = z.objec
 	latencyDeltaMs: z.number().finite(),
 	structureHashChanged: z.boolean(),
 	reflectionMatched: z.boolean(),
+	unencodedReflection: z.boolean().optional(),
 	matchedIndicators: z.array(z.string()),
 });
 

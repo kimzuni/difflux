@@ -1,7 +1,16 @@
 import {
+	type EndpointNode,
 	type ServiceNode,
 	type VulnerabilityCategory,
 } from "@/types/index.ts";
+import {
+	isHttpUrl,
+} from "@/utils/index.ts";
+
+
+
+/** Default cap on parameterized URLs passed to `nuclei -dast` per scan. */
+export const DEFAULT_MAX_DAST_URLS = 20;
 
 
 
@@ -115,4 +124,36 @@ export function buildNonHttpTargets(services: ServiceNode[]): string[] {
 		targets.add(`${host}:${svc.port}`);
 	}
 	return [...targets];
+}
+
+/**
+ * Extracts bounded, deduplicated HTTP(S) URLs with query or form parameters for `nuclei -dast` fuzzing.
+ * Synthesizes placeholder query parameters when only `formFields` or bare `queryParams` names are recorded.
+ */
+export function buildParameterizedDastUrls(
+	endpoints: EndpointNode[],
+	maxUrls = DEFAULT_MAX_DAST_URLS,
+): string[] {
+	const urls: string[] = [];
+	const seen = new Set<string>();
+
+	for (const ep of endpoints) {
+		if (urls.length >= maxUrls) break;
+		const paramNames = [...new Set([...ep.queryParams, ...ep.formFields])];
+		if (paramNames.length === 0 || !isHttpUrl(ep.url)) continue;
+
+		const parsed = new URL(ep.url);
+		for (const name of paramNames) {
+			if (!parsed.searchParams.has(name)) {
+				parsed.searchParams.set(name, "sample");
+			}
+		}
+
+		const dedupeKey = `${parsed.origin}${parsed.pathname}?${[...parsed.searchParams.keys()].sort().join("&")}`.toLowerCase();
+		if (seen.has(dedupeKey)) continue;
+		seen.add(dedupeKey);
+		urls.push(parsed.toString());
+	}
+
+	return urls;
 }

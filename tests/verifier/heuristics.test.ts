@@ -9,6 +9,8 @@ import {
 } from "@/graph/index.ts";
 import {
 	assertNonDestructivePayload,
+	classifyDifferentialResult,
+	computeDifferentialMetrics,
 	generateHeuristicProbes,
 	getDefaultCustomProbeTemplates,
 } from "@/verifier/index.ts";
@@ -56,6 +58,28 @@ describe("heuristic probe generator", () => {
 			return sum + templates.filter((tpl) => !tpl.matchParam || tpl.matchParam(paramName)).length;
 		}, 0);
 		expect(generated.filter((p) => p.id.startsWith("heuristic:custom:")).length).toBe(expectedCustomCount);
+
+		const canaryProbe = generated.find((p) => p.id.startsWith("heuristic:canary:"));
+		expect(canaryProbe?.reflectionToken).toBe("difflux\"'<>1");
+
+		const sstiTemplate = templates.find((t) => t.category === "ssti");
+		expect(sstiTemplate?.value).toBe("dfx{{7*7}}");
+		expect(sstiTemplate?.expectedIndicators).toEqual(["dfx49"]);
+
+		const baseline = {
+			body: "<html><body><p>Query: hello</p></body></html>",
+			snapshot: { status: 200, bodyLength: 47, latencyMs: 5, structureHash: "h1", headers: {} },
+		};
+		const escapedProbe = {
+			body: "<html><body><p>Query: difflux&quot;&#39;&lt;&gt;1</p></body></html>",
+			snapshot: { status: 200, bodyLength: 67, latencyMs: 6, structureHash: "h1", headers: {} },
+		};
+		const escapedDiff = computeDifferentialMetrics(baseline, escapedProbe, {
+			reflectionToken: canaryProbe?.reflectionToken,
+		});
+		expect(escapedDiff.reflectionMatched).toBe(true);
+		expect(escapedDiff.unencodedReflection).toBe(false);
+		expect(classifyDifferentialResult(escapedDiff, 200, 200).status).toBe("Suspected");
 	});
 
 	it("generates POST form-urlencoded baseline and mutated probe requests for formFields", () => {

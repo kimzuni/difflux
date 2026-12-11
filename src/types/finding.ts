@@ -53,6 +53,8 @@ export interface DifferentialMetrics {
 	latencyDeltaMs: number;
 	structureHashChanged: boolean;
 	reflectionMatched: boolean;
+	/** Whether unencoded HTML-context characters (`<`, `>`, `"`, `'`) survived in the reflected probe token. */
+	unencodedReflection?: boolean;
 	matchedIndicators: string[];
 }
 

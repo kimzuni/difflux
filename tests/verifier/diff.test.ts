@@ -39,6 +39,19 @@ beforeAll(() => {
 				});
 			}
 
+			if (url.pathname === "/search-escaped") {
+				const q = (url.searchParams.get("q") ?? "")
+					.replace(/&/g, "&amp;")
+					.replace(/</g, "&lt;")
+					.replace(/>/g, "&gt;")
+					.replace(/"/g, "&quot;")
+					.replace(/'/g, "&#39;");
+				return new Response(`<html><body><p>Results for ${q}</p></body></html>`, {
+					status: 200,
+					headers: { "Content-Type": "text/html" },
+				});
+			}
+
 			if (url.pathname === "/items") {
 				const id = url.searchParams.get("id") ?? "1";
 				if (id.includes("'")) {
@@ -105,18 +118,39 @@ afterAll(async () => {
 
 
 describe("differential HTTP verifier", () => {
-	it("confirms reflection when canary token appears only in probe response", async () => {
-		const token = "difflux_probe_9981";
-		const res = await verifyDifferentialProbe({
+	it("confirms unencoded HTML-context reflection and downgrades escaped or alphanumeric-only reflection to Suspected", async () => {
+		const rawToken = "difflux\"'<>1";
+		const unencodedRes = await verifyDifferentialProbe({
 			scope,
 			baselineRequest: { method: "GET", url: `${baseUrl}/search?q=normal`, headers: {} },
-			probeRequest: { method: "GET", url: `${baseUrl}/search?q=${token}`, headers: {} },
-			reflectionToken: token,
+			probeRequest: { method: "GET", url: `${baseUrl}/search?q=${encodeURIComponent(rawToken)}`, headers: {} },
+			reflectionToken: rawToken,
 		});
+		expect(unencodedRes.status).toBe("Confirmed");
+		expect(unencodedRes.evidence.diff.reflectionMatched).toBe(true);
+		expect(unencodedRes.evidence.diff.unencodedReflection).toBe(true);
 
-		expect(res.status).toBe("Confirmed");
-		expect(res.evidence.diff.reflectionMatched).toBe(true);
-		expect(res.evidence.curlCommand).toContain(token);
+		const escapedRes = await verifyDifferentialProbe({
+			scope,
+			baselineRequest: { method: "GET", url: `${baseUrl}/search-escaped?q=normal`, headers: {} },
+			probeRequest: { method: "GET", url: `${baseUrl}/search-escaped?q=${encodeURIComponent(rawToken)}`, headers: {} },
+			reflectionToken: rawToken,
+		});
+		expect(escapedRes.status).toBe("Suspected");
+		expect(escapedRes.evidence.diff.reflectionMatched).toBe(true);
+		expect(escapedRes.evidence.diff.unencodedReflection).toBe(false);
+
+		const alnumToken = "difflux_probe_9981";
+		const alnumRes = await verifyDifferentialProbe({
+			scope,
+			baselineRequest: { method: "GET", url: `${baseUrl}/search?q=normal`, headers: {} },
+			probeRequest: { method: "GET", url: `${baseUrl}/search?q=${alnumToken}`, headers: {} },
+			reflectionToken: alnumToken,
+		});
+		expect(alnumRes.status).toBe("Suspected");
+		expect(alnumRes.evidence.diff.reflectionMatched).toBe(true);
+		expect(alnumRes.evidence.diff.unencodedReflection).toBe(false);
+		expect(alnumRes.evidence.curlCommand).toContain(alnumToken);
 	});
 
 	it("confirms status and error-indicator transitions against baseline", async () => {
@@ -190,8 +224,8 @@ describe("differential HTTP verifier", () => {
 			200,
 			500,
 		);
-		expect(serverErr.status).toBe("Confirmed");
-		expect(serverErr.reason).toContain("server error transition");
+		expect(serverErr.status).toBe("Suspected");
+		expect(serverErr.reason).toContain("without explicit error signature");
 	});
 
 	it("filters plain 2xx -> 404 transitions as FalsePositive while preserving indicators, reflection, and 403", () => {
@@ -211,11 +245,18 @@ describe("differential HTTP verifier", () => {
 		expect(indicator404.status).toBe("Confirmed");
 
 		const reflected404 = classifyDifferentialResult(
-			{ statusDelta: 204, lengthDelta: 150, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: true, matchedIndicators: [] },
+			{ statusDelta: 204, lengthDelta: 150, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: true, unencodedReflection: true, matchedIndicators: [] },
 			200,
 			404,
 		);
 		expect(reflected404.status).toBe("Confirmed");
+
+		const escapedReflected404 = classifyDifferentialResult(
+			{ statusDelta: 204, lengthDelta: 150, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: true, unencodedReflection: false, matchedIndicators: [] },
+			200,
+			404,
+		);
+		expect(escapedReflected404.status).toBe("Suspected");
 
 		const forbidden403 = classifyDifferentialResult(
 			{ statusDelta: 203, lengthDelta: 40, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: false, matchedIndicators: [] },
@@ -229,7 +270,7 @@ describe("differential HTTP verifier", () => {
 			200,
 			500,
 		);
-		expect(error500.status).toBe("Confirmed");
+		expect(error500.status).toBe("Suspected");
 	});
 
 	it("suppresses plain HTTP 200 -> 404 probes end-to-end but preserves 404 debug route leaks without explicit indicators", async () => {

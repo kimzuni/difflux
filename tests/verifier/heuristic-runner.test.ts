@@ -43,6 +43,19 @@ beforeAll(() => {
 				});
 			}
 
+			if (url.pathname === "/search-escaped") {
+				const q = (url.searchParams.get("q") ?? "")
+					.replace(/&/g, "&amp;")
+					.replace(/</g, "&lt;")
+					.replace(/>/g, "&gt;")
+					.replace(/"/g, "&quot;")
+					.replace(/'/g, "&#39;");
+				return new Response(`<html><body><h1>Search: ${q}</h1></body></html>`, {
+					status: 200,
+					headers: { "Content-Type": "text/html" },
+				});
+			}
+
 			if (url.pathname === "/default-sqli") {
 				const id = url.searchParams.get("id") ?? "1";
 				if (id.includes("'") || id.includes("\"")) {
@@ -64,8 +77,8 @@ beforeAll(() => {
 
 			if (url.pathname === "/default-render") {
 				const name = url.searchParams.get("name") ?? "alice";
-				if (name === "{{7*7}}") {
-					return new Response("Rendered: 49", { status: 200 });
+				if (name === "dfx{{7*7}}") {
+					return new Response("Rendered: dfx49", { status: 200 });
 				}
 				return new Response("Rendered: guest", { status: 200 });
 			}
@@ -114,13 +127,14 @@ describe("runHeuristicVerification", () => {
 		const result = await runHeuristicVerification(graph, {
 			scope,
 			concurrency: 2,
-			tokenFactory: (idx) => `difflux_canary_test_${idx}`,
+			tokenFactory: (idx) => `difflux"'<>test_${idx}`,
 		});
 
 		expect(result.warnings).toEqual([]);
 		const reflectionFinding = result.findings.find((f) => f.parameter === "q");
 		expect(reflectionFinding?.status).toBe("Confirmed");
 		expect(reflectionFinding?.evidence?.diff.reflectionMatched).toBe(true);
+		expect(reflectionFinding?.evidence?.diff.unencodedReflection).toBe(true);
 	});
 
 	it("runs default custom probe templates, confirms expected categories, and filters FalsePositives", async () => {
@@ -194,6 +208,29 @@ describe("runHeuristicVerification", () => {
 		});
 		const safeRes = await runHeuristicVerification(safeGraph, { scope, concurrency: 2 });
 		expect(safeRes.findings).toEqual([]);
+
+		const escapedGraph = buildAttackSurfaceGraph({
+			target: baseUrl,
+			endpoints: [
+				{
+					id: `GET:${baseUrl}/search-escaped`,
+					url: `${baseUrl}/search-escaped?q=hello`,
+					method: "GET",
+					path: "/search-escaped",
+					queryParams: ["q"],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 60,
+					tags: [],
+					source: "katana",
+				},
+			],
+		});
+		const escapedRes = await runHeuristicVerification(escapedGraph, { scope, concurrency: 2, customTemplates: [] });
+		expect(escapedRes.findings).toHaveLength(1);
+		expect(escapedRes.findings[0]?.status).toBe("Suspected");
+		expect(escapedRes.findings[0]?.evidence?.diff.unencodedReflection).toBe(false);
 	});
 
 	it("records warnings instead of throwing when a probe request fails", async () => {

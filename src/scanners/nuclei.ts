@@ -13,6 +13,7 @@ import {
 } from "zod";
 
 import {
+	type EndpointNode,
 	type ServiceNode,
 	type Severity,
 	type VulnerabilityFinding,
@@ -29,6 +30,7 @@ import {
 
 import {
 	buildNonHttpTargets,
+	buildParameterizedDastUrls,
 	inferNucleiCategory,
 	resolveNucleiTags,
 } from "./nuclei-tags.ts";
@@ -57,39 +59,38 @@ const NucleiLineSchema = z.object({
 
 
 
-/** Options controlling `runNucleiScan` execution, tag targeting, and test mocking. */
-export interface NucleiScanOptions {
+/** Shared subprocess and template directory options for Nuclei runners. */
+export interface NucleiBaseOptions {
 	/** Subprocess timeout in milliseconds (default: `120000`). */
 	timeoutMs?: number;
-	/** Technologies discovered in the attack surface graph for dynamic `-tags` mapping. */
-	technologies?: string[];
-	/** Discovered services used as additional signals for dynamic `-tags` mapping. */
-	services?: ServiceNode[];
-	/** Explicit Nuclei tags to include alongside mapped technology tags. */
-	tags?: string[];
-	/** Optional single template file or directory passed to `-t`. */
-	templatePath?: string;
 	/** Directory checked for cached Nuclei templates before running `nuclei -ut` (default: `~/nuclei-templates`). */
 	templatesDir?: string;
-	/** Custom HTTP headers forwarded via `-H`. */
-	headers?: Record<string, string>;
-	/** Cookies forwarded via `-H "Cookie: ..."`. */
-	cookies?: string[];
 	/** Optional subprocess runner override for unit testing. */
 	runCmd?: SubprocessRunner;
+}
+
+/** Options controlling `runNucleiScan` execution, tag targeting, and test mocking. */
+export interface NucleiScanOptions extends NucleiBaseOptions {
+	technologies?: string[];
+	services?: ServiceNode[];
+	tags?: string[];
+	templatePath?: string;
+	headers?: Record<string, string>;
+	cookies?: string[];
 }
 
 /** Options controlling `runNucleiNetworkScan` for non-HTTP `host:port` targets. */
-export interface NucleiNetworkScanOptions {
-	/** Subprocess timeout in milliseconds (default: `120000`). */
-	timeoutMs?: number;
-	/** Directory checked for cached Nuclei templates before running `nuclei -ut` (default: `~/nuclei-templates`). */
-	templatesDir?: string;
-	/** Optional subprocess runner override for unit testing. */
-	runCmd?: SubprocessRunner;
+export type NucleiNetworkScanOptions = NucleiBaseOptions;
+
+/** Options controlling `runNucleiDastScan` for parameterized HTTP(S) endpoints. */
+export interface NucleiDastScanOptions extends NucleiBaseOptions {
+	/** Maximum parameterized URLs passed to `nuclei -dast` (default: `20`). */
+	maxUrls?: number;
+	headers?: Record<string, string>;
+	cookies?: string[];
 }
 
-/** Structured result returned by `runNucleiScan` and `runNucleiNetworkScan` without throwing on partial failures. */
+/** Structured result returned by Nuclei scan runners without throwing on partial failures. */
 export interface NucleiScanResult {
 	findings: VulnerabilityFinding[];
 	tags: string[];
@@ -143,8 +144,7 @@ export function parseNucleiJsonl(jsonl: string): VulnerabilityFinding[] {
 
 async function isTemplatesDirPopulated(dir: string): Promise<boolean> {
 	try {
-		const entries = await readdir(dir);
-		return entries.length > 0;
+		return (await readdir(dir)).length > 0;
 	} catch {
 		return false;
 	}
@@ -155,14 +155,10 @@ async function ensureNucleiTemplates(
 	timeoutMs: number,
 	runCmd: SubprocessRunner,
 ): Promise<string[]> {
-	if (await isTemplatesDirPopulated(templatesDir)) {
-		return [];
-	}
-
+	if (await isTemplatesDirPopulated(templatesDir)) return [];
 	try {
 		const res = await runCmd(["nuclei", "-ut", "-silent"], timeoutMs);
-		const { warnings } = evaluateSubprocessResult("nuclei -ut", templatesDir, res, timeoutMs);
-		return warnings;
+		return evaluateSubprocessResult("nuclei -ut", templatesDir, res, timeoutMs).warnings;
 	} catch (error) {
 		return [`nuclei template bootstrap failed: ${getErrorMessage(error)}`];
 	}
@@ -180,24 +176,15 @@ async function executeNucleiCommand(
 		const res = await runCmd(args, timeoutMs);
 		const { warnings, hasUsableOutput } = evaluateSubprocessResult("nuclei", label, res, timeoutMs);
 		const allWarnings = [...bootstrapWarnings, ...warnings];
-		if (!hasUsableOutput) {
-			return { findings: [], tags, warnings: allWarnings };
-		}
+		if (!hasUsableOutput) return { findings: [], tags, warnings: allWarnings };
 		return { findings: parseNucleiJsonl(res.stdout), tags, warnings: allWarnings };
 	} catch (error) {
-		return {
-			findings: [],
-			tags,
-			warnings: [...bootstrapWarnings, `nuclei execution failed: ${getErrorMessage(error)}`],
-		};
+		return { findings: [], tags, warnings: [...bootstrapWarnings, `nuclei execution failed: ${getErrorMessage(error)}`] };
 	}
 }
 
 /** Runs `nuclei -jsonl -silent -duc -u <targetUrl>` with dynamically mapped tags and returns parsed findings. */
-export async function runNucleiScan(
-	targetUrl: string,
-	options: NucleiScanOptions = {},
-): Promise<NucleiScanResult> {
+export async function runNucleiScan(targetUrl: string, options: NucleiScanOptions = {}): Promise<NucleiScanResult> {
 	const timeoutMs = options.timeoutMs ?? 120_000;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const tags = resolveNucleiTags(options.technologies ?? [], options.services ?? [], options.tags ?? []);
@@ -218,15 +205,10 @@ export async function runNucleiScan(
 }
 
 /** Runs `nuclei -t network/ -t ssl/ -duc` (excluding brute-force templates) against discovered non-HTTP `host:port` services. */
-export async function runNucleiNetworkScan(
-	services: ServiceNode[],
-	options: NucleiNetworkScanOptions = {},
-): Promise<NucleiScanResult> {
+export async function runNucleiNetworkScan(services: ServiceNode[], options: NucleiNetworkScanOptions = {}): Promise<NucleiScanResult> {
 	const targets = buildNonHttpTargets(services);
 	const tags = ["network", "ssl"];
-	if (targets.length === 0) {
-		return { findings: [], tags, warnings: [] };
-	}
+	if (targets.length === 0) return { findings: [], tags, warnings: [] };
 
 	const timeoutMs = options.timeoutMs ?? 120_000;
 	const runCmd = options.runCmd ?? runSubprocess;
@@ -234,9 +216,25 @@ export async function runNucleiNetworkScan(
 	const bootstrapWarnings = await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd);
 
 	const args = ["nuclei", "-jsonl", "-silent", "-duc", "-t", NETWORK_TEMPLATE_PATHS[0], "-t", NETWORK_TEMPLATE_PATHS[1], "-et", EXCLUDED_NETWORK_TAGS];
-	for (const target of targets) {
-		args.push("-u", target);
-	}
+	for (const target of targets) args.push("-u", target);
+
+	return executeNucleiCommand(args, targets.join(", "), tags, bootstrapWarnings, timeoutMs, runCmd);
+}
+
+/** Runs `nuclei -dast -duc` against parameterized HTTP(S) endpoints collected in `AttackSurfaceGraph`. */
+export async function runNucleiDastScan(endpoints: EndpointNode[], options: NucleiDastScanOptions = {}): Promise<NucleiScanResult> {
+	const targets = buildParameterizedDastUrls(endpoints, options.maxUrls);
+	const tags = ["dast"];
+	if (targets.length === 0) return { findings: [], tags, warnings: [] };
+
+	const timeoutMs = options.timeoutMs ?? 120_000;
+	const runCmd = options.runCmd ?? runSubprocess;
+	const templatesDir = options.templatesDir ?? join(homedir(), "nuclei-templates");
+	const bootstrapWarnings = await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd);
+
+	const args = ["nuclei", "-jsonl", "-silent", "-duc", "-dast"];
+	for (const target of targets) args.push("-u", target);
+	appendHeaderFlags(args, options.headers, options.cookies);
 
 	return executeNucleiCommand(args, targets.join(", "), tags, bootstrapWarnings, timeoutMs, runCmd);
 }

@@ -15,6 +15,7 @@ import {
 	writeScanReports,
 } from "@/reporter/index.ts";
 import {
+	runNucleiDastScan,
 	runNucleiNetworkScan,
 	runNucleiScan,
 } from "@/scanners/index.ts";
@@ -170,7 +171,10 @@ export async function runScanPipeline(config: ScanConfig, deps: OrchestratorDepe
 		const netRes = await runNucleiNetworkScan(graph.services, { timeoutMs: scannerTimeoutMs, runCmd: deps.runCmd });
 		warnings.push(...netRes.warnings);
 		if (netRes.findings.length > 0) log("Scan", `Completed network/ssl scan: findings=${netRes.findings.length}`);
-		return [...collected, ...netRes.findings];
+		const dastRes = await runNucleiDastScan(graph.endpoints, { timeoutMs: scannerTimeoutMs, headers: config.headers, cookies: config.cookies, runCmd: deps.runCmd });
+		warnings.push(...dastRes.warnings);
+		if (dastRes.findings.length > 0) log("Scan", `Completed DAST parameter scan: findings=${dastRes.findings.length}`);
+		return deduplicateFindings([...collected, ...netRes.findings, ...dastRes.findings]);
 	}, (findings) => `findings=${findings.length}`);
 
 	const allFindings = await runStage("Verify", async () => {

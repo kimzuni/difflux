@@ -157,6 +157,17 @@ Keep this directory map synchronized whenever new submodules are added or split:
 - **Host Discovery First (`src/scanners/nmap-discovery.ts`):** When `--target` is a CIDR range, run `nmap -sn -oX - <cidr>` first to enumerate alive hosts before executing port scans, excluding local host interfaces.
 - **Skip Portless Hosts (`src/orchestrator/fsm.ts`):** If an alive host yields zero open ports during `Recon` (such as VirtualBox's built-in DHCP server at `.100`), skip `Graph`, `Scan`, `Verify`, and `Compile` stages for that IP so pipeline execution focuses only on active targets.
 
+### Hybrid Verification Boundaries (Nuclei + Built-in Heuristics + LLM)
+
+- **Role Split:**
+  - **Nuclei (`src/scanners/nuclei.ts`):** Handles known CVEs, service misconfigurations, and standard DAST parameter fuzzing against parameterized URLs collected in `AttackSurfaceGraph`.
+  - **Built-in Heuristics (`src/verifier/heuristics.ts` & `getDefaultCustomProbeTemplates`):** Acts as a fast, offline-capable differential smoke-test layer (`--no-ai` safe) to detect anomalous parameter reactions rather than replacing full DAST template suites.
+  - **LLM Planner (`src/ai/planner.ts`):** Focuses strictly on custom application logic, IDOR, auth bypass, and multi-step state transitions (`extract` -> probe) that generic templates miss.
+- **Conservative Promotion to `Confirmed` (`src/verifier/diff.ts`):**
+  - Promote reflection probes to `Confirmed` only when unencoded HTML-context characters (`<`, `>`, `"`, `'`) survive in the response body; downgrade plain alphanumeric-only reflections to `Suspected`.
+  - Promote SSTI probes only on prefixed expression evaluation (e.g., `dfx{{7*7}}` -> `dfx49`) to avoid accidental numeric collisions.
+  - Treat generic `200 -> 500` transitions without explicit database/template error signatures as `Suspected` rather than `Confirmed`.
+
 ## 4. Coding Conventions & Quality Rules
 
 ### Formatting & File Layout
