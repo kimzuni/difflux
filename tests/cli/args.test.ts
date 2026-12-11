@@ -92,17 +92,36 @@ describe("CLI argument parsing", () => {
 		expect(parseCliArgs([]).command).toBe("help");
 		expect(parseCliArgs(["--help"]).command).toBe("help");
 		expect(parseCliArgs(["help"]).command).toBe("help");
-		expect(parseCliArgs(["scan", "--help"]).command).toBe("help");
+
+		const scanHelp = parseCliArgs(["scan", "--help"]);
+		expect(scanHelp.command).toBe("help");
+		expect(scanHelp.helpText).toContain("--top-ports");
+		expect(scanHelp.helpText).toContain("--skip-nmap");
+
+		const verifyHelp = parseCliArgs(["verify", "--help"]);
+		expect(verifyHelp.command).toBe("help");
+		expect(verifyHelp.helpText).toContain("--template");
+		expect(verifyHelp.helpText).not.toContain("--top-ports");
+
+		const doctorHelp = parseCliArgs(["help", "doctor"]);
+		expect(doctorHelp.command).toBe("help");
+		expect(doctorHelp.helpText).toContain("--timeout");
+		expect(doctorHelp.helpText).not.toContain("--no-ai");
+
 		expect(parseCliArgs(["--version"]).command).toBe("version");
 		expect(getUsageText()).toContain("difflux");
+		expect(getUsageText("scan")).toContain("--full-ports");
 	});
 
 	it("throws on missing target, unknown flags, invalid numbers, or malformed headers", () => {
 		expect(() => parseCliArgs(["scan"])).toThrow("--target");
 		expect(() => parseCliArgs(["unknown"])).toThrow(/unknown command/i);
 		expect(() => parseCliArgs(["doctor", "--bad-flag"])).toThrow(/unknown option/i);
-		expect(() => parseCliArgs(["doctor", "--concurrency", "0"])).toThrow(/positive integer/i);
-		expect(() => parseCliArgs(["doctor", "--concurrency", "abc"])).toThrow(/positive integer/i);
+		expect(() => parseCliArgs(["doctor", "--no-ai"])).toThrow(/unknown option/i);
+		expect(() => parseCliArgs(["doctor", "--output", "./out"])).toThrow(/unknown option/i);
+		expect(() => parseCliArgs(["verify", "-t", "http://localhost", "--output", "./out"])).toThrow(/unknown option/i);
+		expect(() => parseCliArgs(["scan", "-t", "http://localhost", "--concurrency", "0"])).toThrow(/positive integer/i);
+		expect(() => parseCliArgs(["scan", "-t", "http://localhost", "--concurrency", "abc"])).toThrow(/positive integer/i);
 		expect(() => parseCliArgs(["scan", "--target", "http://localhost", "--header", "InvalidHeader"])).toThrow("Invalid --header");
 		expect(() => parseCliArgs(["scan", "--target", "http://localhost", "--header", "   : value"])).toThrow("Invalid --header key");
 	});

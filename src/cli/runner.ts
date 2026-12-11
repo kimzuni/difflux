@@ -46,7 +46,7 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 
 		switch (options.command) {
 			case "help":
-				console.log(getUsageText());
+				console.log(options.helpText ?? getUsageText());
 				return 0;
 			case "version":
 				console.log(`difflux v${DIFFLUX_VERSION}`);
