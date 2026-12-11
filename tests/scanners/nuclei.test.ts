@@ -271,8 +271,8 @@ describe("nuclei targeted scanner", () => {
 		});
 
 		expect(capturedCmds).toEqual([
-			["nuclei", "-jsonl", "-silent", "-duc", "-t", "network/", "-t", "ssl/", "-etags", "brute,bruteforce", "-timeout", "3", "-retries", "0", "-c", "50", "-mhe", "10", "-u", "192.168.56.114:21"],
-			["nuclei", "-jsonl", "-silent", "-duc", "-t", "network/", "-t", "ssl/", "-etags", "brute,bruteforce", "-timeout", "3", "-retries", "0", "-c", "50", "-mhe", "10", "-u", "192.168.56.114:22"],
+			["nuclei", "-jsonl", "-silent", "-duc", "-nh", "-t", "network/", "-t", "ssl/", "-tags", "ftp,ssl", "-etags", "brute,bruteforce", "-timeout", "3", "-retries", "0", "-c", "50", "-mhe", "10", "-u", "192.168.56.114:21"],
+			["nuclei", "-jsonl", "-silent", "-duc", "-nh", "-t", "network/", "-tags", "ssh", "-etags", "brute,bruteforce", "-timeout", "3", "-retries", "0", "-c", "50", "-mhe", "10", "-u", "192.168.56.114:22"],
 		]);
 		expect(netRes.warnings).toEqual([]);
 		expect(netRes.findings).toHaveLength(2);

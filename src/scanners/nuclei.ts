@@ -29,7 +29,7 @@ import {
 } from "@/utils/index.ts";
 
 import {
-	buildNonHttpTargets,
+	buildNonHttpTargetPlans,
 	buildParameterizedDastUrls,
 	inferNucleiCategory,
 	resolveNucleiTags,
@@ -209,11 +209,11 @@ export async function runNucleiScan(targetUrl: string | string[], options: Nucle
 	return executeNucleiCommand(args, targets.join(", "), tags, bootstrapWarnings, timeoutMs, runCmd);
 }
 
-/** Runs `nuclei -t network/ -t ssl/ -duc` (excluding brute-force templates) against discovered non-HTTP `host:port` services. */
+/** Runs service-targeted `nuclei -nh` network/SSL scans (excluding brute-force) per non-HTTP `host:port` service. */
 export async function runNucleiNetworkScan(services: ServiceNode[], options: NucleiNetworkScanOptions = {}): Promise<NucleiScanResult> {
-	const targets = buildNonHttpTargets(services);
+	const plans = buildNonHttpTargetPlans(services);
 	const tags = ["network", "ssl"];
-	if (targets.length === 0) return { findings: [], tags, warnings: [] };
+	if (plans.length === 0) return { findings: [], tags, warnings: [] };
 
 	const timeoutMs = options.timeoutMs ?? 120_000;
 	const runCmd = options.runCmd ?? runSubprocess;
@@ -226,9 +226,12 @@ export async function runNucleiNetworkScan(services: ServiceNode[], options: Nuc
 
 	const findings: VulnerabilityFinding[] = [];
 	const warnings: string[] = [...bootstrapWarnings];
-	for (const target of targets) {
-		const args = ["nuclei", "-jsonl", "-silent", "-duc", "-t", NETWORK_TEMPLATE_PATHS[0], "-t", NETWORK_TEMPLATE_PATHS[1], "-etags", EXCLUDED_NETWORK_TAGS, "-timeout", "3", "-retries", "0", "-c", "50", "-mhe", "10", "-u", target];
-		const res = await executeNucleiCommand(args, target, tags, [], timeoutMs, runCmd);
+	for (const plan of plans) {
+		const args = ["nuclei", "-jsonl", "-silent", "-duc", "-nh"];
+		for (const tplPath of plan.templatePaths) args.push("-t", tplPath);
+		if (plan.tags.length > 0) args.push("-tags", plan.tags.join(","));
+		args.push("-etags", EXCLUDED_NETWORK_TAGS, "-timeout", "3", "-retries", "0", "-c", "50", "-mhe", "10", "-u", plan.target);
+		const res = await executeNucleiCommand(args, plan.target, tags, [], timeoutMs, runCmd);
 		findings.push(...res.findings);
 		warnings.push(...res.warnings);
 	}

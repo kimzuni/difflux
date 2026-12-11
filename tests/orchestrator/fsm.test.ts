@@ -481,7 +481,8 @@ describe("FSM scan orchestrator", () => {
 
 		const netCmd = nucleiCmds.find((c) => c.includes("network/"));
 		expect(netCmd).toBeDefined();
-		expect(netCmd).toContain("ssl/");
+		expect(netCmd).toContain("-nh");
+		expect(netCmd).toContain("ssh");
 		expect(netCmd).toContain("-duc");
 		expect(netCmd).toContain("127.0.0.1:22");
 		const dastCmd = nucleiCmds.find((c) => c.includes("-dast"));

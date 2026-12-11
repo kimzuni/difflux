@@ -124,15 +124,51 @@ export function inferNucleiCategory(tags: string[]): VulnerabilityCategory {
 	return "nuclei";
 }
 
+/** Targeted Nuclei network/SSL scan plan derived from a discovered non-HTTP `ServiceNode`. */
+export interface NonHttpTargetPlan {
+	target: string;
+	templatePaths: string[];
+	tags: string[];
+}
+
+
+
+const NON_HTTP_SERVICE_PROFILES: readonly [RegExp, string[], string[]][] = [
+	[/\b(?:ssh|openssh)\b/i, ["network/"], ["ssh"]],
+	[/\b(?:ftp|ftps|proftpd|vsftpd)\b/i, ["network/", "ssl/"], ["ftp", "ssl"]],
+	[/\b(?:smb|microsoft-ds|netbios-ssn|samba)\b/i, ["network/"], ["smb"]],
+	[/\b(?:ajp13|ajp)\b/i, ["network/"], ["ajp", "tomcat"]],
+	[/\b(?:mysql|mariadb)\b/i, ["network/"], ["mysql"]],
+	[/\b(?:postgres|postgresql)\b/i, ["network/"], ["postgres"]],
+	[/\bredis\b/i, ["network/"], ["redis"]],
+	[/\b(?:mongodb|mongod)\b/i, ["network/"], ["mongodb"]],
+	[/\b(?:smtp|smtps)\b/i, ["network/", "ssl/"], ["smtp", "ssl"]],
+	[/\b(?:rdp|ms-wbt-server)\b/i, ["network/", "ssl/"], ["rdp", "ssl"]],
+	[/\b(?:vnc|telnet|ldap)\b/i, ["network/"], ["vnc", "telnet", "ldap"]],
+];
+
 /** Extracts deduplicated `host:port` targets from non-HTTP `ServiceNode` entries. */
 export function buildNonHttpTargets(services: ServiceNode[]): string[] {
-	const targets = new Set<string>();
+	return buildNonHttpTargetPlans(services).map((p) => p.target);
+}
+
+/** Builds per-service Nuclei `network/`/`ssl/` template and tag plans for non-HTTP `host:port` services. */
+export function buildNonHttpTargetPlans(services: ServiceNode[]): NonHttpTargetPlan[] {
+	const plans = new Map<string, NonHttpTargetPlan>();
 	for (const svc of services) {
 		if (svc.isHttp) continue;
 		const host = svc.host.includes(":") && !svc.host.startsWith("[") ? `[${svc.host}]` : svc.host;
-		targets.add(`${host}:${svc.port}`);
+		const target = `${host}:${svc.port}`;
+		if (plans.has(target)) continue;
+		const descriptor = [svc.service, svc.product ?? "", ...svc.technologies].join(" ");
+		const matched = NON_HTTP_SERVICE_PROFILES.find(([pattern]) => pattern.test(descriptor));
+		plans.set(target, {
+			target,
+			templatePaths: matched ? [...matched[1]] : ["network/", "ssl/"],
+			tags: matched ? [...matched[2]] : [],
+		});
 	}
-	return [...targets];
+	return [...plans.values()];
 }
 
 /**
