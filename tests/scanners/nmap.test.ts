@@ -92,6 +92,25 @@ describe("nmap XML parser and runner", () => {
 		expect(capturedCmd).toEqual(["nmap", "-sV", "-Pn", "--open", "-oX", "-", "-p", "80,8443", "app.local"]);
 		expect(result.warnings).toEqual([]);
 		expect(result.services).toHaveLength(3);
+
+		let defaultCmd: string[] = [];
+		await runNmapScan("app.local", {
+			runCmd: (cmd) => {
+				defaultCmd = cmd;
+				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+			},
+		});
+		expect(defaultCmd).toEqual(["nmap", "-sV", "-Pn", "--open", "-oX", "-", "--top-ports", "1000", "app.local"]);
+
+		let topPortsCmd: string[] = [];
+		await runNmapScan("app.local", {
+			topPorts: 250,
+			runCmd: (cmd) => {
+				topPortsCmd = cmd;
+				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+			},
+		});
+		expect(topPortsCmd).toEqual(["nmap", "-sV", "-Pn", "--open", "-oX", "-", "--top-ports", "250", "app.local"]);
 	});
 
 	it("handles subprocess errors gracefully with warnings instead of throwing", async () => {

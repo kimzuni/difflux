@@ -4,6 +4,10 @@ import {
 	InvalidArgumentError,
 } from "commander";
 
+import {
+	type NmapPortConfig,
+} from "@/types/index.ts";
+
 
 
 /** Current semantic version of the `difflux` CLI. */
@@ -17,6 +21,9 @@ export const DEFAULT_CONCURRENCY = 5;
 
 /** Default timeout in milliseconds for outbound HTTP probes and scanner subprocesses. */
 export const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** Default number of top TCP ports scanned by `nmap --top-ports` when no port flag is given. */
+export const DEFAULT_TOP_PORTS = 1_000;
 
 
 
@@ -34,6 +41,7 @@ export interface ParsedCliOptions {
 	concurrency: number;
 	/** Timeout in milliseconds for outbound requests and subprocesses. */
 	timeoutMs: number;
+	nmap: NmapPortConfig;
 	templatePath?: string;
 }
 
@@ -45,6 +53,10 @@ interface SharedFlagValues {
 	header?: Record<string, string>;
 	concurrency?: number;
 	timeout?: number;
+	topPorts?: boolean | number;
+	fullPorts?: boolean;
+	ports?: string;
+	skipNmap?: boolean;
 	template?: string;
 }
 
@@ -59,6 +71,7 @@ function createDefaultOptions(command: CliCommand): ParsedCliOptions {
 		headers: {},
 		concurrency: DEFAULT_CONCURRENCY,
 		timeoutMs: DEFAULT_TIMEOUT_MS,
+		nmap: { mode: "top-ports", topPorts: DEFAULT_TOP_PORTS },
 	};
 }
 
@@ -71,6 +84,50 @@ function parsePositiveInt(raw: string): number {
 		throw new InvalidArgumentError(`Expected positive integer, received "${raw}"`);
 	}
 	return parsed;
+}
+
+function parseTopPorts(raw: string): number {
+	const parsed = parsePositiveInt(raw);
+	if (parsed > 65_535) {
+		throw new InvalidArgumentError(`Expected port count between 1 and 65535, received "${raw}"`);
+	}
+	return parsed;
+}
+
+function parsePortSpec(raw: string): string {
+	const trimmed = raw.trim();
+	if (trimmed.length === 0 || trimmed.startsWith("-")) {
+		throw new InvalidArgumentError(`Invalid --ports specification "${raw}"`);
+	}
+	return trimmed;
+}
+
+function resolveNmapConfig(opts: SharedFlagValues): NmapPortConfig {
+	const activeCount = [
+		opts.topPorts !== undefined,
+		opts.fullPorts === true,
+		opts.ports !== undefined,
+		opts.skipNmap === true,
+	].filter(Boolean).length;
+
+	if (activeCount > 1) {
+		throw new InvalidArgumentError(
+			"Options --top-ports, --full-ports, --ports, and --skip-nmap are mutually exclusive",
+		);
+	}
+	if (opts.skipNmap) {
+		return { mode: "skip" };
+	}
+	if (opts.fullPorts) {
+		return { mode: "full" };
+	}
+	if (opts.ports !== undefined) {
+		return { mode: "custom", ports: opts.ports };
+	}
+	return {
+		mode: "top-ports",
+		topPorts: typeof opts.topPorts === "number" ? opts.topPorts : DEFAULT_TOP_PORTS,
+	};
 }
 
 function collectCookies(value: string, previous: string[]): string[] {
@@ -121,6 +178,7 @@ function buildProgram(onParsed?: (result: ParsedCliOptions) => void): Command {
 		headers: opts.header ?? {},
 		concurrency: opts.concurrency ?? DEFAULT_CONCURRENCY,
 		timeoutMs: opts.timeout ?? DEFAULT_TIMEOUT_MS,
+		nmap: resolveNmapConfig(opts),
 		templatePath: opts.template,
 	});
 
@@ -128,7 +186,11 @@ function buildProgram(onParsed?: (result: ParsedCliOptions) => void): Command {
 		program
 			.command("scan")
 			.description("Run recon, attack surface graph, scanning, differential verification, and reporting")
-			.requiredOption("-t, --target <url>", "Target URL or host"),
+			.requiredOption("-t, --target <url>", "Target URL or host")
+			.option("--top-ports [count]", `Scan top N common ports with nmap (default: ${DEFAULT_TOP_PORTS})`, parseTopPorts)
+			.option("--full-ports", "Scan all 65,535 TCP ports with nmap (-p-)")
+			.option("--ports <spec>", "Explicit nmap port specification (e.g., 80,443,8080 or 1-1000)", parsePortSpec)
+			.option("--skip-nmap", "Skip nmap port scanning and inspect only the target URL port"),
 	).action((opts: SharedFlagValues) => {
 		onParsed?.(toOptions("scan", opts));
 	});

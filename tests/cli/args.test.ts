@@ -43,6 +43,34 @@ describe("CLI argument parsing", () => {
 		});
 		expect(parsed.concurrency).toBe(8);
 		expect(parsed.timeoutMs).toBe(15000);
+		expect(parsed.nmap).toEqual({ mode: "top-ports", topPorts: 1000 });
+	});
+
+	it("parses scan nmap port options and rejects mutually exclusive or invalid combinations", () => {
+		expect(parseCliArgs(["scan", "-t", "http://localhost", "--top-ports"]).nmap).toEqual({
+			mode: "top-ports",
+			topPorts: 1000,
+		});
+		expect(parseCliArgs(["scan", "-t", "http://localhost", "--top-ports", "200"]).nmap).toEqual({
+			mode: "top-ports",
+			topPorts: 200,
+		});
+		expect(parseCliArgs(["scan", "-t", "http://localhost", "--full-ports"]).nmap).toEqual({
+			mode: "full",
+		});
+		expect(parseCliArgs(["scan", "-t", "http://localhost", "--ports", "80,443,8080"]).nmap).toEqual({
+			mode: "custom",
+			ports: "80,443,8080",
+		});
+		expect(parseCliArgs(["scan", "-t", "http://localhost", "--skip-nmap"]).nmap).toEqual({
+			mode: "skip",
+		});
+
+		expect(() => parseCliArgs(["scan", "-t", "http://localhost", "--top-ports", "70000"])).toThrow("65535");
+		expect(() => parseCliArgs(["scan", "-t", "http://localhost", "--ports", "   "])).toThrow("Invalid --ports");
+		expect(() => parseCliArgs(["scan", "-t", "http://localhost", "--ports", "-p-"])).toThrow("Invalid --ports");
+		expect(() => parseCliArgs(["scan", "-t", "http://localhost", "--full-ports", "--skip-nmap"])).toThrow("mutually exclusive");
+		expect(() => parseCliArgs(["scan", "-t", "http://localhost", "--top-ports", "100", "--ports", "80"])).toThrow("mutually exclusive");
 	});
 
 	it("parses verify, doctor, help, and version subcommands", () => {

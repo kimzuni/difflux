@@ -5,8 +5,8 @@
 	"type": "module",
 	"scripts": {
 		"dev": "bun run src/index.ts",
-		"dev:scan": "bun run src/index.ts scan --target http://localhost:8080",
-		"dev:scan:no-ai": "bun run src/index.ts scan --target http://localhost:8080 --no-ai",
+		"dev:scan": "bun run src/index.ts scan --target http://localhost:8080 --skip-nmap",
+		"dev:scan:no-ai": "bun run src/index.ts scan --target http://localhost:8080 --skip-nmap --no-ai",
 		"dev:doctor": "bun run src/index.ts doctor",
 		"build": "bun build src/index.ts --outdir dist --target bun --sourcemap=inline",
 		"compile": "run-p compile:amd64 compile:arm64",

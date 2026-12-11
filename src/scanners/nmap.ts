@@ -18,8 +18,10 @@ import {
 export interface NmapScanOptions {
 	/** Subprocess timeout in milliseconds (default: `60000`). */
 	timeoutMs?: number;
-	/** Optional port specification passed to nmap `-p` (e.g., `"80,443,8080"`). */
+	/** Optional port specification passed to nmap `-p` (e.g., `"80,443,8080"` or `"-"`). */
 	ports?: string;
+	/** Number of top ports passed to nmap `--top-ports` when `ports` is unset (default: `1000`). */
+	topPorts?: number;
 	/** Optional subprocess runner override for unit testing. */
 	runCmd?: SubprocessRunner;
 }
@@ -162,6 +164,8 @@ export async function runNmapScan(
 	const args = ["nmap", "-sV", "-Pn", "--open", "-oX", "-"];
 	if (options.ports?.trim()) {
 		args.push("-p", options.ports.trim());
+	} else {
+		args.push("--top-ports", String(options.topPorts ?? 1_000));
 	}
 	args.push(targetHost);
 

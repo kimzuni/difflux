@@ -85,6 +85,24 @@ function deduplicateFindings(findings: VulnerabilityFinding[]): VulnerabilityFin
 	return unique;
 }
 
+function runReconNmap(targetHost: string, config: ScanConfig, deps: OrchestratorDependencies) {
+	const nmap = config.nmap;
+	if (nmap?.mode === "skip") {
+		return Promise.resolve({ services: [], warnings: [] });
+	}
+	if (nmap?.mode === "full") {
+		return runNmapScan(targetHost, { timeoutMs: config.timeoutMs, ports: "-", runCmd: deps.runCmd });
+	}
+	if (nmap?.mode === "custom") {
+		return runNmapScan(targetHost, { timeoutMs: config.timeoutMs, ports: nmap.ports, runCmd: deps.runCmd });
+	}
+	return runNmapScan(targetHost, {
+		timeoutMs: config.timeoutMs,
+		topPorts: nmap?.topPorts ?? 1_000,
+		runCmd: deps.runCmd,
+	});
+}
+
 /**
  * Runs the full `Recon -> Graph -> Scan -> Verify -> Compile -> Report` FSM pipeline for `config`.
  * Enforces `assertInScope` before starting and degrades gracefully with warnings if individual stages fail.
@@ -102,7 +120,7 @@ export async function runScanPipeline(
 	// 1. Recon
 	const recon = await collector.timeStage("Recon", async () => {
 		const [nmapRes, katanaRes] = await Promise.all([
-			runNmapScan(targetUrl.hostname, { timeoutMs: config.timeoutMs, runCmd: deps.runCmd }),
+			runReconNmap(targetUrl.hostname, config, deps),
 			runKatanaScan(targetUrl.toString(), {
 				timeoutMs: config.timeoutMs,
 				headers: config.headers,

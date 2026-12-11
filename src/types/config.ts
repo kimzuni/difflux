@@ -24,6 +24,18 @@ export interface LLMConfig {
 	model: string;
 }
 
+/** Port-scanning strategy passed to `nmap` during the `Recon` stage. */
+export type NmapScanMode = "top-ports" | "full" | "custom" | "skip";
+
+/** Nmap port-scanning configuration derived from CLI flags. */
+export interface NmapPortConfig {
+	mode: NmapScanMode;
+	/** Number of top ports to scan when `mode` is `"top-ports"` (default: `1000`). */
+	topPorts?: number;
+	/** Explicit nmap `-p` port specification when `mode` is `"custom"`. */
+	ports?: string;
+}
+
 /** Normalized runtime configuration for a `difflux` scan or verification run. */
 export interface ScanConfig {
 	target: string;
@@ -35,5 +47,6 @@ export interface ScanConfig {
 	concurrency: number;
 	/** Timeout in milliseconds for outbound HTTP probes and scanner subprocesses. */
 	timeoutMs: number;
+	nmap?: NmapPortConfig;
 	llm?: LLMConfig;
 }

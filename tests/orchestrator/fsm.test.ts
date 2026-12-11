@@ -237,4 +237,30 @@ describe("FSM scan orchestrator", () => {
 		expect(result.reportPaths).toEqual(["custom-report.txt"]);
 		expect(result.warnings.some((w) => w.includes("Template compilation failed"))).toBe(true);
 	});
+
+	it("applies nmap port modes (skip, full, custom, top-ports) during Recon", async () => {
+		const recordedNmapCmds: string[][] = [];
+		const mockRunner = (cmd: string[]) => {
+			if (cmd[0] === "nmap") {
+				recordedNmapCmds.push(cmd);
+				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+			}
+			return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+		};
+
+		await runScanPipeline({ ...baseConfig, outputDir: join(TEMP_OUT, "nmap-skip"), nmap: { mode: "skip" } }, { runCmd: mockRunner });
+		expect(recordedNmapCmds).toHaveLength(0);
+
+		await runScanPipeline({ ...baseConfig, outputDir: join(TEMP_OUT, "nmap-full"), nmap: { mode: "full" } }, { runCmd: mockRunner });
+		expect(recordedNmapCmds[0]).toContain("-p");
+		expect(recordedNmapCmds[0]).toContain("-");
+
+		await runScanPipeline({ ...baseConfig, outputDir: join(TEMP_OUT, "nmap-custom"), nmap: { mode: "custom", ports: "80,8080" } }, { runCmd: mockRunner });
+		expect(recordedNmapCmds[1]).toContain("-p");
+		expect(recordedNmapCmds[1]).toContain("80,8080");
+
+		await runScanPipeline({ ...baseConfig, outputDir: join(TEMP_OUT, "nmap-top"), nmap: { mode: "top-ports", topPorts: 100 } }, { runCmd: mockRunner });
+		expect(recordedNmapCmds[2]).toContain("--top-ports");
+		expect(recordedNmapCmds[2]).toContain("100");
+	});
 });

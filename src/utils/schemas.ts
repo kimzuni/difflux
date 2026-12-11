@@ -12,6 +12,7 @@ import {
 	type HttpResponseSnapshot,
 	type LLMConfig,
 	type LLMPlanResponse,
+	type NmapPortConfig,
 	type ScanConfig,
 	type ServiceNode,
 	type TargetScope,
@@ -58,6 +59,13 @@ export const LLMConfigSchema: z.ZodType<LLMConfig> = z.object({
 	model: nonEmptyString,
 });
 
+/** Zod schema validating `NmapPortConfig`. */
+export const NmapPortConfigSchema: z.ZodType<NmapPortConfig> = z.object({
+	mode: z.enum(["top-ports", "full", "custom", "skip"]),
+	topPorts: portSchema.optional(),
+	ports: nonEmptyString.optional(),
+});
+
 /** Zod schema validating `ScanConfig` with positive concurrency and timeout constraints. */
 export const ScanConfigSchema: z.ZodType<ScanConfig> = z.object({
 	target: nonEmptyString,
@@ -68,6 +76,7 @@ export const ScanConfigSchema: z.ZodType<ScanConfig> = z.object({
 	headers: stringRecord,
 	concurrency: z.number().int().min(1),
 	timeoutMs: z.number().finite().positive(),
+	nmap: NmapPortConfigSchema.optional(),
 	llm: LLMConfigSchema.optional(),
 });
 

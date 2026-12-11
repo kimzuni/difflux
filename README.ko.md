@@ -16,14 +16,14 @@
 ```bash
 bun install
 bun run dev:doctor
-bun run dev -- scan --target http://localhost:8080 --no-ai
+bun run dev -- scan --target http://example.com --no-ai
 ```
 
 단일 번들로 빌드해서 실행할 수도 있습니다.
 
 ```bash
 bun run build
-bun dist/index.js scan --target http://localhost:8080 --no-ai
+bun dist/index.js scan --target http://example.com --no-ai
 ```
 
 ## 동작 방식
@@ -52,7 +52,13 @@ report.md / json  <--  Nuclei YAML compiler  <--  Differential HTTP Verifier
 LLM 없이 `nmap`, `katana`, 기술 스택 기반 `nuclei`, 기본 차분 프로브만으로 실행합니다.
 
 ```bash
-bun run dev -- scan --target http://localhost:8080 --no-ai
+bun run dev -- scan --target http://example.com --no-ai
+```
+
+`nmap` 포트 스캔 없이 특정 포트 하나만 빠르게 점검할 때는 `--skip-nmap`을 함께 지정합니다.
+
+```bash
+bun run dev -- scan --target http://localhost:8080 --skip-nmap --no-ai
 ```
 
 ### 하이브리드 모드 (Ollama / OpenAI 호환 API)
@@ -64,7 +70,7 @@ export LLM_BASE_URL="http://localhost:11434"
 export LLM_MODEL="qwen2.5:14b"
 export LLM_API_KEY="sk-..." # 로컬 Ollama 사용 시 생략 가능
 
-bun run dev -- scan --target http://localhost:8080
+bun run dev -- scan --target http://example.com
 ```
 
 > [!NOTE]
@@ -93,6 +99,10 @@ bun run dev -- verify --target http://localhost:8080 --template ./difflux-output
 | `--header <Key: Val>` | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)      | `{}`               |
 | `--concurrency <n>`   | 동시 HTTP 프로브 최대 수                         | `5`                |
 | `--timeout <ms>`      | 요청 및 외부 스캐너 타임아웃 (ms)                | `10000`            |
+| `--top-ports [n]`     | `nmap` 상위 `n`개 포트 스캔 (`scan` 전용)        | `1000`             |
+| `--full-ports`        | `nmap -p-` 전체 65,535포트 스캔 (`scan` 전용)    | `false`            |
+| `--ports <spec>`      | `nmap -p` 포트 지정, 예: `80,443` (`scan` 전용)  | -                  |
+| `--skip-nmap`         | `nmap` 생략, 대상 URL 단일 포트만 점검 (`scan`)  | `false`            |
 | `--template <path>`   | 로컬 Nuclei YAML 템플릿 경로 (`verify` 전용)     | -                  |
 
 ## 결과물 구조

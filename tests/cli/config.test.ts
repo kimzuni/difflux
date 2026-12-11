@@ -30,6 +30,7 @@ describe("CLI config builders", () => {
 		expect(config.noAi).toBe(true);
 		expect(config.scope.allowedHosts).toEqual(["localhost"]);
 		expect(config.scope.allowedPorts).toEqual([8080]);
+		expect(config.nmap).toEqual({ mode: "top-ports", topPorts: 1000 });
 		expect(config.llm).toBeUndefined();
 
 		const aiConfig = buildScanConfig(parsed, {
@@ -52,6 +53,7 @@ describe("CLI config builders", () => {
 			headers: {},
 			concurrency: 1,
 			timeoutMs: 1000,
+			nmap: { mode: "top-ports", topPorts: 1000 },
 		})).toThrow("Target is required");
 	});
 });

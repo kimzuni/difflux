@@ -58,6 +58,7 @@ export function buildScanConfig(
 		headers: options.headers,
 		concurrency: options.concurrency,
 		timeoutMs: options.timeoutMs,
+		nmap: options.nmap,
 		llm,
 	};
 }

@@ -17,14 +17,14 @@ milliseconds.
 ```bash
 bun install
 bun run dev:doctor
-bun run dev -- scan --target http://localhost:8080 --no-ai
+bun run dev -- scan --target http://example.com --no-ai
 ```
 
 Or build the standalone bundle:
 
 ```bash
 bun run build
-bun dist/index.js scan --target http://localhost:8080 --no-ai
+bun dist/index.js scan --target http://example.com --no-ai
 ```
 
 ## How It Works
@@ -53,7 +53,13 @@ report.md / json  <--  Nuclei YAML compiler  <--  Differential HTTP Verifier
 No external LLM calls. Uses `nmap`, `katana`, stack-mapped `nuclei`, and deterministic probes:
 
 ```bash
-bun run dev -- scan --target http://localhost:8080 --no-ai
+bun run dev -- scan --target http://example.com --no-ai
+```
+
+To inspect a single local service port without running `nmap`, pass `--skip-nmap`:
+
+```bash
+bun run dev -- scan --target http://localhost:8080 --skip-nmap --no-ai
 ```
 
 ### Hybrid mode (Ollama / OpenAI-compatible API)
@@ -65,7 +71,7 @@ export LLM_BASE_URL="http://localhost:11434"
 export LLM_MODEL="qwen2.5:14b"
 export LLM_API_KEY="sk-..." # optional for local Ollama
 
-bun run dev -- scan --target http://localhost:8080
+bun run dev -- scan --target http://example.com
 ```
 
 > [!NOTE]
@@ -95,6 +101,10 @@ bun run dev -- verify --target http://localhost:8080 --template ./difflux-output
 | `--header <Key: Val>` | Custom HTTP header (repeatable)                        | `{}`               |
 | `--concurrency <n>`   | Max concurrent outbound HTTP probes                    | `5`                |
 | `--timeout <ms>`      | Request and scanner subprocess timeout in ms           | `10000`            |
+| `--top-ports [n]`     | Scan top `n` ports with `nmap` (`scan` only)           | `1000`             |
+| `--full-ports`        | Scan all 65,535 TCP ports via `nmap -p-` (`scan` only) | `false`            |
+| `--ports <spec>`      | Explicit `nmap -p` port spec, e.g. `80,443` (`scan`)   | -                  |
+| `--skip-nmap`         | Skip `nmap` and inspect only the target port (`scan`)  | `false`            |
 | `--template <path>`   | Trusted local Nuclei YAML template (`verify` only)     | -                  |
 
 ## Output Layout
