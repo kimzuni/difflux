@@ -25,6 +25,15 @@ describe("serializeGraphForAI", () => {
 					scheme: "http",
 					technologies: ["nginx"],
 				},
+				{
+					host: "app.local",
+					port: 22,
+					protocol: "tcp",
+					service: "ssh",
+					product: "OpenSSH",
+					isHttp: false,
+					technologies: ["openssh"],
+				},
 			],
 			endpoints: [
 				{
@@ -40,6 +49,19 @@ describe("serializeGraphForAI", () => {
 					tags: [],
 					source: "katana",
 				},
+				{
+					id: "2",
+					url: "ssh://app.local:22",
+					method: "GET",
+					path: "/",
+					queryParams: [],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 0,
+					tags: [],
+					source: "manual",
+				},
 			],
 			authContexts: [
 				{
@@ -54,12 +76,16 @@ describe("serializeGraphForAI", () => {
 		const serialized = serializeGraphForAI(graph, { maxEndpoints: 1 });
 		expect(serialized).not.toContain("super-secret-value");
 		expect(serialized).not.toContain("secret-cookie-value");
+		expect(serialized).not.toContain("OpenSSH");
+		expect(serialized).not.toContain("ssh://");
 
 		const parsed = JSON.parse(serialized) as {
+			services: { service: string }[];
 			endpoints: { url: string }[];
 			omittedEndpoints: number;
 			authContexts: { name: string; headerKeys: string[]; cookieKeys: string[] }[];
 		};
+		expect(parsed.services.map((s) => s.service)).toEqual(["http"]);
 		expect(parsed.endpoints).toHaveLength(1);
 		expect(parsed.omittedEndpoints).toBe(1);
 		expect(parsed.authContexts[0]?.headerKeys).toEqual(["Authorization"]);

@@ -15,6 +15,7 @@ import {
 	writeScanReports,
 } from "@/reporter/index.ts";
 import {
+	runNucleiNetworkScan,
 	runNucleiScan,
 } from "@/scanners/index.ts";
 import {
@@ -145,8 +146,17 @@ export async function runScanPipeline(
 			runCmd: deps.runCmd,
 		});
 		warnings.push(...res.warnings);
-		log("Scan", `Completed: findings=${res.findings.length}, tags=[${res.tags.join(", ")}]`);
-		return res.findings;
+		log("Scan", `Completed HTTP scan: findings=${res.findings.length}, tags=[${res.tags.join(", ")}]`);
+
+		const netRes = await runNucleiNetworkScan(graph.services, {
+			timeoutMs: scannerTimeoutMs,
+			runCmd: deps.runCmd,
+		});
+		warnings.push(...netRes.warnings);
+		if (netRes.findings.length > 0) {
+			log("Scan", `Completed network/ssl scan: findings=${netRes.findings.length}`);
+		}
+		return [...res.findings, ...netRes.findings];
 	}, (findings) => `findings=${findings.length}`);
 
 	const allFindings = await runStage("Verify", async () => {

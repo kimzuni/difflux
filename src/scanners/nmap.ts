@@ -12,6 +12,12 @@ import {
 	type SubprocessRunner,
 } from "@/utils/index.ts";
 
+import {
+	parseNmapPortScripts,
+	type RawNmapScript,
+	resolveSafeNmapScripts,
+} from "./nmap-scripts.ts";
+
 
 
 /** Options controlling `runNmapScan` execution and test mocking. */
@@ -22,6 +28,8 @@ export interface NmapScanOptions {
 	ports?: string;
 	/** Number of top ports passed to nmap `--top-ports` when `ports` is unset (default: `1000`). */
 	topPorts?: number;
+	/** Allowlisted non-destructive NSE scripts passed to `--script` (defaults to `SAFE_NMAP_SCRIPTS`; pass `[]` to omit). */
+	scripts?: readonly string[];
 	/** Optional subprocess runner override for unit testing. */
 	runCmd?: SubprocessRunner;
 }
@@ -60,11 +68,12 @@ interface RawNmapPort {
 		"@_tunnel"?: string;
 		"cpe"?: string[];
 	};
+	"script"?: RawNmapScript[];
 }
 
 
 
-const ARRAY_TAGS = new Set(["host", "address", "hostname", "port", "cpe"]);
+const ARRAY_TAGS = new Set(["host", "address", "hostname", "port", "cpe", "script", "table", "elem"]);
 
 const nmapXmlParser = new XMLParser({
 	ignoreAttributes: false,
@@ -135,6 +144,8 @@ export function parseNmapXml(xml: string, fallbackHost = "unknown"): ServiceNode
 			const extraInfo = svc?.["@_extrainfo"]?.trim();
 			const bannerParts = [product, version, extraInfo].filter((p): p is string => Boolean(p));
 			const { isHttp, scheme } = detectHttpInfo(serviceName, svc?.["@_tunnel"]);
+			const metadata = parseNmapPortScripts(portEntry.script);
+			const banner = bannerParts.length > 0 ? bannerParts.join(" ") : metadata?.scripts?.banner;
 
 			services.push({
 				host: hostId,
@@ -143,10 +154,11 @@ export function parseNmapXml(xml: string, fallbackHost = "unknown"): ServiceNode
 				service: serviceName,
 				product,
 				version,
-				banner: bannerParts.length > 0 ? bannerParts.join(" ") : undefined,
+				banner,
 				isHttp,
 				scheme,
 				technologies: extractTechnologies(product, svc?.cpe),
+				...(metadata ? { metadata } : {}),
 			});
 		}
 	}
@@ -154,14 +166,21 @@ export function parseNmapXml(xml: string, fallbackHost = "unknown"): ServiceNode
 	return services;
 }
 
-/** Runs `nmap -sV -Pn --open -oX -` against `targetHost` and returns parsed open services. */
+/**
+ * Runs `nmap -sV -Pn --open -oX -` with allowlisted non-destructive NSE scripts against `targetHost`.
+ * @throws {Error} If `options.scripts` contains any script outside `SAFE_NMAP_SCRIPTS`.
+ */
 export async function runNmapScan(
 	targetHost: string,
 	options: NmapScanOptions = {},
 ): Promise<NmapScanResult> {
 	const timeoutMs = options.timeoutMs ?? 60_000;
 	const runCmd = options.runCmd ?? runSubprocess;
+	const safeScripts = resolveSafeNmapScripts(options.scripts);
 	const args = ["nmap", "-sV", "-Pn", "--open", "-oX", "-"];
+	if (safeScripts.length > 0) {
+		args.push("--script", safeScripts.join(","));
+	}
 	if (options.ports?.trim()) {
 		args.push("-p", options.ports.trim());
 	} else {

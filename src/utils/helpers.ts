@@ -98,6 +98,16 @@ export function buildOpenAiEndpoint(
 	}
 }
 
+/** Checks whether `rawUrl` parses cleanly as an `http:` or `https:` URL. */
+export function isHttpUrl(rawUrl: string): boolean {
+	try {
+		const { protocol } = new URL(rawUrl);
+		return protocol === "http:" || protocol === "https:";
+	} catch {
+		return false;
+	}
+}
+
 /** Determines whether ANSI colors should be emitted based on `--no-color`, `NO_COLOR`, and TTY status. */
 export function shouldUseColor(options: ColorSupportOptions = {}): boolean {
 	if (options.noColor) return false;

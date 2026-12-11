@@ -47,6 +47,7 @@ function deduplicateServices(services: ServiceNode[]): ServiceNode[] {
 			isHttp: existing.isHttp || svc.isHttp,
 			scheme: existing.scheme ?? svc.scheme,
 			technologies: [...mergedTech],
+			metadata: existing.metadata ?? svc.metadata,
 		});
 	}
 

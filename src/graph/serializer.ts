@@ -1,6 +1,9 @@
 import {
 	type AttackSurfaceGraph,
 } from "@/types/index.ts";
+import {
+	isHttpUrl,
+} from "@/utils/index.ts";
 
 
 
@@ -18,18 +21,21 @@ export function serializeGraphForAI(
 	options: SerializeGraphOptions = {},
 ): string {
 	const maxEndpoints = options.maxEndpoints ?? 30;
-	const topEndpoints = graph.endpoints.slice(0, maxEndpoints);
+	const httpEndpoints = graph.endpoints.filter((ep) => isHttpUrl(ep.url));
+	const topEndpoints = httpEndpoints.slice(0, maxEndpoints);
 
 	const compact = {
 		target: graph.target,
 		technologies: graph.technologies,
-		services: graph.services.map((s) => ({
-			host: s.host,
-			port: s.port,
-			service: s.service,
-			banner: s.banner,
-			scheme: s.scheme,
-		})),
+		services: graph.services
+			.filter((s) => s.isHttp)
+			.map((s) => ({
+				host: s.host,
+				port: s.port,
+				service: s.service,
+				banner: s.banner,
+				scheme: s.scheme,
+			})),
 		authContexts: graph.authContexts.map((ctx) => ({
 			name: ctx.name,
 			headerKeys: Object.keys(ctx.headers),
@@ -46,7 +52,7 @@ export function serializeGraphForAI(
 			score: ep.attackSurfaceScore,
 			tags: ep.tags,
 		})),
-		omittedEndpoints: Math.max(0, graph.endpoints.length - topEndpoints.length),
+		omittedEndpoints: Math.max(0, httpEndpoints.length - topEndpoints.length),
 	};
 
 	return JSON.stringify(compact);

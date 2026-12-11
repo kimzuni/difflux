@@ -68,6 +68,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── index.ts          # Public barrel re-exporting scanners
 │   │   ├── ffuf.ts           # Ffuf JSON output parser & bounded hidden-path scanner
 │   │   ├── wordlist.ts       # Local wordlist resolver & remote default wordlist cache
+│   │   ├── nmap-scripts.ts   # Allowlisted safe NSE scripts & `<script>` XML metadata parser
 │   │   ├── nmap.ts           # Nmap XML parser & async scan wrapper
 │   │   ├── katana.ts         # Katana JSONL parser, static asset filter & crawler wrapper
 │   │   ├── nuclei-tags.ts    # Tech-stack to Nuclei `-tags` dynamic mapper
@@ -142,6 +143,12 @@ Keep this directory map synchronized whenever new submodules are added or split:
   - `--verbose` (`-v`) emits detailed `[debug][Stage]` logs during execution and appends the tree summary at completion.
   - `--quiet` (`-q`) suppresses intermediate progress and tree rendering, emitting only warnings/errors and the final `[DONE]` line.
   - Respect `--no-color`, `NO_COLOR` env var, and non-TTY streams automatically.
+
+### Non-HTTP Service Inspection Boundaries
+
+- **No Brute-Force:** Never invoke credential brute-force tools or NSE brute-force scripts (`brute` category). Only allow non-destructive configuration and banner/version checks.
+- **Nmap Safe Script Whitelist (`src/scanners/nmap.ts`):** When inspecting non-HTTP ports (e.g., SSH, FTP, SMB), restrict `--script` execution to fast, non-intrusive discovery/configuration scripts (`banner,ssh2-enum-algos,ssh-auth-methods,ftp-anon`).
+- **Nuclei Network Templates (`src/scanners/nuclei.ts`):** Run `nuclei` network/ssl templates (`host:port` targets) against non-HTTP services discovered in `Recon` and merge findings into the final report, while keeping the LLM planner (`src/ai/planner.ts`) and differential HTTP chainer (`src/ai/chainer.ts`) strictly scoped to HTTP(S) endpoints.
 
 ## 4. Coding Conventions & Quality Rules
 

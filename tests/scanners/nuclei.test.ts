@@ -18,9 +18,14 @@ import {
 } from "bun:test";
 
 import {
+	buildNonHttpTargets,
 	parseNucleiJsonl,
+	runNucleiNetworkScan,
 	runNucleiScan,
 } from "@/scanners/index.ts";
+import {
+	type ServiceNode,
+} from "@/types/index.ts";
 
 
 
@@ -182,5 +187,89 @@ describe("nuclei targeted scanner", () => {
 		});
 		expect(nonZero.findings).toEqual([]);
 		expect(nonZero.warnings[0]).toContain("exited with code 1");
+	});
+
+	it("extracts deduplicated non-HTTP host:port targets and runs nuclei network/ssl templates", async () => {
+		const services: ServiceNode[] = [
+			{ host: "192.168.56.114", port: 80, protocol: "tcp", service: "http", isHttp: true, scheme: "http", technologies: [] },
+			{ host: "192.168.56.114", port: 21, protocol: "tcp", service: "ftp", isHttp: false, technologies: [] },
+			{ host: "192.168.56.114", port: 22, protocol: "tcp", service: "ssh", isHttp: false, technologies: ["openssh"] },
+			{ host: "192.168.56.114", port: 22, protocol: "tcp", service: "ssh", isHttp: false, technologies: [] },
+			{ host: "::1", port: 2222, protocol: "tcp", service: "ssh", isHttp: false, technologies: [] },
+		];
+
+		expect(buildNonHttpTargets(services)).toEqual([
+			"192.168.56.114:21",
+			"192.168.56.114:22",
+			"[::1]:2222",
+		]);
+
+		let skippedCalled = false;
+		const emptyRes = await runNucleiNetworkScan([services[0]!], {
+			templatesDir: populatedDir,
+			runCmd: () => {
+				skippedCalled = true;
+				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+			},
+		});
+		expect(skippedCalled).toBe(false);
+		expect(emptyRes.findings).toEqual([]);
+		expect(emptyRes.tags).toEqual(["network", "ssl"]);
+
+		let capturedCmd: string[] = [];
+		const networkJsonl = [
+			JSON.stringify({
+				"template-id": "openssh-detect",
+				"info": {
+					name: "OpenSSH Service Detection",
+					severity: "info",
+					description: "OpenSSH banner detected over TCP.",
+					tags: ["network", "ssh", "exposure"],
+				},
+				"host": "192.168.56.114:22",
+				"matched-at": "192.168.56.114:22",
+				"extracted-results": ["SSH-2.0-OpenSSH_8.9p1"],
+			}),
+			JSON.stringify({
+				"template-id": "deprecated-tls",
+				"info": {
+					name: "Deprecated TLS 1.0 Supported",
+					severity: "medium",
+					tags: ["ssl", "tls", "misconfig"],
+				},
+				"matched-at": "192.168.56.114:21",
+			}),
+		].join("\n");
+		const netRes = await runNucleiNetworkScan(services.slice(0, 3), {
+			templatesDir: populatedDir,
+			runCmd: (cmd) => {
+				capturedCmd = cmd;
+				return Promise.resolve({ exitCode: 0, stdout: networkJsonl, stderr: "", timedOut: false });
+			},
+		});
+
+		expect(capturedCmd).toEqual([
+			"nuclei",
+			"-jsonl",
+			"-silent",
+			"-duc",
+			"-t",
+			"network/",
+			"-t",
+			"ssl/",
+			"-et",
+			"brute,bruteforce",
+			"-u",
+			"192.168.56.114:21",
+			"-u",
+			"192.168.56.114:22",
+		]);
+		expect(netRes.warnings).toEqual([]);
+		expect(netRes.findings).toHaveLength(2);
+		expect(netRes.findings[0]?.endpointUrl).toBe("192.168.56.114:22");
+		expect(netRes.findings[0]?.category).toBe("misconfig");
+		expect(netRes.findings[0]?.source).toBe("nuclei");
+		expect(netRes.findings[1]?.endpointUrl).toBe("192.168.56.114:21");
+		expect(netRes.findings[1]?.severity).toBe("medium");
 	});
 });

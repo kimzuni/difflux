@@ -15,6 +15,7 @@ import {
 	type NmapPortConfig,
 	type ScanConfig,
 	type ServiceNode,
+	type ServiceScriptMetadata,
 	type TargetScope,
 	type VerificationEvidence,
 	type VulnerabilityFinding,
@@ -86,6 +87,14 @@ export const ScanConfigSchema: z.ZodType<ScanConfig> = z.object({
 	llm: LLMConfigSchema.optional(),
 });
 
+/** Zod schema validating `ServiceScriptMetadata`. */
+export const ServiceScriptMetadataSchema: z.ZodType<ServiceScriptMetadata> = z.object({
+	scripts: stringRecord.optional(),
+	sshAuthMethods: z.array(z.string()).optional(),
+	sshWeakAlgorithms: z.array(z.string()).optional(),
+	ftpAnonymousAllowed: z.boolean().optional(),
+});
+
 /** Zod schema validating `ServiceNode`. */
 export const ServiceNodeSchema: z.ZodType<ServiceNode> = z.object({
 	host: nonEmptyString,
@@ -98,6 +107,7 @@ export const ServiceNodeSchema: z.ZodType<ServiceNode> = z.object({
 	isHttp: z.boolean(),
 	scheme: z.enum(["http", "https"]).optional(),
 	technologies: z.array(z.string()),
+	metadata: ServiceScriptMetadataSchema.optional(),
 });
 
 /** Zod schema validating `EndpointNode`. */

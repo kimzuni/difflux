@@ -399,4 +399,54 @@ describe("FSM scan orchestrator", () => {
 		expect(reportMd).not.toContain("Nonexistent Path Probe");
 		expect(result.graph.endpoints.some((e) => e.path === "/search")).toBe(true);
 	});
+
+	it("scans non-HTTP services with nuclei network/ssl templates and merges findings into report outputs", async () => {
+		const outDir = join(TEMP_OUT, "non-http-nuclei");
+		const nucleiCmds: string[][] = [];
+
+		const result = await runScanPipeline(
+			{ ...baseConfig, outputDir: outDir },
+			{
+				runCmd: (cmd) => {
+					if (cmd[0] === "nmap") {
+						const xml = `<?xml version="1.0"?><nmaprun><host><address addr="127.0.0.1" addrtype="ipv4"/><ports><port protocol="tcp" portid="${server.port}"><state state="open"/><service name="http" product="nginx"/></port><port protocol="tcp" portid="22"><state state="open"/><service name="ssh" product="OpenSSH" version="8.9p1"/></port></ports></host></nmaprun>`;
+						return Promise.resolve({ exitCode: 0, stdout: xml, stderr: "", timedOut: false });
+					}
+					if (cmd[0] === "nuclei") {
+						nucleiCmds.push(cmd);
+						if (cmd.includes("network/")) {
+							return Promise.resolve({
+								exitCode: 0,
+								stdout: JSON.stringify({
+									"template-id": "ssh-weak-kex",
+									"info": {
+										name: "Weak SSH Key Exchange Algorithm",
+										severity: "medium",
+										tags: ["network", "ssh", "misconfig"],
+									},
+									"matched-at": "127.0.0.1:22",
+								}),
+								stderr: "",
+								timedOut: false,
+							});
+						}
+					}
+					return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+				},
+			},
+		);
+
+		const netCmd = nucleiCmds.find((c) => c.includes("network/"));
+		expect(netCmd).toBeDefined();
+		expect(netCmd).toContain("ssl/");
+		expect(netCmd).toContain("-duc");
+		expect(netCmd).toContain("127.0.0.1:22");
+		expect(result.findings.some((f) => f.endpointUrl === "127.0.0.1:22" && f.title === "Weak SSH Key Exchange Algorithm")).toBe(true);
+
+		const reportMd = await Bun.file(join(outDir, "report.md")).text();
+		const reportJson = await Bun.file(join(outDir, "report.json")).json() as { findings: { endpointUrl: string }[] };
+		expect(reportMd).toContain("Weak SSH Key Exchange Algorithm");
+		expect(reportMd).toContain("127.0.0.1:22");
+		expect(reportJson.findings.some((f) => f.endpointUrl === "127.0.0.1:22")).toBe(true);
+	});
 });

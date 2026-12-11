@@ -10,6 +10,7 @@ import {
 } from "@/types/index.ts";
 import {
 	hasHeaderCaseInsensitive,
+	isHttpUrl,
 	slugify,
 } from "@/utils/index.ts";
 import {
@@ -26,6 +27,8 @@ export interface ChainExecutionOptions {
 	scope: TargetScope;
 	timeoutMs?: number;
 	headers?: Record<string, string>;
+	/** Ports discovered as non-HTTP services (e.g., SSH/FTP) that must never receive HTTP chain probes. */
+	nonHttpPorts?: ReadonlySet<number>;
 	fetchFn?: FetchLike;
 }
 
@@ -45,6 +48,23 @@ export function substituteTemplateVars(input: string, vars: Record<string, strin
 	return input.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (full, name: string) => vars[name] ?? full);
 }
 
+/**
+ * Ensures `rawUrl` uses HTTP(S) and does not target a discovered non-HTTP service port.
+ * @throws {Error} If the scheme is non-HTTP or the resolved port is in `nonHttpPorts`.
+ */
+export function assertHttpChainUrl(rawUrl: string, nonHttpPorts?: ReadonlySet<number>): void {
+	if (!isHttpUrl(rawUrl)) {
+		throw new Error(`Non-HTTP URL blocked in HTTP chainer: ${rawUrl}`);
+	}
+	if (nonHttpPorts && nonHttpPorts.size > 0) {
+		const parsed = new URL(rawUrl);
+		const port = parsed.port ? Number.parseInt(parsed.port, 10) : (parsed.protocol === "https:" ? 443 : 80);
+		if (nonHttpPorts.has(port)) {
+			throw new Error(`Non-HTTP service port ${port} blocked in HTTP chainer: ${rawUrl}`);
+		}
+	}
+}
+
 function buildStepRequest(
 	step: ExploitStep,
 	vars: Record<string, string>,
@@ -52,10 +72,7 @@ function buildStepRequest(
 	capturedHeaders: Record<string, string>,
 	capturedCookies: Record<string, string>,
 ): HttpRequestSpec {
-	const resolvedHeaders: Record<string, string> = {
-		...baseHeaders,
-		...capturedHeaders,
-	};
+	const resolvedHeaders: Record<string, string> = { ...baseHeaders, ...capturedHeaders };
 	for (const [k, v] of Object.entries(step.headers ?? {})) {
 		resolvedHeaders[k] = substituteTemplateVars(v, vars);
 	}
@@ -73,7 +90,6 @@ function buildStepRequest(
 
 function parseSetCookiePairs(rawSetCookie: string): Map<string, string> {
 	const pairs = new Map<string, string>();
-	// Split newline-delimited headers first, then split comma-joined headers without breaking Expires=Wed, ... dates.
 	const chunks = rawSetCookie
 		.split(/\r?\n/)
 		.flatMap((line) => line.replace(/expires=[^;]+/gi, "").split(","));
@@ -85,18 +101,13 @@ function parseSetCookiePairs(rawSetCookie: string): Map<string, string> {
 		if (eqIdx <= 0) continue;
 		const name = firstSegment.slice(0, eqIdx).trim().toLowerCase();
 		const value = firstSegment.slice(eqIdx + 1).trim();
-		if (name && value) {
-			pairs.set(name, value);
-		}
+		if (name && value) pairs.set(name, value);
 	}
 	return pairs;
 }
 
 /** Extracts a single value from a captured HTTP response according to an `ExploitExtractRule`. */
-export function extractRuleValue(
-	rule: ExploitExtractRule,
-	response: CapturedHttpResponse,
-): string | undefined {
+export function extractRuleValue(rule: ExploitExtractRule, response: CapturedHttpResponse): string | undefined {
 	if (rule.from === "body") {
 		try {
 			const match = new RegExp(rule.pattern).exec(response.body);
@@ -107,14 +118,9 @@ export function extractRuleValue(
 	}
 
 	if (rule.from === "header") {
-		const lowerKey = rule.pattern.toLowerCase();
-		const direct = response.snapshot.headers[lowerKey];
-		if (direct !== undefined) {
-			return direct;
-		}
-		const joined = Object.entries(response.snapshot.headers)
-			.map(([k, v]) => `${k}: ${v}`)
-			.join("\n");
+		const direct = response.snapshot.headers[rule.pattern.toLowerCase()];
+		if (direct !== undefined) return direct;
+		const joined = Object.entries(response.snapshot.headers).map(([k, v]) => `${k}: ${v}`).join("\n");
 		try {
 			const match = new RegExp(rule.pattern, "i").exec(joined);
 			return match?.[1] ?? match?.[0];
@@ -125,12 +131,8 @@ export function extractRuleValue(
 
 	const setCookie = response.snapshot.headers["set-cookie"];
 	if (!setCookie) return undefined;
-
-	const cookiePairs = parseSetCookiePairs(setCookie);
-	const exactValue = cookiePairs.get(rule.pattern.trim().toLowerCase());
-	if (exactValue !== undefined) {
-		return exactValue;
-	}
+	const exactValue = parseSetCookiePairs(setCookie).get(rule.pattern.trim().toLowerCase());
+	if (exactValue !== undefined) return exactValue;
 
 	try {
 		const regexMatch = new RegExp(rule.pattern, "i").exec(setCookie);
@@ -141,8 +143,8 @@ export function extractRuleValue(
 }
 
 /**
- * Executes a multi-step `ExploitHypothesis` through scoped HTTP requests and verifies the final step via `verifyDifferentialProbe`.
- * Captures extracted tokens/cookies into an `AuthContext` for downstream graph updates.
+ * Executes a multi-step `ExploitHypothesis` through scoped HTTP(S) requests and verifies the final step via `verifyDifferentialProbe`.
+ * Rejects non-HTTP schemes and non-HTTP service ports before issuing outbound requests.
  */
 export async function executeHypothesisChain(
 	hypothesis: ExploitHypothesis,
@@ -155,16 +157,17 @@ export async function executeHypothesisChain(
 	const baseHeaders = options.headers ?? {};
 
 	const steps = hypothesis.steps;
-	const setupSteps = steps.slice(0, -1);
 	const finalStep = steps[steps.length - 1];
-
 	if (!finalStep) {
 		return { status: "FalsePositive", extractedVars: vars, warnings: ["Hypothesis has no steps"] };
 	}
 
+	assertHttpChainUrl(hypothesis.targetEndpoint, options.nonHttpPorts);
+
 	let sourceEndpoint: string | undefined;
-	for (const step of setupSteps) {
+	for (const step of steps.slice(0, -1)) {
 		const req = buildStepRequest(step, vars, baseHeaders, capturedHeaders, capturedCookies);
+		assertHttpChainUrl(req.url, options.nonHttpPorts);
 		const res = await sendScopedRequest(req, {
 			scope: options.scope,
 			timeoutMs: options.timeoutMs,
@@ -190,15 +193,11 @@ export async function executeHypothesisChain(
 	}
 
 	const probeRequest = buildStepRequest(finalStep, vars, baseHeaders, capturedHeaders, capturedCookies);
-	const baselineRequest: HttpRequestSpec = {
-		method: "GET",
-		url: hypothesis.targetEndpoint,
-		headers: baseHeaders,
-	};
+	assertHttpChainUrl(probeRequest.url, options.nonHttpPorts);
 
 	const verification = await verifyDifferentialProbe({
 		scope: options.scope,
-		baselineRequest,
+		baselineRequest: { method: "GET", url: hypothesis.targetEndpoint, headers: baseHeaders },
 		probeRequest,
 		expectedIndicators: hypothesis.expectedIndicators,
 		timeoutMs: options.timeoutMs,
@@ -206,38 +205,25 @@ export async function executeHypothesisChain(
 	});
 
 	const hasAuth = Object.keys(capturedHeaders).length > 0 || Object.keys(capturedCookies).length > 0;
-	let authContext: AuthContext | undefined;
-	if (hasAuth) {
-		authContext = {
-			name: `chain:${slugify(hypothesis.title, 32)}`,
-			headers: capturedHeaders,
-			cookies: capturedCookies,
-			sourceEndpoint,
-		};
-	}
+	const authContext: AuthContext | undefined = hasAuth
+		? { name: `chain:${slugify(hypothesis.title, 32)}`, headers: capturedHeaders, cookies: capturedCookies, sourceEndpoint }
+		: undefined;
 
-	let finding: VulnerabilityFinding | undefined;
-	if (verification.status !== "FalsePositive") {
-		finding = {
-			id: `ai-chain:${Date.now()}:${slugify(hypothesis.title, 24)}`,
-			title: hypothesis.title,
-			severity: hypothesis.severity,
-			status: verification.status,
-			category: hypothesis.category,
-			endpointUrl: hypothesis.targetEndpoint,
-			parameter: hypothesis.parameter,
-			description: `${hypothesis.rationale} (${verification.reason})`,
-			source: "ai-chain",
-			evidence: verification.evidence,
-			detectedAt: new Date().toISOString(),
-		};
-	}
+	const finding: VulnerabilityFinding | undefined = verification.status !== "FalsePositive"
+		? {
+				id: `ai-chain:${Date.now()}:${slugify(hypothesis.title, 24)}`,
+				title: hypothesis.title,
+				severity: hypothesis.severity,
+				status: verification.status,
+				category: hypothesis.category,
+				endpointUrl: hypothesis.targetEndpoint,
+				parameter: hypothesis.parameter,
+				description: `${hypothesis.rationale} (${verification.reason})`,
+				source: "ai-chain",
+				evidence: verification.evidence,
+				detectedAt: new Date().toISOString(),
+			}
+		: undefined;
 
-	return {
-		status: verification.status,
-		finding,
-		extractedVars: vars,
-		authContext,
-		warnings,
-	};
+	return { status: verification.status, finding, extractedVars: vars, authContext, warnings };
 }

@@ -1,5 +1,6 @@
 import {
 	type ServiceNode,
+	type VulnerabilityCategory,
 } from "@/types/index.ts";
 
 
@@ -35,6 +36,21 @@ const TECH_TAG_MAP: Record<string, string[]> = {
 	"postgres": ["postgres"],
 	"openssh": ["ssh"],
 	"ssh": ["ssh"],
+};
+
+const CATEGORY_BY_TAG: Record<string, VulnerabilityCategory> = {
+	"sqli": "sqli",
+	"xss": "xss",
+	"lfi": "path-traversal",
+	"traversal": "path-traversal",
+	"path-traversal": "path-traversal",
+	"idor": "idor",
+	"ssrf": "ssrf",
+	"ssti": "ssti",
+	"auth": "auth",
+	"default-login": "auth",
+	"misconfig": "misconfig",
+	"exposure": "misconfig",
 };
 
 
@@ -79,4 +95,24 @@ export function resolveNucleiTags(
 	}
 
 	return [...resolved].sort();
+}
+
+/** Infers a normalized `VulnerabilityCategory` from Nuclei template tags. */
+export function inferNucleiCategory(tags: string[]): VulnerabilityCategory {
+	for (const tag of tags) {
+		const mapped = CATEGORY_BY_TAG[tag];
+		if (mapped) return mapped;
+	}
+	return "nuclei";
+}
+
+/** Extracts deduplicated `host:port` targets from non-HTTP `ServiceNode` entries. */
+export function buildNonHttpTargets(services: ServiceNode[]): string[] {
+	const targets = new Set<string>();
+	for (const svc of services) {
+		if (svc.isHttp) continue;
+		const host = svc.host.includes(":") && !svc.host.startsWith("[") ? `[${svc.host}]` : svc.host;
+		targets.add(`${host}:${svc.port}`);
+	}
+	return [...targets];
 }

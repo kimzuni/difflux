@@ -12,6 +12,7 @@ import {
 	getErrorMessage,
 	getHeaderCaseInsensitive,
 	hasHeaderCaseInsensitive,
+	isHttpUrl,
 	nonEmpty,
 	shouldUseColor,
 	slugify,
@@ -84,6 +85,12 @@ describe("shared utility helpers", () => {
 			.toBe("https://api.openai.com/v1/chat/completions");
 		expect(buildOpenAiEndpoint("not-a-valid-url", "models"))
 			.toBe("not-a-valid-url/v1/models");
+
+		expect(isHttpUrl("http://127.0.0.1:8080/api")).toBe(true);
+		expect(isHttpUrl("https://example.com")).toBe(true);
+		expect(isHttpUrl("ssh://127.0.0.1:22")).toBe(false);
+		expect(isHttpUrl("ftp://127.0.0.1:21")).toBe(false);
+		expect(isHttpUrl("not-a-url")).toBe(false);
 	});
 
 	it("detects terminal color support from --no-color, NO_COLOR, and TTY state", () => {

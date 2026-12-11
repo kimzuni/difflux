@@ -7,6 +7,7 @@ import {
 } from "bun:test";
 
 import {
+	filterHttpOnlyGraph,
 	runAiPlanner,
 } from "@/ai/index.ts";
 import {
@@ -217,8 +218,91 @@ describe("runAiPlanner", () => {
 		expect(result.updatedGraph.authContexts[0]?.cookies.sid).toBe("cookie_abc");
 	});
 
+	it("excludes non-HTTP services from LLM context, blocks non-HTTP hypotheses, and skips LLM when no HTTP endpoints exist", async () => {
+		const nonHttpOnlyGraph = buildAttackSurfaceGraph({
+			target: baseUrl,
+			services: [
+				{ host: "127.0.0.1", port: 22, protocol: "tcp", service: "ssh", isHttp: false, technologies: ["openssh"] },
+				{ host: "127.0.0.1", port: 21, protocol: "tcp", service: "ftp", isHttp: false, technologies: ["proftpd"] },
+			],
+		});
+		expect(filterHttpOnlyGraph(nonHttpOnlyGraph).services).toEqual([]);
+		expect(filterHttpOnlyGraph(nonHttpOnlyGraph).endpoints).toEqual([]);
+
+		let llmCalledForNonHttp = false;
+		const skipRes = await runAiPlanner(nonHttpOnlyGraph, {
+			scope,
+			llm: MOCK_LLM_CONFIG,
+			llmFetchFn: () => {
+				llmCalledForNonHttp = true;
+				return Promise.resolve(new Response("{}", { status: 200 }));
+			},
+		});
+		expect(llmCalledForNonHttp).toBe(false);
+		expect(skipRes.hypothesesProposed).toBe(0);
+		expect(skipRes.updatedGraph.services).toHaveLength(2);
+
+		const mixedGraph = buildAttackSurfaceGraph({
+			target: baseUrl,
+			services: [
+				{ host: "127.0.0.1", port: server.port!, protocol: "tcp", service: "http", isHttp: true, scheme: "http", technologies: [] },
+				{ host: "127.0.0.1", port: 22, protocol: "tcp", service: "ssh", isHttp: false, technologies: ["openssh"] },
+			],
+		});
+		let capturedPrompt = "";
+		const nonHttpHypotheses = {
+			choices: [
+				{
+					message: {
+						content: JSON.stringify({
+							hypotheses: [
+								{
+									title: "Non-HTTP Scheme Probe",
+									category: "auth",
+									severity: "high",
+									targetEndpoint: "ssh://127.0.0.1:22",
+									rationale: "Should be blocked.",
+									steps: [{ name: "ssh", method: "GET", url: "ssh://127.0.0.1:22" }],
+									expectedIndicators: [],
+								},
+								{
+									title: "Non-HTTP Port HTTP Probe",
+									category: "misconfig",
+									severity: "medium",
+									targetEndpoint: "http://127.0.0.1:22/",
+									rationale: "Should be blocked by nonHttpPorts.",
+									steps: [{ name: "ssh-port", method: "GET", url: "http://127.0.0.1:22/" }],
+									expectedIndicators: [],
+								},
+							],
+						}),
+					},
+				},
+			],
+		};
+
+		const mixedRes = await runAiPlanner(mixedGraph, {
+			scope: { ...scope, allowedPorts: [] },
+			llm: MOCK_LLM_CONFIG,
+			llmFetchFn: (_input, init) => {
+				capturedPrompt = typeof init?.body === "string" ? init.body : "";
+				return Promise.resolve(new Response(JSON.stringify(nonHttpHypotheses), { status: 200 }));
+			},
+		});
+		expect(capturedPrompt).not.toContain("\"service\":\"ssh\"");
+		expect(mixedRes.probesExecuted).toBe(0);
+		expect(mixedRes.warnings.some((w) => w.includes("Non-HTTP URL blocked"))).toBe(true);
+		expect(mixedRes.warnings.some((w) => w.includes("Non-HTTP service port 22 blocked"))).toBe(true);
+		expect(mixedRes.updatedGraph.services).toHaveLength(2);
+	});
+
 	it("falls back cleanly when LLM is unconfigured", async () => {
-		const graph = buildAttackSurfaceGraph({ target: baseUrl });
+		const graph = buildAttackSurfaceGraph({
+			target: baseUrl,
+			services: [
+				{ host: "127.0.0.1", port: server.port!, protocol: "tcp", service: "http", isHttp: true, scheme: "http", technologies: [] },
+			],
+		});
 		const fallbackRes = await runAiPlanner(graph, { scope, llm: undefined });
 		expect(fallbackRes.fallbackUsed).toBe(true);
 		expect(fallbackRes.findings).toEqual([]);

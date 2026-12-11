@@ -1,6 +1,18 @@
 /** Supported HTTP methods tracked in the attack surface graph and verifier. */
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
 
+/** Non-destructive NSE script audit metadata attached to a discovered `ServiceNode`. */
+export interface ServiceScriptMetadata {
+	/** Raw script outputs keyed by allowlisted NSE script id. */
+	scripts?: Record<string, string>;
+	/** Allowed SSH authentication methods reported by `ssh-auth-methods`. */
+	sshAuthMethods?: string[];
+	/** Weak or legacy SSH algorithms detected from `ssh2-enum-algos`. */
+	sshWeakAlgorithms?: string[];
+	/** Whether `ftp-anon` reported anonymous FTP login as permitted. */
+	ftpAnonymousAllowed?: boolean;
+}
+
 /** Network service discovered during port and service enumeration. */
 export interface ServiceNode {
 	host: string;
@@ -13,6 +25,7 @@ export interface ServiceNode {
 	isHttp: boolean;
 	scheme?: "http" | "https";
 	technologies: string[];
+	metadata?: ServiceScriptMetadata;
 }
 
 /** Deduplicated HTTP endpoint discovered by crawlers or manual input. */

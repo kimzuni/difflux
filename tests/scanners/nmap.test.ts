@@ -7,6 +7,7 @@ import {
 import {
 	parseNmapXml,
 	runNmapScan,
+	SAFE_NMAP_SCRIPTS,
 } from "@/scanners/index.ts";
 
 
@@ -19,11 +20,29 @@ const SAMPLE_NMAP_XML = `<?xml version="1.0" encoding="UTF-8"?>
 			<hostname name="app.local" type="user"/>
 		</hostnames>
 		<ports>
+			<port protocol="tcp" portid="21">
+				<state state="open" reason="syn-ack"/>
+				<service name="ftp"/>
+				<script id="banner" output="220 ProFTPD Server ready."/>
+				<script id="ftp-anon" output="Anonymous FTP login allowed (FTP code 230)"/>
+			</port>
 			<port protocol="tcp" portid="22">
 				<state state="open" reason="syn-ack"/>
 				<service name="ssh" product="OpenSSH" version="9.6p1" extrainfo="Ubuntu Linux">
 					<cpe>cpe:/a:openbsd:openssh:9.6p1</cpe>
 				</service>
+				<script id="ssh-auth-methods" output="Supported authentication methods:&#xa;  publickey&#xa;  password">
+					<table key="Supported authentication methods">
+						<elem>publickey</elem>
+						<elem>password</elem>
+					</table>
+				</script>
+				<script id="ssh2-enum-algos" output="kex_algorithms: (2)">
+					<table key="kex_algorithms">
+						<elem>diffie-hellman-group1-sha1</elem>
+						<elem>curve25519-sha256</elem>
+					</table>
+				</script>
 			</port>
 			<port protocol="tcp" portid="80">
 				<state state="open" reason="syn-ack"/>
@@ -46,15 +65,22 @@ const SAMPLE_NMAP_XML = `<?xml version="1.0" encoding="UTF-8"?>
 
 
 describe("nmap XML parser and runner", () => {
-	it("extracts open services, HTTP/HTTPS schemes, banners, and technologies", () => {
+	it("extracts open services, HTTP/HTTPS schemes, banners, NSE script metadata, and technologies", () => {
 		const services = parseNmapXml(SAMPLE_NMAP_XML);
-		expect(services).toHaveLength(3);
+		expect(services).toHaveLength(4);
+
+		const ftp = services.find((s) => s.port === 21);
+		expect(ftp?.isHttp).toBe(false);
+		expect(ftp?.banner).toBe("220 ProFTPD Server ready.");
+		expect(ftp?.metadata?.ftpAnonymousAllowed).toBe(true);
 
 		const ssh = services.find((s) => s.port === 22);
 		expect(ssh?.host).toBe("app.local");
 		expect(ssh?.isHttp).toBe(false);
 		expect(ssh?.banner).toBe("OpenSSH 9.6p1 Ubuntu Linux");
 		expect(ssh?.technologies).toContain("openssh");
+		expect(ssh?.metadata?.sshAuthMethods).toEqual(["publickey", "password"]);
+		expect(ssh?.metadata?.sshWeakAlgorithms).toEqual(["diffie-hellman-group1-sha1"]);
 
 		const http = services.find((s) => s.port === 80);
 		expect(http?.isHttp).toBe(true);
@@ -89,9 +115,10 @@ describe("nmap XML parser and runner", () => {
 			},
 		});
 
-		expect(capturedCmd).toEqual(["nmap", "-sV", "-Pn", "--open", "-oX", "-", "-p", "80,8443", "app.local"]);
+		const defaultScriptArg = SAFE_NMAP_SCRIPTS.join(",");
+		expect(capturedCmd).toEqual(["nmap", "-sV", "-Pn", "--open", "-oX", "-", "--script", defaultScriptArg, "-p", "80,8443", "app.local"]);
 		expect(result.warnings).toEqual([]);
-		expect(result.services).toHaveLength(3);
+		expect(result.services).toHaveLength(4);
 
 		let defaultCmd: string[] = [];
 		await runNmapScan("app.local", {
@@ -100,17 +127,30 @@ describe("nmap XML parser and runner", () => {
 				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
 			},
 		});
-		expect(defaultCmd).toEqual(["nmap", "-sV", "-Pn", "--open", "-oX", "-", "--top-ports", "1000", "app.local"]);
+		expect(defaultCmd).toEqual(["nmap", "-sV", "-Pn", "--open", "-oX", "-", "--script", defaultScriptArg, "--top-ports", "1000", "app.local"]);
 
-		let topPortsCmd: string[] = [];
+		let noScriptCmd: string[] = [];
 		await runNmapScan("app.local", {
 			topPorts: 250,
+			scripts: [],
 			runCmd: (cmd) => {
-				topPortsCmd = cmd;
+				noScriptCmd = cmd;
 				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
 			},
 		});
-		expect(topPortsCmd).toEqual(["nmap", "-sV", "-Pn", "--open", "-oX", "-", "--top-ports", "250", "app.local"]);
+		expect(noScriptCmd).toEqual(["nmap", "-sV", "-Pn", "--open", "-oX", "-", "--top-ports", "250", "app.local"]);
+
+		let caught: unknown;
+		try {
+			await runNmapScan("app.local", {
+				scripts: ["ssh-brute"],
+				runCmd: () => Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false }),
+			});
+		} catch (error) {
+			caught = error;
+		}
+		expect(caught).toBeInstanceOf(Error);
+		expect((caught as Error).message).toContain("Disallowed Nmap NSE script");
 	});
 
 	it("handles subprocess errors gracefully with warnings instead of throwing", async () => {

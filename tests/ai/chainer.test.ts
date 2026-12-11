@@ -7,6 +7,7 @@ import {
 } from "bun:test";
 
 import {
+	assertHttpChainUrl,
 	executeHypothesisChain,
 	extractRuleValue,
 	substituteTemplateVars,
@@ -179,5 +180,37 @@ describe("multi-step HTTP chainer", () => {
 			caught = error;
 		}
 		expect(caught).toBeInstanceOf(Error);
+	});
+
+	it("enforces HTTP(S)-only URLs and blocks non-HTTP service ports in chainer", async () => {
+		expect(() => assertHttpChainUrl("http://127.0.0.1/api", new Set([22]))).not.toThrow();
+		expect(() => assertHttpChainUrl("https://127.0.0.1/api", new Set([22]))).not.toThrow();
+		expect(() => assertHttpChainUrl("ssh://127.0.0.1:22")).toThrow("Non-HTTP URL blocked");
+		expect(() => assertHttpChainUrl("ftp://127.0.0.1:21")).toThrow("Non-HTTP URL blocked");
+		expect(() => assertHttpChainUrl("http://127.0.0.1:22/", new Set([22]))).toThrow("Non-HTTP service port 22 blocked");
+		expect(() => assertHttpChainUrl("https://127.0.0.1/", new Set([443]))).toThrow("Non-HTTP service port 443 blocked");
+
+		let caughtNonHttp: unknown;
+		try {
+			await executeHypothesisChain(
+				{
+					title: "FTP Setup Step",
+					category: "auth",
+					severity: "medium",
+					targetEndpoint: `${baseUrl}/api/admin`,
+					rationale: "Setup step targets non-HTTP port.",
+					steps: [
+						{ name: "ftp", method: "GET", url: "http://127.0.0.1:21/" },
+						{ name: "final", method: "GET", url: `${baseUrl}/api/admin` },
+					],
+					expectedIndicators: [],
+				},
+				{ scope: { ...scope, allowedPorts: [] }, nonHttpPorts: new Set([21]) },
+			);
+		} catch (error) {
+			caughtNonHttp = error;
+		}
+		expect(caughtNonHttp).toBeInstanceOf(Error);
+		expect((caughtNonHttp as Error).message).toContain("Non-HTTP service port 21 blocked");
 	});
 });

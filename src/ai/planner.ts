@@ -7,6 +7,7 @@ import {
 } from "@/types/index.ts";
 import {
 	getErrorMessage,
+	isHttpUrl,
 } from "@/utils/index.ts";
 import {
 	type FetchLike,
@@ -83,6 +84,26 @@ function mergeAuthContexts(existing: AuthContext[], discovered: AuthContext[]): 
 	return [...byName.values()];
 }
 
+/** Returns a shallow HTTP(S)-only view of `graph`, excluding non-HTTP services and non-HTTP endpoint URLs. */
+export function filterHttpOnlyGraph(graph: AttackSurfaceGraph): AttackSurfaceGraph {
+	return {
+		...graph,
+		services: graph.services.filter((svc) => svc.isHttp),
+		endpoints: graph.endpoints.filter((ep) => isHttpUrl(ep.url)),
+	};
+}
+
+function collectNonHttpPorts(graph: AttackSurfaceGraph): Set<number> {
+	const httpPorts = new Set(graph.services.filter((s) => s.isHttp).map((s) => s.port));
+	const nonHttpPorts = new Set<number>();
+	for (const svc of graph.services) {
+		if (!svc.isHttp && !httpPorts.has(svc.port)) {
+			nonHttpPorts.add(svc.port);
+		}
+	}
+	return nonHttpPorts;
+}
+
 /**
  * Generates multi-step verification hypotheses from `graph` via an OpenAI-compatible LLM,
  * executes each hypothesis through `verifier/diff.ts`, and merges discovered auth contexts back into `updatedGraph`.
@@ -91,8 +112,22 @@ export async function runAiPlanner(
 	graph: AttackSurfaceGraph,
 	options: AiPlannerOptions,
 ): Promise<AiPlannerResult> {
+	const httpGraph = filterHttpOnlyGraph(graph);
+	if (httpGraph.endpoints.length === 0) {
+		return {
+			findings: [],
+			updatedGraph: graph,
+			hypothesesProposed: 0,
+			probesExecuted: 0,
+			fallbackUsed: false,
+			usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+			warnings: [],
+		};
+	}
+
 	const maxHypotheses = options.maxHypotheses ?? DEFAULT_MAX_HYPOTHESES;
-	const messages = buildPlannerMessages(graph, {
+	const nonHttpPorts = collectNonHttpPorts(graph);
+	const messages = buildPlannerMessages(httpGraph, {
 		maxEndpoints: options.maxEndpoints,
 		maxHypotheses,
 	});
@@ -130,6 +165,7 @@ export async function runAiPlanner(
 				scope: options.scope,
 				timeoutMs: options.timeoutMs,
 				headers: options.headers,
+				nonHttpPorts,
 				fetchFn: options.fetchFn,
 			});
 			probesExecuted++;
