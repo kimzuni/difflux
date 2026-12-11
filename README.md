@@ -92,20 +92,51 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 
 ### CLI Options
 
+#### Top-Level
+
+| Flag            | Description       | Default |
+| --------------- | ----------------- | ------- |
+| `-v, --version` | Show CLI version  | -       |
+| `-h, --help`    | Display help text | -       |
+
+#### `scan`
+
 | Flag                    | Description                                             | Default            |
 | ----------------------- | ------------------------------------------------------- | ------------------ |
-| `-t, --target <target>` | Target host, IP, `host:port`, or URL (`scan`, `verify`) | -                  |
+| `-t, --target <target>` | Target host, IP, `host:port`, or URL (required)         | -                  |
 | `--no-ai`               | Run deterministic mode only (skip LLM calls)            | `false`            |
 | `-o, --output <dir>`    | Directory for reports, metrics, and templates           | `./difflux-output` |
+| `--top-ports [n]`       | Scan top `n` ports with `nmap`                          | `1000`             |
+| `--full-ports`          | Scan all 65,535 TCP ports via `nmap -p-`                | `false`            |
+| `--ports <spec>`        | Explicit `nmap -p` port spec (e.g., `80,443`, `1-1000`) | -                  |
+| `--skip-nmap`           | Skip `nmap` and inspect only the target port            | `false`            |
 | `--cookie <k=v>`        | Cookie header entry (repeatable)                        | `[]`               |
 | `--header <Key: Val>`   | Custom HTTP header (repeatable)                         | `{}`               |
 | `--concurrency <n>`     | Max concurrent outbound HTTP probes                     | `5`                |
 | `--timeout <ms>`        | Request and scanner subprocess timeout in ms            | `10000`            |
-| `--top-ports [n]`       | Scan top `n` ports with `nmap` (`scan` only)            | `1000`             |
-| `--full-ports`          | Scan all 65,535 TCP ports via `nmap -p-` (`scan` only)  | `false`            |
-| `--ports <spec>`        | Explicit `nmap -p` port spec, e.g. `80,443` (`scan`)    | -                  |
-| `--skip-nmap`           | Skip `nmap` and inspect only the target port (`scan`)   | `false`            |
-| `--template <path>`     | Trusted local Nuclei YAML template (`verify` only)      | -                  |
+
+#### `verify`
+
+| Flag                    | Description                                     | Default |
+| ----------------------- | ----------------------------------------------- | ------- |
+| `-t, --target <target>` | Target host, IP, `host:port`, or URL (required) | -       |
+| `--template <path>`     | Trusted local Nuclei YAML template path         | -       |
+| `--cookie <k=v>`        | Cookie header entry (repeatable)                | `[]`    |
+| `--header <Key: Val>`   | Custom HTTP header (repeatable)                 | `{}`    |
+| `--concurrency <n>`     | Max concurrent outbound HTTP probes             | `5`     |
+| `--timeout <ms>`        | Request and scanner subprocess timeout in ms    | `10000` |
+
+#### `doctor`
+
+| Flag             | Description         | Default |
+| ---------------- | ------------------- | ------- |
+| `--timeout <ms>` | Check timeout in ms | `10000` |
+
+#### `models`
+
+| Flag             | Description           | Default |
+| ---------------- | --------------------- | ------- |
+| `--timeout <ms>` | Request timeout in ms | `10000` |
 
 ## Output Layout
 
