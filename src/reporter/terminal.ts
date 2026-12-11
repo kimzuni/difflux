@@ -156,8 +156,9 @@ export function renderStageSummary(
 	durationMs?: number,
 ): string {
 	const c = createChalk(resolveUseColor(options));
+	const icon = summary.startsWith("skipped") ? c.dim("-") : c.green("✔");
 	const elapsed = durationMs !== undefined ? ` ${c.dim(`(${formatDurationMs(durationMs)})`)}` : "";
-	return `${c.green("✔")} ${c.bold(stage.padEnd(7))} ${c.dim(summary)}${elapsed}`;
+	return `${icon} ${c.bold(stage.padEnd(7))} ${c.dim(summary)}${elapsed}`;
 }
 
 /**

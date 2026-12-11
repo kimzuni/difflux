@@ -127,6 +127,10 @@ export async function runScanPipeline(config: ScanConfig, deps: OrchestratorDepe
 	let graph: AttackSurfaceGraph;
 	if (deps.preloadedGraph) {
 		graph = deps.preloadedGraph;
+		collector.recordStage("Recon", 0, "skipped");
+		deps.onStageComplete?.("Recon", "skipped (cached)");
+		collector.recordStage("Graph", 0, "skipped");
+		deps.onStageComplete?.("Graph", `skipped (cached: services=${graph.services.length}, endpoints=${graph.endpoints.length}, tech=${graph.technologies.length})`);
 		log("Graph", `Reusing preloaded graph: services=${graph.services.length}, endpoints=${graph.endpoints.length}, technologies=[${graph.technologies.join(", ")}]`);
 	} else {
 		const recon = await runStage("Recon", async () => {
@@ -236,12 +240,12 @@ export async function runScanPipeline(config: ScanConfig, deps: OrchestratorDepe
 	const metrics = collector.finalize(allFindings, compiledTemplates.length);
 	const reportPaths: string[] = [];
 	const metricsPath = await writeMetricsJson(metrics, config.outputDir);
-	if (deps.onReport) reportPaths.push(...await deps.onReport({ config, graph, findings: allFindings, metrics }));
-	else {
-		const written = await writeScanReports({ graph, findings: allFindings, metrics, warnings }, config.outputDir);
-		reportPaths.push(written.markdownPath, written.jsonPath);
+	if (deps.onReport) {
+		reportPaths.push(...await deps.onReport({ config, graph, findings: allFindings, metrics }));
+	} else {
+		const w = await writeScanReports({ graph, findings: allFindings, metrics, warnings }, config.outputDir);
+		reportPaths.push(w.markdownPath, w.jsonPath);
 	}
 	log("Report", `Wrote ${[...reportPaths, metricsPath].join(", ")}`);
-
 	return { graph, findings: allFindings, compiledTemplates, reportPaths, metrics, metricsPath, warnings };
 }

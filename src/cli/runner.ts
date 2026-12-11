@@ -102,7 +102,7 @@ function createStageProgressReporter(
 
 	const completeLine = (label: string, summary: string): void => {
 		stopSpinner();
-		const elapsedMs = startedAt !== undefined ? performance.now() - startedAt : undefined;
+		const elapsedMs = startedAt !== undefined ? performance.now() - startedAt : 0;
 		startedAt = undefined;
 		const line = renderStageSummary(label, summary, { useColor }, elapsedMs);
 		if (isTTY) {

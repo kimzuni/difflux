@@ -121,6 +121,12 @@ async function runGraphVerifyPipeline(
 	const warnings: string[] = [];
 	const requestHeaders = buildHeadersWithCookies(config);
 	let graph = initialGraph;
+	collector.recordStage("Recon", 0, "skipped");
+	deps.onStageComplete?.("Recon", "skipped (cached)");
+	collector.recordStage("Graph", 0, "skipped");
+	deps.onStageComplete?.("Graph", `skipped (cached: services=${graph.services.length}, endpoints=${graph.endpoints.length}, tech=${graph.technologies.length})`);
+	collector.recordStage("Scan", 0, "skipped");
+	deps.onStageComplete?.("Scan", "skipped (verify --graph)");
 
 	const findings = await collector.timeStage("Verify", async () => {
 		deps.onStageStart?.("Verify");
@@ -185,15 +191,7 @@ async function runGraphVerifyPipeline(
 	const metrics = collector.finalize(findings, compiledTemplates.length);
 	const metricsPath = await writeMetricsJson(metrics, config.outputDir);
 	const written = await writeScanReports({ graph, findings, metrics, warnings }, config.outputDir);
-	return {
-		graph,
-		findings,
-		compiledTemplates,
-		reportPaths: [written.markdownPath, written.jsonPath],
-		metrics,
-		metricsPath,
-		warnings,
-	};
+	return { graph, findings, compiledTemplates, reportPaths: [written.markdownPath, written.jsonPath], metrics, metricsPath, warnings };
 }
 
 /** Runs targeted verification for `difflux verify` using a saved graph, a specific Nuclei template, or deterministic heuristics. */

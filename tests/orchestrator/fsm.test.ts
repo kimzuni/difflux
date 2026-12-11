@@ -634,11 +634,13 @@ describe("FSM scan orchestrator", () => {
 		const reuseOut = join(TEMP_OUT, "reuse-graph");
 		const invokedBins: string[] = [];
 		const stages: string[] = [];
+		const completed: string[] = [];
 		const reuseRes = await runScanPipeline(
 			{ ...baseConfig, outputDir: reuseOut },
 			{
 				preloadedGraph: normalRes.graph,
 				onStageStart: (stage) => stages.push(stage),
+				onStageComplete: (stage, summary) => completed.push(`${stage}:${summary}`),
 				runCmd: (cmd) => {
 					invokedBins.push(cmd[0] ?? "");
 					if (cmd[0] === "nuclei" && cmd.includes("-validate")) {
@@ -653,6 +655,8 @@ describe("FSM scan orchestrator", () => {
 		expect(invokedBins).not.toContain("ffuf");
 		expect(invokedBins).not.toContain("katana");
 		expect(stages).toEqual(["Scan", "Verify", "Compile"]);
+		expect(completed[0]).toBe("Recon:skipped (cached)");
+		expect(completed[1]).toContain("Graph:skipped (cached:");
 		expect(reuseRes.findings.some((f) => f.status === "Confirmed")).toBe(true);
 	});
 });

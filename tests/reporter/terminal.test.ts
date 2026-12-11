@@ -54,6 +54,7 @@ describe("Terminal tree renderer", () => {
 		expect(formatDurationMs(1_540)).toBe("1.5s");
 		expect(formatDurationMs(72_400)).toBe("1m 12.4s");
 		expect(renderStageSummary("Recon", "services=3", { noColor: true }, 1_250)).toBe("✔ Recon   services=3 (1.3s)");
+		expect(renderStageSummary("Recon", "skipped (cached)", { noColor: true }, 0)).toBe("- Recon   skipped (cached) (0ms)");
 
 		const coloredStage = renderStageSummary("Graph", "endpoints=2", { useColor: true });
 		expect(coloredStage).not.toBe(Bun.stripANSI(coloredStage));
