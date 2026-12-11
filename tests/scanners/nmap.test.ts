@@ -99,6 +99,14 @@ describe("nmap XML parser and runner", () => {
 		expect(parseNmapXml(badPortXml)).toEqual([]);
 	});
 
+	it("preserves IPv4 address over reverse-DNS/hosts PTR hostnames while honoring type=user hostnames", () => {
+		const ptrXml = `<nmaprun><host><address addr="192.168.56.114" addrtype="ipv4"/><hostnames><hostname name="victim.local" type="PTR"/></hostnames><ports><port protocol="tcp" portid="80"><state state="open"/><service name="http"/></port></ports></host></nmaprun>`;
+		const services = parseNmapXml(ptrXml, "192.168.56.114");
+		expect(services).toHaveLength(1);
+		expect(services[0]?.host).toBe("192.168.56.114");
+		expect(services[0]?.port).toBe(80);
+	});
+
 	it("invokes nmap with safe argument array and parses stdout", async () => {
 		let capturedCmd: string[] = [];
 		const result = await runNmapScan("app.local", {

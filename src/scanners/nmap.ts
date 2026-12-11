@@ -49,7 +49,7 @@ interface RawNmapXml {
 interface RawNmapHost {
 	address?: { "@_addr"?: string; "@_addrtype"?: string }[];
 	hostnames?: {
-		hostname?: { "@_name"?: string }[];
+		hostname?: { "@_name"?: string; "@_type"?: string }[];
 	};
 	ports?: {
 		port?: RawNmapPort[];
@@ -109,8 +109,8 @@ function extractTechnologies(product?: string, cpes?: string[]): string[] {
 }
 
 function resolveHostIdentifier(host: RawNmapHost, fallbackHost: string): string {
-	const hostname = host.hostnames?.hostname?.[0]?.["@_name"]?.trim();
-	if (hostname) return hostname;
+	const userHostname = host.hostnames?.hostname?.find((h) => h["@_type"] === "user")?.["@_name"]?.trim();
+	if (userHostname) return userHostname;
 	const ipAddr = host.address?.find((a) => a["@_addrtype"] === "ipv4" || a["@_addrtype"] === "ipv6")?.["@_addr"];
 	return ipAddr?.trim() ?? fallbackHost;
 }
