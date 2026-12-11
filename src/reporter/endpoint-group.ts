@@ -3,6 +3,10 @@ import {
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
 
+import {
+	buildUrlKey,
+} from "./finding-map.ts";
+
 
 
 /** Grouped endpoints that share identical display results under a single terminal tree node. */
@@ -15,32 +19,7 @@ export interface DisplayEndpointGroup {
 	findings: VulnerabilityFinding[];
 }
 
-/** Result of mapping active findings to discovered endpoints with fallback for trailing-slash variants. */
-export interface EndpointFindingMapping {
-	byEndpointId: Map<string, VulnerabilityFinding[]>;
-	unmappedFindings: VulnerabilityFinding[];
-}
 
-
-
-function exactUrlKey(rawUrl: string): string {
-	try {
-		const parsed = new URL(rawUrl);
-		return `${parsed.origin}${parsed.pathname}`.toLowerCase();
-	} catch {
-		return rawUrl.trim().toLowerCase();
-	}
-}
-
-function canonicalUrlKey(rawUrl: string): string {
-	try {
-		const parsed = new URL(rawUrl);
-		const normalizedPath = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, "") : parsed.pathname;
-		return `${parsed.origin}${normalizedPath}`.toLowerCase();
-	} catch {
-		return rawUrl.trim().toLowerCase();
-	}
-}
 
 function canonicalPathOf(path: string): string {
 	return path.length > 1 ? path.replace(/\/+$/, "") : path;
@@ -119,51 +98,6 @@ export function formatMergedPaths(paths: string[]): string {
 }
 
 /**
- * Maps active findings to matching endpoints using exact URL matching first,
- * falling back to trailing-slash-normalized matching only when no exact endpoint exists.
- */
-export function mapFindingsToEndpoints(
-	endpoints: EndpointNode[],
-	findings: VulnerabilityFinding[],
-): EndpointFindingMapping {
-	const byEndpointId = new Map<string, VulnerabilityFinding[]>();
-	const exactIndex = new Map<string, string[]>();
-	const canonicalIndex = new Map<string, string[]>();
-
-	for (const ep of endpoints) {
-		byEndpointId.set(ep.id, []);
-		const exactKey = exactUrlKey(ep.url);
-		const exactList = exactIndex.get(exactKey) ?? [];
-		exactList.push(ep.id);
-		exactIndex.set(exactKey, exactList);
-
-		const canonKey = canonicalUrlKey(ep.url);
-		const canonList = canonicalIndex.get(canonKey) ?? [];
-		canonList.push(ep.id);
-		canonicalIndex.set(canonKey, canonList);
-	}
-
-	const unmappedFindings: VulnerabilityFinding[] = [];
-	for (const finding of findings) {
-		const exactMatches = exactIndex.get(exactUrlKey(finding.endpointUrl));
-		if (exactMatches && exactMatches.length > 0) {
-			for (const epId of exactMatches) {
-				byEndpointId.get(epId)!.push(finding);
-			}
-			continue;
-		}
-		const canonMatches = canonicalIndex.get(canonicalUrlKey(finding.endpointUrl));
-		if (canonMatches && canonMatches.length > 0) {
-			byEndpointId.get(canonMatches[0]!)!.push(finding);
-			continue;
-		}
-		unmappedFindings.push(finding);
-	}
-
-	return { byEndpointId, unmappedFindings };
-}
-
-/**
  * Merges sibling endpoints that produce identical results (`method`, parameters, `statusCode`, and mapped findings)
  * into compact display groups while preserving distinct entries whenever results differ.
  */
@@ -194,7 +128,7 @@ export function groupEndpointsForDisplay(
 		].join("\0");
 		const groupKey = findings.length > 0
 			? `with-findings\0${resultKey}`
-			: `no-findings\0${canonicalUrlKey(endpoint.url)}\0${resultKey}`;
+			: `no-findings\0${buildUrlKey(endpoint.url, true)}\0${resultKey}`;
 
 		const existing = groups.get(groupKey);
 		if (!existing) {

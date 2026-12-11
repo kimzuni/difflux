@@ -21,8 +21,12 @@ import {
 	type DisplayEndpointGroup,
 	formatDiffSummary,
 	groupEndpointsForDisplay,
-	mapFindingsToEndpoints,
 } from "./endpoint-group.ts";
+import {
+	mapFindingsToEndpoints,
+	mapUnmappedFindingsToServices,
+	serviceLookupKey,
+} from "./finding-map.ts";
 
 
 
@@ -59,18 +63,14 @@ function resolveUseColor(options?: TerminalRenderOptions): boolean {
 }
 
 function resolveEndpointPort(parsed: URL): number {
-	if (parsed.port) {
-		return Number.parseInt(parsed.port, 10);
-	}
-	return parsed.protocol === "https:" ? 443 : 80;
+	return parsed.port ? Number.parseInt(parsed.port, 10) : (parsed.protocol === "https:" ? 443 : 80);
 }
 
 function matchesService(service: ServiceNode, endpoint: EndpointNode): boolean {
 	if (!service.isHttp) return false;
 	try {
 		const parsed = new URL(endpoint.url);
-		return parsed.hostname.toLowerCase() === service.host.toLowerCase()
-			&& resolveEndpointPort(parsed) === service.port;
+		return parsed.hostname.toLowerCase() === service.host.toLowerCase() && resolveEndpointPort(parsed) === service.port;
 	} catch {
 		return false;
 	}
@@ -166,24 +166,23 @@ export function renderTerminalTree(
 	const { graph } = input;
 	const activeFindings = input.findings.filter((f) => f.status !== "FalsePositive");
 	const warnings = input.warnings ?? [];
-	const { byEndpointId, unmappedFindings } = mapFindingsToEndpoints(graph.endpoints, activeFindings);
+	const { byEndpointId, unmappedFindings: endpointUnmapped } = mapFindingsToEndpoints(graph.endpoints, activeFindings);
+	const { byServiceKey, byHost, unmappedFindings } = mapUnmappedFindingsToServices(graph.services, endpointUnmapped);
 
 	const assignedEndpoints = new Set<string>();
 	const rootChildren: TreeNode[] = [];
 	const buildServiceNode = (service: ServiceNode): TreeNode | null => {
 		const serviceEndpoints = graph.endpoints.filter((ep) => matchesService(service, ep));
-		for (const ep of serviceEndpoints) {
-			assignedEndpoints.add(ep.id);
-		}
+		for (const ep of serviceEndpoints) assignedEndpoints.add(ep.id);
 		const grouped = groupEndpointsForDisplay(serviceEndpoints, byEndpointId);
 		const visible = showAll ? grouped : grouped.filter((group) => group.findings.length > 0);
-		if (!showAll && visible.length === 0) {
-			return null;
-		}
-		return {
-			label: formatServiceLabel(c, service),
-			children: visible.map((group) => formatEndpointGroupNode(c, group)),
-		};
+		const serviceFindings = byServiceKey.get(serviceLookupKey(service.host, service.port)) ?? [];
+		const children = [
+			...visible.map((group) => formatEndpointGroupNode(c, group)),
+			...serviceFindings.map((finding) => formatFindingNode(c, finding)),
+		];
+		if (!showAll && children.length === 0) return null;
+		return { label: formatServiceLabel(c, service), children };
 	};
 
 	const servicesByHost = new Map<string, ServiceNode[]>();
@@ -193,34 +192,36 @@ export function renderTerminalTree(
 		servicesByHost.set(service.host, list);
 	}
 	const groupByHost = servicesByHost.size > 1 || (isCidrTargetInput(graph.target) && servicesByHost.size > 0);
+	const rootUnmapped = [...unmappedFindings];
 
 	if (groupByHost) {
 		for (const [host, hostServices] of servicesByHost.entries()) {
 			const children = hostServices.map(buildServiceNode).filter((n): n is TreeNode => n !== null);
-			if (children.length > 0) {
-				rootChildren.push({ label: c.bold(host), children });
+			const hostFindings = byHost.get(host.toLowerCase()) ?? [];
+			if (hostFindings.length > 0) {
+				children.push({
+					label: c.bold("Findings"),
+					children: hostFindings.map((finding) => formatFindingNode(c, finding)),
+				});
 			}
+			if (children.length > 0) rootChildren.push({ label: c.bold(host), children });
 		}
 	} else {
 		for (const service of graph.services) {
 			const node = buildServiceNode(service);
-			if (node) {
-				rootChildren.push(node);
-			}
+			if (node) rootChildren.push(node);
 		}
+		for (const hostFindings of byHost.values()) rootUnmapped.push(...hostFindings);
 	}
 
-	const unassignedEndpoints = graph.endpoints.filter((ep) => !assignedEndpoints.has(ep.id));
-	const unassignedGroups = groupEndpointsForDisplay(unassignedEndpoints, byEndpointId);
+	const unassignedGroups = groupEndpointsForDisplay(graph.endpoints.filter((ep) => !assignedEndpoints.has(ep.id)), byEndpointId);
 	const visibleUnassigned = showAll ? unassignedGroups : unassignedGroups.filter((group) => group.findings.length > 0);
-	for (const group of visibleUnassigned) {
-		rootChildren.push(formatEndpointGroupNode(c, group));
-	}
+	for (const group of visibleUnassigned) rootChildren.push(formatEndpointGroupNode(c, group));
 
-	if (unmappedFindings.length > 0) {
+	if (rootUnmapped.length > 0) {
 		rootChildren.push({
 			label: c.bold("Findings"),
-			children: unmappedFindings.map((finding) => formatFindingNode(c, finding)),
+			children: rootUnmapped.map((finding) => formatFindingNode(c, finding)),
 		});
 	}
 

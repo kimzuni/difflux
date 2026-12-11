@@ -233,6 +233,17 @@ describe("Terminal tree renderer", () => {
 				source: "nuclei",
 				detectedAt: "2026-12-11T00:00:00.000Z",
 			},
+			{
+				id: "f-unmatched-port",
+				title: "Auxiliary Service Exposure",
+				severity: "low",
+				status: "Confirmed",
+				category: "nuclei",
+				endpointUrl: "http://192.168.56.114:9090/metrics",
+				description: "Matched on port outside discovered services.",
+				source: "nuclei",
+				detectedAt: "2026-12-11T00:00:00.000Z",
+			},
 		];
 
 		const plain = renderTerminalTree(
@@ -250,16 +261,17 @@ describe("Terminal tree renderer", () => {
 		expect(plain).toContain("http://192.168.56.114 [apache, openssh]");
 		expect(plain).toContain("├── 22/tcp ssh (OpenSSH 8.9p1)");
 		expect(plain).toContain("├── 80/tcp http (Apache)");
-		expect(plain).toContain("│   └── GET /secret [ffuf] (params: s, token) [200]");
+		expect(plain).toContain("│   ├── GET /secret [ffuf] (params: s, token) [200]");
 		expect(plain).toContain("[CONFIRMED] [HIGH] Reflected XSS on /secret (xss, heuristic param=s — 200->200, +45B, reflected, indicators=<script>,alert, +638ms)");
 		expect(plain).toContain("[SUSPECTED] [MEDIUM] Potential IDOR (idor, ai-chain — 200->403, -50B)");
+		expect(plain).toContain("│   └── [CONFIRMED] [INFO] Server Banner Disclosure (nuclei, nuclei)");
 		expect(plain).not.toContain("Ignored False Positive");
 		expect(plain).toContain("├── 443/tcp https");
 		expect(plain).toContain("│   └── GET / [katana]");
 		expect(plain).toContain("├── POST /admin [manual] (params: id) [403]");
 		expect(plain).toContain("├── GET /broken [manual]");
 		expect(plain).toContain("├── Findings");
-		expect(plain).toContain("[CONFIRMED] [INFO] Server Banner Disclosure (nuclei, nuclei)");
+		expect(plain).toContain("[CONFIRMED] [LOW] Auxiliary Service Exposure (nuclei, nuclei)");
 		expect(plain).toContain("└── Warnings (1)");
 		expect(plain).toContain("    └── ⚠ Hypothesis \"SQLi\" skipped: The operation timed out.");
 
@@ -466,6 +478,17 @@ describe("Terminal tree renderer", () => {
 				graph: multiHostGraph,
 				findings: [
 					{
+						id: "f-host1-ssh",
+						title: "OpenSSH Banner Disclosure",
+						severity: "info",
+						status: "Confirmed",
+						category: "misconfig",
+						endpointUrl: "192.168.56.114:22",
+						description: "SSH banner detected",
+						source: "nuclei",
+						detectedAt: "2026-12-11T00:00:00.000Z",
+					},
+					{
 						id: "f-host1",
 						title: "XSS on /secret",
 						severity: "high",
@@ -476,13 +499,28 @@ describe("Terminal tree renderer", () => {
 						source: "heuristic",
 						detectedAt: "2026-12-11T00:00:00.000Z",
 					},
+					{
+						id: "f-host2-unmatched",
+						title: "Unlisted Port Info",
+						severity: "low",
+						status: "Confirmed",
+						category: "nuclei",
+						endpointUrl: "http://192.168.56.115:9090/info",
+						description: "Host matched, port unmatched",
+						source: "nuclei",
+						detectedAt: "2026-12-11T00:00:00.000Z",
+					},
 				],
 			},
 			{ noColor: true },
 		);
-		expect(filteredMulti).toContain("192.168.56.114");
-		expect(filteredMulti).toContain("80/tcp http (Apache)");
-		expect(filteredMulti).not.toContain("22/tcp ssh");
-		expect(filteredMulti).not.toContain("192.168.56.115");
+		expect(filteredMulti).toContain("├── 192.168.56.114");
+		expect(filteredMulti).toContain("│   ├── 22/tcp ssh (OpenSSH)");
+		expect(filteredMulti).toContain("│   │   └── [CONFIRMED] [INFO] OpenSSH Banner Disclosure");
+		expect(filteredMulti).toContain("│   └── 80/tcp http (Apache)");
+		expect(filteredMulti).toContain("└── 192.168.56.115");
+		expect(filteredMulti).toContain("    └── Findings");
+		expect(filteredMulti).toContain("        └── [CONFIRMED] [LOW] Unlisted Port Info");
+		expect(filteredMulti).not.toContain("8080/tcp http");
 	});
 });
