@@ -138,6 +138,36 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 | ---------------- | ------------------ | ------- |
 | `--timeout <ms>` | 요청 타임아웃 (ms) | `10000` |
 
+## Docker
+
+간편 구성을 위해 `nmap`, `ffuf`, `katana`, `nuclei`가 포함된 `kimzuni/difflux:latest` 이미지를 제공합니다.
+
+### Docker Compose
+
+```bash
+docker compose run --rm difflux doctor
+docker compose run --rm difflux scan --target example.com --no-ai
+docker compose run --rm difflux scan --target localhost:8080 --skip-nmap --no-ai
+```
+
+`docker-compose.yml`은 `kimzuni/difflux:latest` 이미지를 사용하며, `.env` 파일이 있으면 자동으로 불러옵니다.
+결과물은 `./difflux-output`(`/app/difflux-output`)에 저장되고, Nuclei 템플릿은 `nuclei-templates` 볼륨에 유지됩니다.
+
+### Docker CLI
+
+```bash
+docker run --rm --network host \
+  -v "$(pwd)/difflux-output:/app/difflux-output" \
+  kimzuni/difflux:latest scan --target example.com --no-ai
+```
+
+하이브리드 AI 모드를 쓰려면 `--env-file .env` 옵션을 함께 전달합니다.
+
+> [!NOTE]
+> `docker-compose.yml`은 기본적으로 `host.docker.internal`을 지원합니다. Linux에서 호스트의 `localhost`나 로컬
+> VM에 직접 접근하려면 `network_mode: host` 주석을 해제(`extra_hosts` 제거)하거나 `docker run --network host`를
+> 사용하세요.
+
 ## 결과물 구조
 
 ```text

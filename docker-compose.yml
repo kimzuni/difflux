@@ -1,0 +1,21 @@
+---
+services:
+  difflux:
+    image: kimzuni/difflux:latest
+    container_name: difflux
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./difflux-output:/app/difflux-output
+      - nuclei-templates:/home/bun/nuclei-templates
+
+    # Uncomment if host network access is needed (e.g., scanning local VMs like VirtualBox)
+    # network_mode: host
+
+    # Note: Remove extra_hosts if you enable network_mode: host above
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  nuclei-templates:

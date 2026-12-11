@@ -95,6 +95,9 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │       ├── markdown.ts       # Severity-sorted report.md renderer
 │       └── writer.ts         # report.md & report.json disk writer
 ├── tests/                    # Unit & integration tests mirroring src/ 1:1 (<module>/<file>.test.ts)
+├── Dockerfile
+├── docker-compose.yml
+├── .dockerignore
 ├── package.json
 ├── tsconfig.json
 ├── eslint.config.mjs

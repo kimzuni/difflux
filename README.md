@@ -140,6 +140,36 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 | ---------------- | --------------------- | ------- |
 | `--timeout <ms>` | Request timeout in ms | `10000` |
 
+## Docker
+
+Run `difflux` using the pre-built `kimzuni/difflux:latest` image with `nmap`, `katana`, and `nuclei` already
+installed.
+
+### Docker Compose
+
+```bash
+docker compose run --rm difflux doctor
+docker compose run --rm difflux scan --target example.com --no-ai
+docker compose run --rm difflux scan --target localhost:8080 --skip-nmap --no-ai
+```
+
+`docker-compose.yml` uses `kimzuni/difflux:latest`, loads `.env` if present, mounts `./difflux-output` to
+`/app/difflux-output`, and persists Nuclei templates in the `nuclei-templates` volume.
+
+### Docker CLI
+
+```bash
+docker run --rm --network host \
+  -v "$(pwd)/difflux-output:/app/difflux-output" \
+  kimzuni/difflux:latest scan --target example.com --no-ai
+```
+
+Add `--env-file .env` to enable hybrid AI mode.
+
+> [!NOTE]
+> `network_mode: host` lets the container reach `localhost` targets and a local Ollama instance directly on Linux.
+> On Docker Desktop (macOS / Windows), use `http://host.docker.internal:<port>` instead.
+
 ## Output Layout
 
 ```text
