@@ -114,6 +114,7 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 | `--header <Key: Val>`   | Custom HTTP header (repeatable)                         | `{}`               |
 | `--concurrency <n>`     | Max concurrent outbound HTTP probes                     | `5`                |
 | `--timeout <ms>`        | Request and scanner subprocess timeout in ms            | `10000`            |
+| `--debug`               | Print verbose stage-by-stage debug logs to stderr       | `false`            |
 
 #### `verify`
 
@@ -125,6 +126,7 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 | `--header <Key: Val>`   | Custom HTTP header (repeatable)                 | `{}`    |
 | `--concurrency <n>`     | Max concurrent outbound HTTP probes             | `5`     |
 | `--timeout <ms>`        | Request and scanner subprocess timeout in ms    | `10000` |
+| `--debug`               | Print verbose stage-by-stage debug logs         | `false` |
 
 #### `doctor`
 

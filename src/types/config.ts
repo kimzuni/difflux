@@ -47,6 +47,8 @@ export interface ScanConfig {
 	concurrency: number;
 	/** Timeout in milliseconds for outbound HTTP probes and scanner subprocesses. */
 	timeoutMs: number;
+	/** Enable verbose stage-by-stage debug logging to stderr. */
+	debug?: boolean;
 	nmap?: NmapPortConfig;
 	llm?: LLMConfig;
 }

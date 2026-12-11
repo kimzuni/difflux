@@ -10,6 +10,8 @@ import {
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
 import {
+	createDebugLogger,
+	type DebugLogger,
 	hasHeaderCaseInsensitive,
 	type SubprocessRunner,
 } from "@/utils/index.ts";
@@ -25,6 +27,7 @@ import {
 export interface VerifyPipelineDependencies {
 	runCmd?: SubprocessRunner;
 	fetchFn?: FetchLike;
+	debugLog?: DebugLogger;
 }
 
 
@@ -63,8 +66,10 @@ export async function runVerifyPipeline(
 	deps: VerifyPipelineDependencies = {},
 ): Promise<{ findings: VulnerabilityFinding[]; warnings: string[] }> {
 	const targetUrl = assertInScope(config.target, config.scope);
+	const log = deps.debugLog ?? createDebugLogger(config.debug);
 
 	if (templatePath?.trim()) {
+		log("Verify", `Running nuclei template ${templatePath.trim()} against ${targetUrl.toString()}`);
 		const res = await runNucleiScan(targetUrl.toString(), {
 			templatePath: templatePath.trim(),
 			timeoutMs: config.timeoutMs,
@@ -72,9 +77,11 @@ export async function runVerifyPipeline(
 			cookies: config.cookies,
 			runCmd: deps.runCmd,
 		});
+		log("Verify", `Nuclei template completed: findings=${res.findings.length}`);
 		return { findings: res.findings, warnings: res.warnings };
 	}
 
+	log("Verify", `Running deterministic heuristics against ${targetUrl.toString()}`);
 	const graph = buildAttackSurfaceGraph({
 		target: targetUrl.toString(),
 		endpoints: [buildSeedEndpoint(targetUrl.toString())],
@@ -86,5 +93,6 @@ export async function runVerifyPipeline(
 		headers: buildHeadersWithCookies(config),
 		fetchFn: deps.fetchFn,
 	});
+	log("Verify", `Heuristics completed: probes=${res.probesExecuted}, findings=${res.findings.length}`);
 	return { findings: res.findings, warnings: res.warnings };
 }

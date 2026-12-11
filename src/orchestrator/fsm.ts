@@ -25,6 +25,8 @@ import {
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
 import {
+	createDebugLogger,
+	type DebugLogger,
 	getErrorMessage,
 	type SubprocessRunner,
 } from "@/utils/index.ts";
@@ -51,6 +53,7 @@ export interface OrchestratorDependencies {
 	runCmd?: SubprocessRunner;
 	fetchFn?: FetchLike;
 	llmFetchFn?: FetchLike;
+	debugLog?: DebugLogger;
 	/** Optional callback invoked during the `Report` stage to write Markdown/JSON reports. */
 	onReport?: (ctx: {
 		config: ScanConfig;
@@ -113,11 +116,13 @@ export async function runScanPipeline(
 ): Promise<OrchestratorResult> {
 	const targetUrl = assertInScope(config.target, config.scope);
 	const mode = config.noAi || !config.llm ? "deterministic" : "ai-hybrid";
+	const log = deps.debugLog ?? createDebugLogger(config.debug);
 	const collector = new MetricsCollector(config.target, mode);
 	const warnings: string[] = [];
 	const requestHeaders = buildHeadersWithCookies(config);
 
 	// 1. Recon
+	log("Recon", `Running nmap (mode=${config.nmap?.mode ?? "top-ports"}) and katana against ${targetUrl.toString()} (scannerTimeout=${config.timeoutMs}ms)`);
 	const recon = await collector.timeStage("Recon", async () => {
 		const [nmapRes, katanaRes] = await Promise.all([
 			runReconNmap(targetUrl.hostname, config, deps),
@@ -131,6 +136,7 @@ export async function runScanPipeline(
 		warnings.push(...nmapRes.warnings, ...katanaRes.warnings);
 		return { services: nmapRes.services, endpoints: katanaRes.endpoints };
 	});
+	log("Recon", `Completed: services=${recon.services.length}, endpoints=${recon.endpoints.length}`);
 
 	// 2. Graph
 	let graph = await collector.timeStage("Graph", () => {
@@ -143,8 +149,10 @@ export async function runScanPipeline(
 			}),
 		);
 	});
+	log("Graph", `Built: services=${graph.services.length}, endpoints=${graph.endpoints.length}, technologies=[${graph.technologies.join(", ")}]`);
 
 	// 3. Scan (targeted Nuclei)
+	log("Scan", `Running nuclei against ${targetUrl.toString()} (scannerTimeout=${config.timeoutMs}ms)`);
 	const nucleiFindings = await collector.timeStage("Scan", async () => {
 		const res = await runNucleiScan(targetUrl.toString(), {
 			timeoutMs: config.timeoutMs,
@@ -155,6 +163,7 @@ export async function runScanPipeline(
 			runCmd: deps.runCmd,
 		});
 		warnings.push(...res.warnings);
+		log("Scan", `Completed: findings=${res.findings.length}, tags=[${res.tags.join(", ")}]`);
 		return res.findings;
 	});
 
@@ -162,6 +171,7 @@ export async function runScanPipeline(
 	const verifiedFindings = await collector.timeStage("Verify", async () => {
 		const collected: VulnerabilityFinding[] = [];
 
+		log("Verify", `Running deterministic heuristics across ${graph.endpoints.length} endpoint(s) (timeout=${config.timeoutMs}ms)`);
 		const heuristicRes = await runHeuristicVerification(graph, {
 			scope: config.scope,
 			concurrency: config.concurrency,
@@ -172,8 +182,10 @@ export async function runScanPipeline(
 		collector.addProbes(heuristicRes.probesExecuted);
 		warnings.push(...heuristicRes.warnings);
 		collected.push(...heuristicRes.findings);
+		log("Verify", `Heuristics completed: probes=${heuristicRes.probesExecuted}, findings=${heuristicRes.findings.length}`);
 
 		if (mode === "ai-hybrid" && config.llm) {
+			log("Verify", `Requesting LLM plan (model=${config.llm.model}, baseUrl=${config.llm.baseUrl}, llmTimeout=${config.timeoutMs}ms)`);
 			const aiRes = await runAiPlanner(graph, {
 				scope: config.scope,
 				llm: config.llm,
@@ -188,6 +200,11 @@ export async function runScanPipeline(
 			collector.addLlmUsage(aiRes.usage);
 			warnings.push(...aiRes.warnings);
 			collected.push(...aiRes.findings);
+			log(
+				"Verify",
+				`LLM planner completed: hypotheses=${aiRes.hypothesesProposed}, probes=${aiRes.probesExecuted}, `
+				+ `findings=${aiRes.findings.length}, tokens=${aiRes.usage.totalTokens}, fallback=${aiRes.fallbackUsed}`,
+			);
 		}
 
 		return collected;
@@ -209,6 +226,7 @@ export async function runScanPipeline(
 				finding.nucleiTemplatePath = written.filePath;
 				compiledTemplates.push(written.filePath);
 				warnings.push(...written.validation.warnings);
+				log("Compile", `Compiled ${written.filePath} (valid=${written.validation.valid})`);
 			} catch (error) {
 				warnings.push(`Template compilation failed for ${finding.id}: ${getErrorMessage(error)}`);
 			}
@@ -228,6 +246,7 @@ export async function runScanPipeline(
 		const written = await writeScanReports({ graph, findings: allFindings, metrics, warnings }, config.outputDir);
 		reportPaths.push(written.markdownPath, written.jsonPath);
 	}
+	log("Report", `Wrote ${[...reportPaths, metricsPath].join(", ")}`);
 
 	return {
 		graph,

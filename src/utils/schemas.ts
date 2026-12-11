@@ -76,6 +76,7 @@ export const ScanConfigSchema: z.ZodType<ScanConfig> = z.object({
 	headers: stringRecord,
 	concurrency: z.number().int().min(1),
 	timeoutMs: z.number().finite().positive(),
+	debug: z.boolean().optional(),
 	nmap: NmapPortConfigSchema.optional(),
 	llm: LLMConfigSchema.optional(),
 });

@@ -30,6 +30,7 @@ describe("CLI argument parsing", () => {
 			"8",
 			"--timeout",
 			"15000",
+			"--debug",
 		]);
 
 		expect(parsed.command).toBe("scan");
@@ -43,6 +44,7 @@ describe("CLI argument parsing", () => {
 		});
 		expect(parsed.concurrency).toBe(8);
 		expect(parsed.timeoutMs).toBe(15000);
+		expect(parsed.debug).toBe(true);
 		expect(parsed.nmap).toEqual({ mode: "top-ports", topPorts: 1000 });
 	});
 

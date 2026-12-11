@@ -112,6 +112,7 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 | `--header <Key: Val>`   | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)  | `{}`               |
 | `--concurrency <n>`     | 동시 HTTP 프로브 최대 수                     | `5`                |
 | `--timeout <ms>`        | 요청 및 외부 스캐너 타임아웃 (ms)            | `10000`            |
+| `--debug`               | 단계별 진행 디버그 로그 출력 (stderr)        | `false`            |
 
 #### `verify`
 
@@ -123,6 +124,7 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 | `--header <Key: Val>`   | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능) | `{}`    |
 | `--concurrency <n>`     | 동시 HTTP 프로브 최대 수                    | `5`     |
 | `--timeout <ms>`        | 요청 및 외부 스캐너 타임아웃 (ms)           | `10000` |
+| `--debug`               | 단계별 진행 디버그 로그 출력 (stderr)       | `false` |
 
 #### `doctor`
 

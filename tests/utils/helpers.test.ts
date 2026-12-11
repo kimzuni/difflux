@@ -6,6 +6,7 @@ import {
 
 import {
 	appendHeaderFlags,
+	createDebugLogger,
 	getErrorMessage,
 	getHeaderCaseInsensitive,
 	hasHeaderCaseInsensitive,
@@ -63,5 +64,18 @@ describe("shared utility helpers", () => {
 		const emptyArgs = ["tool"];
 		appendHeaderFlags(emptyArgs, undefined, []);
 		expect(emptyArgs).toEqual(["tool"]);
+	});
+
+	it("emits stage-prefixed debug messages only when enabled", () => {
+		const silentLines: string[] = [];
+		const noop = createDebugLogger(false, (line) => silentLines.push(line));
+		noop("Recon", "hidden");
+		expect(silentLines).toEqual([]);
+
+		const verboseLines: string[] = [];
+		const logger = createDebugLogger(true, (line) => verboseLines.push(line));
+		logger("Recon", "found 2 services");
+		expect(verboseLines).toHaveLength(1);
+		expect(Bun.stripANSI(verboseLines[0] ?? "")).toBe("[debug][Recon] found 2 services");
 	});
 });

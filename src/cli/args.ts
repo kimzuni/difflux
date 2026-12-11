@@ -41,6 +41,7 @@ export interface ParsedCliOptions {
 	concurrency: number;
 	/** Timeout in milliseconds for outbound requests and subprocesses. */
 	timeoutMs: number;
+	debug?: boolean;
 	nmap: NmapPortConfig;
 	templatePath?: string;
 	helpText?: string;
@@ -54,6 +55,7 @@ interface SharedFlagValues {
 	header?: Record<string, string>;
 	concurrency?: number;
 	timeout?: number;
+	debug?: boolean;
 	topPorts?: boolean | number;
 	fullPorts?: boolean;
 	ports?: string;
@@ -153,7 +155,8 @@ function attachRequestOptions(cmd: Command): Command {
 		.option("--cookie <name=value>", "Cookie to include in requests (repeatable)", collectCookies, [])
 		.option("--header <Key: Value>", "Custom HTTP header to include in requests (repeatable)", collectHeaders, {})
 		.option("--concurrency <n>", "Max concurrent requests", parsePositiveInt, DEFAULT_CONCURRENCY)
-		.option("--timeout <ms>", "Request/subprocess timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS);
+		.option("--timeout <ms>", "Request/subprocess timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS)
+		.option("--debug", "Print verbose stage-by-stage debug logs to stderr");
 }
 
 function buildProgram(
@@ -180,6 +183,7 @@ function buildProgram(
 		headers: opts.header ?? {},
 		concurrency: opts.concurrency ?? DEFAULT_CONCURRENCY,
 		timeoutMs: opts.timeout ?? DEFAULT_TIMEOUT_MS,
+		debug: opts.debug === true,
 		nmap: resolveNmapConfig(opts),
 		templatePath: opts.template,
 	});

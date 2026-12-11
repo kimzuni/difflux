@@ -1,3 +1,12 @@
+import chalk from "chalk";
+
+
+
+/** Callback emitting stage-scoped debug messages when `--debug` is enabled. */
+export type DebugLogger = (stage: string, message: string) => void;
+
+
+
 /** Extracts a readable error message from any thrown `unknown` value. */
 export function getErrorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
@@ -53,4 +62,17 @@ export function appendHeaderFlags(
 	if (cookies && cookies.length > 0) {
 		args.push("-H", `Cookie: ${cookies.join("; ")}`);
 	}
+}
+
+/** Creates a stage-scoped stderr debug logger, returning a no-op when `enabled` is false. */
+export function createDebugLogger(
+	enabled = false,
+	write: (line: string) => void = console.error,
+): DebugLogger {
+	if (!enabled) {
+		return () => undefined;
+	}
+	return (stage: string, message: string) => {
+		write(`${chalk.dim(`[debug][${stage}]`)} ${message}`);
+	};
 }
