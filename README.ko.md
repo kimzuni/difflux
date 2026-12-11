@@ -99,37 +99,41 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 
 #### `scan`
 
-| 옵션                     | 설명                                         | 기본값                 |
-| ------------------------ | -------------------------------------------- | ---------------------- |
-| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL (필수)     | -                      |
-| `--no-ai`                | LLM 호출 없이 결정론적 모드로만 실행         | `false`                |
-| `--no-fuzz`              | 정찰 시 `ffuf` 경로 탐색 생략                | `false`                |
-| `--wordlist <path>`      | `ffuf`에 전달할 커스텀 워드리스트 파일 경로  | `wordlists/common.txt` |
-| `-o, --output <dir>`     | 리포트, 메트릭, 템플릿 저장 경로             | `./difflux-output`     |
-| `--top-ports [n]`        | `nmap` 상위 `n`개 포트 스캔                  | `1000`                 |
-| `--full-ports`           | `nmap -p-` 전체 65,535포트 스캔              | `false`                |
-| `--ports <spec>`         | `nmap -p` 포트 지정 (예: `80,443`, `1-1000`) | -                      |
-| `--skip-nmap`            | `nmap` 생략, 대상 URL 단일 포트만 점검       | `false`                |
-| `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)         | `[]`                   |
-| `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)  | `{}`                   |
-| `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                     | `5`                    |
-| `--timeout <ms>`         | HTTP 요청 타임아웃 (ms)                      | `10000`                |
-| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)       | `120000`               |
-| `--llm-timeout <ms>`     | LLM API 요청 타임아웃 (ms)                   | `120000`               |
-| `--debug`                | 단계별 진행 디버그 로그 출력 (stderr)        | `false`                |
+| 옵션                     | 설명                                                      | 기본값                 |
+| ------------------------ | --------------------------------------------------------- | ---------------------- |
+| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL (필수)                  | -                      |
+| `--no-ai`                | LLM 호출 없이 결정론적 모드로만 실행                      | `false`                |
+| `--no-fuzz`              | 정찰 시 `ffuf` 경로 탐색 생략                             | `false`                |
+| `--wordlist <path>`      | `ffuf`에 전달할 커스텀 워드리스트 파일 경로               | `wordlists/common.txt` |
+| `-o, --output <dir>`     | 리포트, 메트릭, 템플릿 저장 경로                          | `./difflux-output`     |
+| `--top-ports [n]`        | `nmap` 상위 `n`개 포트 스캔                               | `1000`                 |
+| `--full-ports`           | `nmap -p-` 전체 65,535포트 스캔                           | `false`                |
+| `--ports <spec>`         | `nmap -p` 포트 지정 (예: `80,443`, `1-1000`)              | -                      |
+| `--skip-nmap`            | `nmap` 생략, 대상 URL 단일 포트만 점검                    | `false`                |
+| `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`                   |
+| `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`                   |
+| `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                                  | `5`                    |
+| `--timeout <ms>`         | HTTP 요청 타임아웃 (ms)                                   | `10000`                |
+| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)                    | `120000`               |
+| `--llm-timeout <ms>`     | LLM API 요청 타임아웃 (ms)                                | `120000`               |
+| `-v, --verbose`          | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력 | `false`                |
+| `-q, --quiet`            | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력         | `false`                |
+| `--no-color`             | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)  | `false`                |
 
 #### `verify`
 
-| 옵션                     | 설명                                        | 기본값   |
-| ------------------------ | ------------------------------------------- | -------- |
-| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL (필수)    | -        |
-| `--template <path>`      | 로컬 Nuclei YAML 템플릿 경로                | -        |
-| `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)        | `[]`     |
-| `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능) | `{}`     |
-| `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                    | `5`      |
-| `--timeout <ms>`         | HTTP 요청 타임아웃 (ms)                     | `10000`  |
-| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)      | `120000` |
-| `--debug`                | 단계별 진행 디버그 로그 출력 (stderr)       | `false`  |
+| 옵션                     | 설명                                                      | 기본값   |
+| ------------------------ | --------------------------------------------------------- | -------- |
+| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL (필수)                  | -        |
+| `--template <path>`      | 로컬 Nuclei YAML 템플릿 경로                              | -        |
+| `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`     |
+| `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`     |
+| `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                                  | `5`      |
+| `--timeout <ms>`         | HTTP 요청 타임아웃 (ms)                                   | `10000`  |
+| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)                    | `120000` |
+| `-v, --verbose`          | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력 | `false`  |
+| `-q, --quiet`            | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력         | `false`  |
+| `--no-color`             | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)  | `false`  |
 
 #### `doctor`
 

@@ -27,6 +27,9 @@ export interface LLMConfig {
 /** Port-scanning strategy passed to `nmap` during the `Recon` stage. */
 export type NmapScanMode = "top-ports" | "full" | "custom" | "skip";
 
+/** Terminal verbosity mode for `scan` and `verify` CLI output. */
+export type OutputMode = "default" | "verbose" | "quiet";
+
 /** Nmap port-scanning configuration derived from CLI flags. */
 export interface NmapPortConfig {
 	mode: NmapScanMode;
@@ -51,8 +54,10 @@ export interface ScanConfig {
 	scannerTimeoutMs?: number;
 	/** Timeout in milliseconds for LLM `/v1/chat/completions` requests. */
 	llmTimeoutMs?: number;
-	/** Enable verbose stage-by-stage debug logging to stderr. */
-	debug?: boolean;
+	/** Terminal verbosity mode (`default`, `verbose`, or `quiet`). */
+	outputMode?: OutputMode;
+	/** Explicitly disable ANSI terminal colors. */
+	noColor?: boolean;
 	/** Skip `ffuf` hidden path discovery during the `Recon` stage. */
 	noFuzz?: boolean;
 	/** Optional custom wordlist path passed to `ffuf -w`. */

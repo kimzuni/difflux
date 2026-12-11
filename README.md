@@ -101,37 +101,41 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 
 #### `scan`
 
-| Flag                     | Description                                             | Default                |
-| ------------------------ | ------------------------------------------------------- | ---------------------- |
-| `-t, --target <target>`  | Target host, IP, `host:port`, or URL (required)         | -                      |
-| `--no-ai`                | Run deterministic mode only (skip LLM calls)            | `false`                |
-| `--no-fuzz`              | Skip `ffuf` hidden path discovery during recon          | `false`                |
-| `--wordlist <path>`      | Custom wordlist file path for `ffuf`                    | `wordlists/common.txt` |
-| `-o, --output <dir>`     | Directory for reports, metrics, and templates           | `./difflux-output`     |
-| `--top-ports [n]`        | Scan top `n` ports with `nmap`                          | `1000`                 |
-| `--full-ports`           | Scan all 65,535 TCP ports via `nmap -p-`                | `false`                |
-| `--ports <spec>`         | Explicit `nmap -p` port spec (e.g., `80,443`, `1-1000`) | -                      |
-| `--skip-nmap`            | Skip `nmap` and inspect only the target port            | `false`                |
-| `--cookie <k=v>`         | Cookie header entry (repeatable)                        | `[]`                   |
-| `--header <Key: Val>`    | Custom HTTP header (repeatable)                         | `{}`                   |
-| `--concurrency <n>`      | Max concurrent outbound HTTP probes                     | `5`                    |
-| `--timeout <ms>`         | HTTP request timeout in ms                              | `10000`                |
-| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms               | `120000`               |
-| `--llm-timeout <ms>`     | LLM API request timeout in ms                           | `120000`               |
-| `--debug`                | Print verbose stage-by-stage debug logs to stderr       | `false`                |
+| Flag                     | Description                                                        | Default                |
+| ------------------------ | ------------------------------------------------------------------ | ---------------------- |
+| `-t, --target <target>`  | Target host, IP, `host:port`, or URL (required)                    | -                      |
+| `--no-ai`                | Run deterministic mode only (skip LLM calls)                       | `false`                |
+| `--no-fuzz`              | Skip `ffuf` hidden path discovery during recon                     | `false`                |
+| `--wordlist <path>`      | Custom wordlist file path for `ffuf`                               | `wordlists/common.txt` |
+| `-o, --output <dir>`     | Directory for reports, metrics, and templates                      | `./difflux-output`     |
+| `--top-ports [n]`        | Scan top `n` ports with `nmap`                                     | `1000`                 |
+| `--full-ports`           | Scan all 65,535 TCP ports via `nmap -p-`                           | `false`                |
+| `--ports <spec>`         | Explicit `nmap -p` port spec (e.g., `80,443`, `1-1000`)            | -                      |
+| `--skip-nmap`            | Skip `nmap` and inspect only the target port                       | `false`                |
+| `--cookie <k=v>`         | Cookie header entry (repeatable)                                   | `[]`                   |
+| `--header <Key: Val>`    | Custom HTTP header (repeatable)                                    | `{}`                   |
+| `--concurrency <n>`      | Max concurrent outbound HTTP probes                                | `5`                    |
+| `--timeout <ms>`         | HTTP request timeout in ms                                         | `10000`                |
+| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms                          | `120000`               |
+| `--llm-timeout <ms>`     | LLM API request timeout in ms                                      | `120000`               |
+| `-v, --verbose`          | Print `[debug][Stage]` logs to stderr and final tree summary       | `false`                |
+| `-q, --quiet`            | Suppress progress and tree; emit only warnings/errors and `[DONE]` | `false`                |
+| `--no-color`             | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`                |
 
 #### `verify`
 
-| Flag                     | Description                                     | Default  |
-| ------------------------ | ----------------------------------------------- | -------- |
-| `-t, --target <target>`  | Target host, IP, `host:port`, or URL (required) | -        |
-| `--template <path>`      | Trusted local Nuclei YAML template path         | -        |
-| `--cookie <k=v>`         | Cookie header entry (repeatable)                | `[]`     |
-| `--header <Key: Val>`    | Custom HTTP header (repeatable)                 | `{}`     |
-| `--concurrency <n>`      | Max concurrent outbound HTTP probes             | `5`      |
-| `--timeout <ms>`         | HTTP request timeout in ms                      | `10000`  |
-| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms       | `120000` |
-| `--debug`                | Print verbose stage-by-stage debug logs         | `false`  |
+| Flag                     | Description                                                        | Default  |
+| ------------------------ | ------------------------------------------------------------------ | -------- |
+| `-t, --target <target>`  | Target host, IP, `host:port`, or URL (required)                    | -        |
+| `--template <path>`      | Trusted local Nuclei YAML template path                            | -        |
+| `--cookie <k=v>`         | Cookie header entry (repeatable)                                   | `[]`     |
+| `--header <Key: Val>`    | Custom HTTP header (repeatable)                                    | `{}`     |
+| `--concurrency <n>`      | Max concurrent outbound HTTP probes                                | `5`      |
+| `--timeout <ms>`         | HTTP request timeout in ms                                         | `10000`  |
+| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms                          | `120000` |
+| `-v, --verbose`          | Print `[debug][Stage]` logs to stderr and final tree summary       | `false`  |
+| `-q, --quiet`            | Suppress progress and tree; emit only warnings/errors and `[DONE]` | `false`  |
+| `--no-color`             | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`  |
 
 #### `doctor`
 

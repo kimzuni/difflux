@@ -67,7 +67,8 @@ export function buildScanConfig(
 		timeoutMs: options.timeoutMs,
 		scannerTimeoutMs: options.scannerTimeoutMs,
 		llmTimeoutMs: options.llmTimeoutMs,
-		debug: options.debug === true,
+		outputMode: options.outputMode,
+		noColor: options.noColor,
 		nmap: options.nmap,
 		llm,
 	};

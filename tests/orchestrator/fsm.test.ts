@@ -131,11 +131,19 @@ function createMockSubprocessRunner(): SubprocessRunner {
 describe("FSM scan orchestrator", () => {
 	it("runs Recon -> Graph -> Scan -> Verify -> Compile -> Report in deterministic mode", async () => {
 		const outDir = join(TEMP_OUT, "deterministic");
+		const startedStages: string[] = [];
+		const completedStages: string[] = [];
 		const result = await runScanPipeline(
 			{ ...baseConfig, outputDir: outDir },
-			{ runCmd: createMockSubprocessRunner() },
+			{
+				runCmd: createMockSubprocessRunner(),
+				onStageStart: (stage) => startedStages.push(stage),
+				onStageComplete: (stage) => completedStages.push(stage),
+			},
 		);
 
+		expect(startedStages).toEqual(["Recon", "Graph", "Scan", "Verify", "Compile"]);
+		expect(completedStages).toEqual(["Recon", "Graph", "Scan", "Verify", "Compile"]);
 		expect(result.metrics.mode).toBe("deterministic");
 		expect(result.metrics.stages.map((s) => s.stage)).toEqual([
 			"Recon",

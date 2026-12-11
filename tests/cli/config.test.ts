@@ -46,11 +46,13 @@ describe("CLI config builders", () => {
 	});
 
 	it("builds ScanConfig for both deterministic fallback and AI-hybrid modes", () => {
-		const parsed = parseCliArgs(["scan", "--target", "http://localhost:8080", "--no-fuzz", "--wordlist", "./wl.txt"]);
+		const parsed = parseCliArgs(["scan", "--target", "http://localhost:8080", "--no-fuzz", "--wordlist", "./wl.txt", "-v", "--no-color"]);
 		const config = buildScanConfig(parsed, {});
 		expect(config.noAi).toBe(true);
 		expect(config.noFuzz).toBe(true);
 		expect(config.wordlistPath).toBe("./wl.txt");
+		expect(config.outputMode).toBe("verbose");
+		expect(config.noColor).toBe(true);
 		expect(config.scope.allowedHosts).toEqual(["localhost"]);
 		expect(config.scope.allowedPorts).toEqual([8080]);
 		expect(config.scannerTimeoutMs).toBe(120000);
@@ -80,6 +82,8 @@ describe("CLI config builders", () => {
 			timeoutMs: 1000,
 			scannerTimeoutMs: 120000,
 			llmTimeoutMs: 120000,
+			outputMode: "default",
+			noColor: false,
 			nmap: { mode: "top-ports", topPorts: 1000 },
 		})).toThrow("Target is required");
 	});

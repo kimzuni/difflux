@@ -89,22 +89,33 @@ describe("verify pipeline and helpers", () => {
 
 	it("supports verify pipeline both with a template path and direct heuristic probing", async () => {
 		let capturedCmd: string[] = [];
+		const started: string[] = [];
+		const stages: string[] = [];
 		const tplRes = await runVerifyPipeline(baseConfig, "./poc.yaml", {
 			runCmd: (cmd) => {
 				capturedCmd = cmd;
 				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
 			},
+			onStageStart: (stage) => started.push(stage),
+			onStageComplete: (stage) => stages.push(stage),
 		});
 		expect(capturedCmd).toContain("-t");
 		expect(capturedCmd).toContain("./poc.yaml");
 		expect(tplRes.findings).toEqual([]);
+		expect(tplRes.graph.endpoints).toHaveLength(1);
 
 		const directRes = await runVerifyPipeline({
 			...baseConfig,
 			target: `${baseUrl}/search?q=test`,
 			cookies: ["sid=abc"],
 			headers: { "X-Test": "1" },
+		}, undefined, {
+			onStageStart: (stage) => started.push(stage),
+			onStageComplete: (stage) => stages.push(stage),
 		});
 		expect(directRes.findings.some((f) => f.status === "Confirmed")).toBe(true);
+		expect(directRes.graph.target).toContain("/search?q=test");
+		expect(started).toEqual(["Verify", "Verify"]);
+		expect(stages).toEqual(["Verify", "Verify"]);
 	});
 });

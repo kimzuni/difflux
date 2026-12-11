@@ -37,7 +37,8 @@ describe("CLI argument parsing", () => {
 			"180000",
 			"--llm-timeout",
 			"240000",
-			"--debug",
+			"--verbose",
+			"--no-color",
 		]);
 
 		expect(parsed.command).toBe("scan");
@@ -55,8 +56,31 @@ describe("CLI argument parsing", () => {
 		expect(parsed.timeoutMs).toBe(15000);
 		expect(parsed.scannerTimeoutMs).toBe(180000);
 		expect(parsed.llmTimeoutMs).toBe(240000);
-		expect(parsed.debug).toBe(true);
+		expect(parsed.outputMode).toBe("verbose");
+		expect(parsed.noColor).toBe(true);
 		expect(parsed.nmap).toEqual({ mode: "top-ports", topPorts: 1000 });
+	});
+
+	it("parses short -v/-q output flags and rejects --verbose with --quiet", () => {
+		expect(parseCliArgs(["-v"]).command).toBe("version");
+
+		const scanVerbose = parseCliArgs(["scan", "-t", "http://localhost", "-v"]);
+		expect(scanVerbose.command).toBe("scan");
+		expect(scanVerbose.outputMode).toBe("verbose");
+		expect(scanVerbose.noColor).toBe(false);
+
+		const scanQuiet = parseCliArgs(["scan", "-t", "http://localhost", "-q", "--no-color"]);
+		expect(scanQuiet.outputMode).toBe("quiet");
+		expect(scanQuiet.noColor).toBe(true);
+
+		const verifyVerbose = parseCliArgs(["verify", "-t", "http://localhost", "-v"]);
+		expect(verifyVerbose.outputMode).toBe("verbose");
+
+		const verifyQuiet = parseCliArgs(["verify", "-t", "http://localhost", "-q"]);
+		expect(verifyQuiet.outputMode).toBe("quiet");
+
+		expect(() => parseCliArgs(["scan", "-t", "http://localhost", "--verbose", "--quiet"])).toThrow("mutually exclusive");
+		expect(() => parseCliArgs(["verify", "-t", "http://localhost", "-v", "-q"])).toThrow("mutually exclusive");
 	});
 
 	it("parses scan nmap port options and rejects mutually exclusive or invalid combinations", () => {
@@ -116,10 +140,16 @@ describe("CLI argument parsing", () => {
 		expect(scanHelp.helpText).toContain("--skip-nmap");
 		expect(scanHelp.helpText).toContain("--no-fuzz");
 		expect(scanHelp.helpText).toContain("--wordlist");
+		expect(scanHelp.helpText).toContain("--verbose");
+		expect(scanHelp.helpText).toContain("--quiet");
+		expect(scanHelp.helpText).toContain("--no-color");
 
 		const verifyHelp = parseCliArgs(["verify", "--help"]);
 		expect(verifyHelp.command).toBe("help");
 		expect(verifyHelp.helpText).toContain("--template");
+		expect(verifyHelp.helpText).toContain("--verbose");
+		expect(verifyHelp.helpText).toContain("--quiet");
+		expect(verifyHelp.helpText).toContain("--no-color");
 		expect(verifyHelp.helpText).not.toContain("--top-ports");
 
 		const doctorHelp = parseCliArgs(["help", "doctor"]);

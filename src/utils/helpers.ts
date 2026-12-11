@@ -1,9 +1,19 @@
-import chalk from "chalk";
+import {
+	Chalk,
+	type ChalkInstance,
+} from "chalk";
 
 
 
-/** Callback emitting stage-scoped debug messages when `--debug` is enabled. */
+/** Callback emitting stage-scoped debug messages when `--verbose` is enabled. */
 export type DebugLogger = (stage: string, message: string) => void;
+
+/** Inputs used to determine whether ANSI terminal colors should be enabled. */
+export interface ColorSupportOptions {
+	noColor?: boolean;
+	env?: Record<string, string | undefined>;
+	isTTY?: boolean;
+}
 
 
 
@@ -88,15 +98,30 @@ export function buildOpenAiEndpoint(
 	}
 }
 
+/** Determines whether ANSI colors should be emitted based on `--no-color`, `NO_COLOR`, and TTY status. */
+export function shouldUseColor(options: ColorSupportOptions = {}): boolean {
+	if (options.noColor) return false;
+	const env = options.env ?? process.env;
+	if (env.NO_COLOR !== undefined && env.NO_COLOR !== "") return false;
+	return options.isTTY ?? Boolean(process.stdout.isTTY);
+}
+
+/** Creates a `Chalk` instance with ANSI colors enabled or fully stripped based on `useColor`. */
+export function createChalk(useColor: boolean): ChalkInstance {
+	return new Chalk({ level: useColor ? 3 : 0 });
+}
+
 /** Creates a stage-scoped stderr debug logger, returning a no-op when `enabled` is false. */
 export function createDebugLogger(
 	enabled = false,
 	write: (line: string) => void = console.error,
+	useColor = shouldUseColor(),
 ): DebugLogger {
 	if (!enabled) {
 		return () => undefined;
 	}
+	const c = createChalk(useColor);
 	return (stage: string, message: string) => {
-		write(`${chalk.dim(`[debug][${stage}]`)} ${message}`);
+		write(`${c.dim(`[debug][${stage}]`)} ${message}`);
 	};
 }

@@ -4,6 +4,7 @@ import {
 
 import {
 	type NmapPortConfig,
+	type OutputMode,
 } from "@/types/index.ts";
 
 
@@ -51,7 +52,8 @@ export interface ParsedCliOptions {
 	scannerTimeoutMs: number;
 	/** Timeout in milliseconds for LLM `/v1/chat/completions` requests. */
 	llmTimeoutMs: number;
-	debug?: boolean;
+	outputMode: OutputMode;
+	noColor: boolean;
 	nmap: NmapPortConfig;
 	templatePath?: string;
 	helpText?: string;
@@ -70,7 +72,9 @@ export interface SharedFlagValues {
 	timeout?: number;
 	scannerTimeout?: number;
 	llmTimeout?: number;
-	debug?: boolean;
+	verbose?: boolean;
+	quiet?: boolean;
+	color?: boolean;
 	topPorts?: boolean | number;
 	fullPorts?: boolean;
 	ports?: string;
@@ -92,6 +96,8 @@ export function createDefaultOptions(command: CliCommand): ParsedCliOptions {
 		timeoutMs: DEFAULT_TIMEOUT_MS,
 		scannerTimeoutMs: DEFAULT_SCANNER_TIMEOUT_MS,
 		llmTimeoutMs: DEFAULT_LLM_TIMEOUT_MS,
+		outputMode: "default",
+		noColor: false,
 		nmap: { mode: "top-ports", topPorts: DEFAULT_TOP_PORTS },
 	};
 }
@@ -133,6 +139,20 @@ export function parseWordlistPath(raw: string): string {
 		throw new InvalidArgumentError("Expected non-empty path for --wordlist");
 	}
 	return trimmed;
+}
+
+/** Resolves mutually exclusive `--verbose` and `--quiet` flags into a single `OutputMode`. */
+export function resolveOutputMode(opts: SharedFlagValues): OutputMode {
+	if (opts.verbose && opts.quiet) {
+		throw new InvalidArgumentError("Options --verbose and --quiet are mutually exclusive");
+	}
+	if (opts.verbose) {
+		return "verbose";
+	}
+	if (opts.quiet) {
+		return "quiet";
+	}
+	return "default";
 }
 
 /** Resolves mutually exclusive nmap port-scanning flags into a single `NmapPortConfig`. */

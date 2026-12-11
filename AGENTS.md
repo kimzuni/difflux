@@ -95,9 +95,11 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── index.ts          # Public barrel re-exporting compiler modules
 │   │   ├── nuclei-yaml.ts    # Single/multi-step Confirmed finding to Nuclei v3 YAML compiler
 │   │   └── validator.ts      # Template disk writer & `nuclei -validate` runner
-│   └── reporter/             # Markdown & JSON report writers + `index.ts` barrel
+│   └── reporter/             # Markdown, JSON & terminal tree renderers + `index.ts` barrel
 │       ├── index.ts          # Public barrel re-exporting reporter modules
+│       ├── endpoint-group.ts # Identical-result endpoint path grouping & diff formatter
 │       ├── markdown.ts       # Severity-sorted report.md renderer
+│       ├── terminal.ts       # Pure Unicode tree & stage progress renderer
 │       └── writer.ts         # report.md & report.json disk writer
 ├── tests/                    # Unit & integration tests mirroring src/ 1:1 (<module>/<file>.test.ts)
 ├── Dockerfile
@@ -131,6 +133,15 @@ Keep this directory map synchronized whenever new submodules are added or split:
 - Never suppress `404` responses that contain matched error/debug indicators (stack traces, internal paths, framework debug routes) or reflected payloads.
 - Never suppress `403` or `5xx` responses under the `404` filter.
 - Any heuristic change in `src/verifier/diff.ts` must include unit tests for both false-positive suppression and exception preservation, maintaining 100% function and line coverage across `src/`.
+
+### Terminal Visualization & Output Modes
+
+- **Renderer Module (`src/reporter/terminal.ts`):** Pure formatting module responsible for rendering the `AttackSurfaceGraph`, verification findings (`Confirmed` / `Suspected`), and stage summaries as a Unicode/ASCII tree with optional ANSI colors. Keep it side-effect free (returns strings; printing stays in `src/cli/`).
+- **Output Modes (`scan` & `verify`):**
+  - Default mode renders concise stage progress lines followed by the Attack Surface & Findings tree.
+  - `--verbose` (`-v`) emits detailed `[debug][Stage]` logs during execution and appends the tree summary at completion.
+  - `--quiet` (`-q`) suppresses intermediate progress and tree rendering, emitting only warnings/errors and the final `[DONE]` line.
+  - Respect `--no-color`, `NO_COLOR` env var, and non-TTY streams automatically.
 
 ## 4. Coding Conventions & Quality Rules
 

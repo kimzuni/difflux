@@ -25,6 +25,7 @@ import {
 import {
 	createDebugLogger,
 	getErrorMessage,
+	shouldUseColor,
 } from "@/utils/index.ts";
 import {
 	assertInScope,
@@ -34,6 +35,7 @@ import {
 
 import {
 	MetricsCollector,
+	type PipelineStage,
 	type ScanMetrics,
 	writeMetricsJson,
 } from "./metrics.ts";
@@ -48,10 +50,19 @@ import {
 
 
 
+const DEFAULT_SCANNER_TIMEOUT_MS = 120_000;
+const DEFAULT_LLM_TIMEOUT_MS = 120_000;
+
+
+
 /** Optional dependency overrides for testing or extending the FSM pipeline. */
 export interface OrchestratorDependencies extends ReconDependencies {
 	fetchFn?: FetchLike;
 	llmFetchFn?: FetchLike;
+	/** Optional callback invoked as each pipeline stage begins. */
+	onStageStart?: (stage: PipelineStage) => void;
+	/** Optional callback invoked as each pipeline stage finishes. */
+	onStageComplete?: (stage: PipelineStage, summary: string) => void;
 	/** Optional callback invoked during the `Report` stage to write Markdown/JSON reports. */
 	onReport?: (ctx: {
 		config: ScanConfig;
@@ -86,9 +97,6 @@ function deduplicateFindings(findings: VulnerabilityFinding[]): VulnerabilityFin
 	return unique;
 }
 
-const DEFAULT_SCANNER_TIMEOUT_MS = 120_000;
-const DEFAULT_LLM_TIMEOUT_MS = 120_000;
-
 /**
  * Runs the full `Recon -> Graph -> Scan -> Verify -> Compile -> Report` FSM pipeline for `config`.
  * Enforces `assertInScope` before starting and degrades gracefully with warnings if individual stages fail.
@@ -101,34 +109,33 @@ export async function runScanPipeline(
 	const mode = config.noAi || !config.llm ? "deterministic" : "ai-hybrid";
 	const scannerTimeoutMs = config.scannerTimeoutMs ?? DEFAULT_SCANNER_TIMEOUT_MS;
 	const llmTimeoutMs = config.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
-	const log = deps.debugLog ?? createDebugLogger(config.debug);
+	const log = deps.debugLog ?? createDebugLogger(config.outputMode === "verbose", console.error, shouldUseColor({ noColor: config.noColor }));
 	const collector = new MetricsCollector(config.target, mode);
 	const warnings: string[] = [];
 	const requestHeaders = buildHeadersWithCookies(config);
 
-	// 1. Recon (nmap -> ffuf -> katana)
-	const recon = await collector.timeStage("Recon", async () => {
+	const runStage = async <T>(stage: PipelineStage, fn: () => Promise<T>, summarize: (v: T) => string): Promise<T> => {
+		deps.onStageStart?.(stage);
+		const value = await collector.timeStage(stage, fn);
+		deps.onStageComplete?.(stage, summarize(value));
+		return value;
+	};
+
+	const recon = await runStage("Recon", async () => {
 		const res = await runReconStage(targetUrl, config, scannerTimeoutMs, { ...deps, debugLog: log });
 		warnings.push(...res.warnings);
 		return { services: res.services, endpoints: res.endpoints };
-	});
+	}, (res) => `services=${res.services.length}, endpoints=${res.endpoints.length}`);
 
-	// 2. Graph
-	let graph = await collector.timeStage("Graph", () => {
+	let graph = await runStage("Graph", () => {
 		const endpoints = recon.endpoints.length > 0 ? recon.endpoints : [buildSeedEndpoint(targetUrl.toString())];
-		return Promise.resolve(
-			buildAttackSurfaceGraph({
-				target: targetUrl.toString(),
-				services: recon.services,
-				endpoints,
-			}),
-		);
-	});
-	log("Graph", `Built: services=${graph.services.length}, endpoints=${graph.endpoints.length}, technologies=[${graph.technologies.join(", ")}]`);
+		const built = buildAttackSurfaceGraph({ target: targetUrl.toString(), services: recon.services, endpoints });
+		log("Graph", `Built: services=${built.services.length}, endpoints=${built.endpoints.length}, technologies=[${built.technologies.join(", ")}]`);
+		return Promise.resolve(built);
+	}, (built) => `services=${built.services.length}, endpoints=${built.endpoints.length}, tech=${built.technologies.length}`);
 
-	// 3. Scan (targeted Nuclei)
-	log("Scan", `Running nuclei against ${targetUrl.toString()} (scannerTimeout=${scannerTimeoutMs}ms)`);
-	const nucleiFindings = await collector.timeStage("Scan", async () => {
+	const nucleiFindings = await runStage("Scan", async () => {
+		log("Scan", `Running nuclei against ${targetUrl.toString()} (scannerTimeout=${scannerTimeoutMs}ms)`);
 		const res = await runNucleiScan(targetUrl.toString(), {
 			timeoutMs: scannerTimeoutMs,
 			technologies: graph.technologies,
@@ -140,12 +147,10 @@ export async function runScanPipeline(
 		warnings.push(...res.warnings);
 		log("Scan", `Completed: findings=${res.findings.length}, tags=[${res.tags.join(", ")}]`);
 		return res.findings;
-	});
+	}, (findings) => `findings=${findings.length}`);
 
-	// 4. Verify (Deterministic Heuristics + optional AI Chaining)
-	const verifiedFindings = await collector.timeStage("Verify", async () => {
+	const allFindings = await runStage("Verify", async () => {
 		const collected: VulnerabilityFinding[] = [];
-
 		log("Verify", `Running deterministic heuristics across ${graph.endpoints.length} endpoint(s) (timeout=${config.timeoutMs}ms)`);
 		const heuristicRes = await runHeuristicVerification(graph, {
 			scope: config.scope,
@@ -182,16 +187,16 @@ export async function runScanPipeline(
 				+ `findings=${aiRes.findings.length}, tokens=${aiRes.usage.totalTokens}, fallback=${aiRes.fallbackUsed}`,
 			);
 		}
-
-		return collected;
+		return deduplicateFindings([...nucleiFindings, ...collected]);
+	}, (findings) => {
+		const confirmed = findings.filter((f) => f.status === "Confirmed").length;
+		const suspected = findings.filter((f) => f.status === "Suspected").length;
+		return `confirmed=${confirmed}, suspected=${suspected}`;
 	});
 
-	const allFindings = deduplicateFindings([...nucleiFindings, ...verifiedFindings]);
-
-	// 5. Compile (Confirmed findings with VerificationEvidence -> Nuclei YAML)
-	const compiledTemplates: string[] = [];
 	const templatesDir = join(config.outputDir, "templates");
-	await collector.timeStage("Compile", async () => {
+	const compiledTemplates = await runStage("Compile", async () => {
+		const compiled: string[] = [];
 		for (const finding of allFindings) {
 			if (finding.status !== "Confirmed" || !finding.evidence) continue;
 			try {
@@ -200,37 +205,28 @@ export async function runScanPipeline(
 					runCmd: deps.runCmd,
 				});
 				finding.nucleiTemplatePath = written.filePath;
-				compiledTemplates.push(written.filePath);
+				compiled.push(written.filePath);
 				warnings.push(...written.validation.warnings);
 				log("Compile", `Compiled ${written.filePath} (valid=${written.validation.valid})`);
 			} catch (error) {
 				warnings.push(`Template compilation failed for ${finding.id}: ${getErrorMessage(error)}`);
 			}
 		}
-	});
+		return compiled;
+	}, (compiled) => `templates=${compiled.length}`);
 
-	// 6. Report & Metrics (single consistent ScanMetrics snapshot shared across metrics.json, report.md, report.json)
 	const reportStartMs = performance.now();
 	collector.recordStage("Report", Math.max(0, performance.now() - reportStartMs), "ok");
 	const metrics = collector.finalize(allFindings, compiledTemplates.length);
 	const reportPaths: string[] = [];
 	const metricsPath = await writeMetricsJson(metrics, config.outputDir);
 	if (deps.onReport) {
-		const extraPaths = await deps.onReport({ config, graph, findings: allFindings, metrics });
-		reportPaths.push(...extraPaths);
+		reportPaths.push(...await deps.onReport({ config, graph, findings: allFindings, metrics }));
 	} else {
 		const written = await writeScanReports({ graph, findings: allFindings, metrics, warnings }, config.outputDir);
 		reportPaths.push(written.markdownPath, written.jsonPath);
 	}
 	log("Report", `Wrote ${[...reportPaths, metricsPath].join(", ")}`);
 
-	return {
-		graph,
-		findings: allFindings,
-		compiledTemplates,
-		reportPaths,
-		metrics,
-		metricsPath,
-		warnings,
-	};
+	return { graph, findings: allFindings, compiledTemplates, reportPaths, metrics, metricsPath, warnings };
 }

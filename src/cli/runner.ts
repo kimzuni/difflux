@@ -1,14 +1,21 @@
-import chalk from "chalk";
-
 import {
+	type PipelineStage,
 	runScanPipeline,
 	runVerifyPipeline,
 } from "@/orchestrator/index.ts";
 import {
+	renderStageStart,
+	renderStageSummary,
+	renderTerminalTree,
+	SPINNER_FRAMES,
+} from "@/reporter/index.ts";
+import {
 	syncBundledWordlist,
 } from "@/scanners/index.ts";
 import {
+	createChalk,
 	getErrorMessage,
+	shouldUseColor,
 } from "@/utils/index.ts";
 
 import {
@@ -32,6 +39,10 @@ import {
 
 
 
+const DEFAULT_SPINNER_INTERVAL_MS = 500;
+
+
+
 /** Optional handler overrides for testing `runCli` subcommand routing without spawning external tools. */
 export interface CliRunnerDependencies {
 	runDoctorFn?: typeof runDoctor;
@@ -39,9 +50,84 @@ export interface CliRunnerDependencies {
 	runScanFn?: typeof runScanPipeline;
 	runVerifyFn?: typeof runVerifyPipeline;
 	syncBundledWordlistFn?: typeof syncBundledWordlist;
+	/** Optional stdout stream writer override for testing live stage progress output. */
+	writeOut?: (chunk: string) => void;
+	/** Optional TTY indicator override for testing carriage-return overwrite behavior. */
+	isTTY?: boolean;
+	/** Spinner rotation interval in milliseconds for TTY progress indicators (default: `500`). */
+	spinnerIntervalMs?: number;
 }
 
 
+
+function createStageProgressReporter(
+	enabled: boolean,
+	isTTY: boolean,
+	useColor: boolean,
+	writeOut: (chunk: string) => void,
+	spinnerIntervalMs: number,
+) {
+	let activeInline = false;
+	let startedAt: number | undefined;
+	let timer: ReturnType<typeof setInterval> | undefined;
+
+	const stopSpinner = (): void => {
+		if (timer !== undefined) {
+			clearInterval(timer);
+			timer = undefined;
+		}
+	};
+
+	const startLine = (label: string): void => {
+		stopSpinner();
+		startedAt = performance.now();
+		let frameIndex = 0;
+		const line = renderStageStart(label, { useColor }, SPINNER_FRAMES[0]);
+		if (isTTY) {
+			writeOut(line);
+			activeInline = true;
+			timer = setInterval(() => {
+				frameIndex = (frameIndex + 1) % SPINNER_FRAMES.length;
+				writeOut(`\r\x1b[2K${renderStageStart(label, { useColor }, SPINNER_FRAMES[frameIndex])}`);
+			}, spinnerIntervalMs);
+			timer.unref();
+		} else {
+			writeOut(`${line}\n`);
+		}
+	};
+
+	const completeLine = (label: string, summary: string): void => {
+		stopSpinner();
+		const elapsedMs = startedAt !== undefined ? performance.now() - startedAt : undefined;
+		startedAt = undefined;
+		const line = renderStageSummary(label, summary, { useColor }, elapsedMs);
+		if (isTTY) {
+			writeOut(`\r\x1b[2K${line}\n`);
+			activeInline = false;
+		} else {
+			writeOut(`${line}\n`);
+		}
+	};
+
+	return {
+		onHostsStart: enabled ? () => startLine("Hosts") : undefined,
+		onHostsDiscovered: enabled
+			? (hosts: string[]) => {
+					const summary = hosts.length > 0 ? `${hosts.join(", ")} (${hosts.length} alive)` : "none (0 alive)";
+					completeLine("Hosts", summary);
+				}
+			: undefined,
+		onStageStart: enabled ? (stage: PipelineStage) => startLine(stage) : undefined,
+		onStageComplete: enabled ? (stage: PipelineStage, summary: string) => completeLine(stage, summary) : undefined,
+		flushOnError: () => {
+			stopSpinner();
+			if (activeInline) {
+				writeOut("\n");
+				activeInline = false;
+			}
+		},
+	};
+}
 
 /**
  * Executes the `difflux` CLI for the given argument vector and returns a process exit code.
@@ -53,10 +139,24 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 	const scanFn = deps.runScanFn ?? runScanPipeline;
 	const verifyFn = deps.runVerifyFn ?? runVerifyPipeline;
 	const syncWordlistFn = deps.syncBundledWordlistFn ?? syncBundledWordlist;
+	const writeOut = deps.writeOut ?? process.stdout.write.bind(process.stdout);
+	const isTTY = deps.isTTY ?? Boolean(process.stdout.isTTY);
+	let flushProgress = (): void => undefined;
 
 	try {
 		await syncWordlistFn();
 		const options = parseCliArgs(argv);
+		const useColor = shouldUseColor({ noColor: options.noColor, isTTY });
+		const c = createChalk(useColor);
+		const isQuiet = options.outputMode === "quiet";
+		const progress = createStageProgressReporter(
+			options.outputMode === "default",
+			isTTY,
+			useColor,
+			writeOut,
+			deps.spinnerIntervalMs ?? DEFAULT_SPINNER_INTERVAL_MS,
+		);
+		flushProgress = progress.flushOnError;
 
 		switch (options.command) {
 			case "help":
@@ -77,40 +177,70 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 			}
 			case "scan": {
 				const config = buildScanConfig(options);
+				if (!isQuiet) {
+					console.log(
+						c.bold(`[difflux] Starting scan for ${config.target}`)
+						+ ` (mode=${config.noAi ? "deterministic" : "ai-hybrid"}, output=${config.outputDir})`,
+					);
+				}
+				const result = await scanFn(config, {
+					onStageStart: progress.onStageStart,
+					onStageComplete: progress.onStageComplete,
+				});
+				if (!isQuiet) {
+					console.log(
+						renderTerminalTree(
+							{ graph: result.graph, findings: result.findings, warnings: result.warnings },
+							{ useColor },
+						),
+					);
+				} else {
+					for (const warn of result.warnings) {
+						console.warn(`${c.yellow("[WARN]")} ${warn}`);
+					}
+				}
 				console.log(
-					chalk.bold(`[difflux] Starting scan for ${config.target}`)
-					+ ` (mode=${config.noAi ? "deterministic" : "ai-hybrid"}, output=${config.outputDir})`,
-				);
-				const result = await scanFn(config);
-				console.log(
-					`${chalk.green("[DONE]")} Confirmed=${result.metrics.counts.confirmed}, `
+					`${c.green("[DONE]")} Confirmed=${result.metrics.counts.confirmed}, `
 					+ `Suspected=${result.metrics.counts.suspected}, `
 					+ `Templates=${result.compiledTemplates.length}, `
 					+ `Reports=${result.reportPaths.join(", ") || result.metricsPath}`,
 				);
-				for (const warn of result.warnings) {
-					console.warn(`${chalk.yellow("[WARN]")} ${warn}`);
-				}
 				return 0;
 			}
 			case "verify": {
 				const config = buildScanConfig(options);
 				const templateNote = options.templatePath ? ` using template ${options.templatePath}` : "";
-				console.log(chalk.bold(`[difflux] Verifying ${config.target}${templateNote}`));
-				const result = await verifyFn(config, options.templatePath);
-				const confirmed = result.findings.filter((f) => f.status === "Confirmed").length;
-				console.log(
-					`${chalk.green("[DONE]")} Findings=${result.findings.length} (Confirmed=${confirmed})`,
-				);
-				for (const warn of result.warnings) {
-					console.warn(`${chalk.yellow("[WARN]")} ${warn}`);
+				if (!isQuiet) {
+					console.log(c.bold(`[difflux] Verifying ${config.target}${templateNote}`));
 				}
+				const result = await verifyFn(config, options.templatePath, {
+					onStageStart: progress.onStageStart,
+					onStageComplete: progress.onStageComplete,
+				});
+				const confirmed = result.findings.filter((f) => f.status === "Confirmed").length;
+				if (!isQuiet) {
+					console.log(
+						renderTerminalTree(
+							{ graph: result.graph, findings: result.findings, warnings: result.warnings },
+							{ useColor },
+						),
+					);
+				} else {
+					for (const warn of result.warnings) {
+						console.warn(`${c.yellow("[WARN]")} ${warn}`);
+					}
+				}
+				console.log(
+					`${c.green("[DONE]")} Findings=${result.findings.length} (Confirmed=${confirmed})`,
+				);
 				return 0;
 			}
 		}
 	} catch (error) {
-		console.error(`${chalk.red("Error:")} ${getErrorMessage(error)}`);
-		console.error(chalk.dim("Run 'difflux --help' for usage."));
+		flushProgress();
+		const c = createChalk(shouldUseColor({ isTTY }));
+		console.error(`${c.red("Error:")} ${getErrorMessage(error)}`);
+		console.error(c.dim("Run 'difflux --help' for usage."));
 		return 1;
 	}
 }

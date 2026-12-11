@@ -7,11 +7,13 @@ import {
 import {
 	appendHeaderFlags,
 	buildOpenAiEndpoint,
+	createChalk,
 	createDebugLogger,
 	getErrorMessage,
 	getHeaderCaseInsensitive,
 	hasHeaderCaseInsensitive,
 	nonEmpty,
+	shouldUseColor,
 	slugify,
 } from "@/utils/index.ts";
 
@@ -84,6 +86,20 @@ describe("shared utility helpers", () => {
 			.toBe("not-a-valid-url/v1/models");
 	});
 
+	it("detects terminal color support from --no-color, NO_COLOR, and TTY state", () => {
+		expect(shouldUseColor({ noColor: true, env: {}, isTTY: true })).toBe(false);
+		expect(shouldUseColor({ env: { NO_COLOR: "1" }, isTTY: true })).toBe(false);
+		expect(shouldUseColor({ env: { NO_COLOR: "" }, isTTY: true })).toBe(true);
+		expect(shouldUseColor({ env: {}, isTTY: false })).toBe(false);
+		expect(shouldUseColor({ env: {}, isTTY: true })).toBe(true);
+
+		const colored = createChalk(true).green("ok");
+		const plain = createChalk(false).green("ok");
+		expect(colored).not.toBe("ok");
+		expect(Bun.stripANSI(colored)).toBe("ok");
+		expect(plain).toBe("ok");
+	});
+
 	it("emits stage-prefixed debug messages only when enabled", () => {
 		const silentLines: string[] = [];
 		const noop = createDebugLogger(false, (line) => silentLines.push(line));
@@ -91,9 +107,8 @@ describe("shared utility helpers", () => {
 		expect(silentLines).toEqual([]);
 
 		const verboseLines: string[] = [];
-		const logger = createDebugLogger(true, (line) => verboseLines.push(line));
+		const logger = createDebugLogger(true, (line) => verboseLines.push(line), false);
 		logger("Recon", "found 2 services");
-		expect(verboseLines).toHaveLength(1);
-		expect(Bun.stripANSI(verboseLines[0] ?? "")).toBe("[debug][Recon] found 2 services");
+		expect(verboseLines).toEqual(["[debug][Recon] found 2 services"]);
 	});
 });

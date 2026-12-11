@@ -13,6 +13,7 @@ import {
 	parseTopPorts,
 	parseWordlistPath,
 	resolveNmapConfig,
+	resolveOutputMode,
 } from "@/cli/index.ts";
 
 
@@ -22,7 +23,16 @@ describe("CLI option parsers and normalizers", () => {
 		const defaults = createDefaultOptions("scan");
 		expect(defaults.command).toBe("scan");
 		expect(defaults.noAi).toBe(false);
+		expect(defaults.outputMode).toBe("default");
+		expect(defaults.noColor).toBe(false);
 		expect(defaults.nmap).toEqual({ mode: "top-ports", topPorts: 1000 });
+	});
+
+	it("resolves output modes and rejects conflicting --verbose and --quiet flags", () => {
+		expect(resolveOutputMode({})).toBe("default");
+		expect(resolveOutputMode({ verbose: true })).toBe("verbose");
+		expect(resolveOutputMode({ quiet: true })).toBe("quiet");
+		expect(() => resolveOutputMode({ verbose: true, quiet: true })).toThrow("mutually exclusive");
 	});
 
 	it("validates positive integers, top-ports bounds, port specs, and wordlist paths", () => {

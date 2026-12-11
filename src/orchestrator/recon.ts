@@ -12,6 +12,7 @@ import {
 import {
 	createDebugLogger,
 	type DebugLogger,
+	shouldUseColor,
 	type SubprocessRunner,
 } from "@/utils/index.ts";
 import {
@@ -133,7 +134,11 @@ export async function runReconStage(
 	scannerTimeoutMs: number,
 	deps: ReconDependencies = {},
 ): Promise<ReconStageResult> {
-	const log = deps.debugLog ?? createDebugLogger(config.debug);
+	const log = deps.debugLog ?? createDebugLogger(
+		config.outputMode === "verbose",
+		console.error,
+		shouldUseColor({ noColor: config.noColor }),
+	);
 	const warnings: string[] = [];
 
 	log("Recon", `Running nmap (mode=${config.nmap?.mode ?? "top-ports"}) against ${targetUrl.hostname} (scannerTimeout=${scannerTimeoutMs}ms)`);

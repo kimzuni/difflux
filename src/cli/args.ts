@@ -20,6 +20,7 @@ import {
 	parseTopPorts,
 	parseWordlistPath,
 	resolveNmapConfig,
+	resolveOutputMode,
 	type SharedFlagValues,
 } from "./options.ts";
 
@@ -32,7 +33,9 @@ function attachRequestOptions(cmd: Command): Command {
 		.option("--concurrency <n>", "Max concurrent requests", parsePositiveInt, DEFAULT_CONCURRENCY)
 		.option("--timeout <ms>", "HTTP request timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS)
 		.option("--scanner-timeout <ms>", "External scanner subprocess timeout in ms", parsePositiveInt, DEFAULT_SCANNER_TIMEOUT_MS)
-		.option("--debug", "Print verbose stage-by-stage debug logs to stderr");
+		.option("-v, --verbose", "Print detailed [debug][Stage] logs and final tree summary")
+		.option("-q, --quiet", "Suppress progress and tree output; emit only warnings/errors and [DONE]")
+		.option("--no-color", "Disable ANSI color output");
 }
 
 function buildProgram(
@@ -43,6 +46,7 @@ function buildProgram(
 	program
 		.name("difflux")
 		.description("Autonomous differential black-box pentest CLI")
+		.enablePositionalOptions()
 		.version(DIFFLUX_VERSION, "-v, --version", "Show version")
 		.exitOverride()
 		.configureOutput({
@@ -63,7 +67,8 @@ function buildProgram(
 		timeoutMs: opts.timeout ?? DEFAULT_TIMEOUT_MS,
 		scannerTimeoutMs: opts.scannerTimeout ?? DEFAULT_SCANNER_TIMEOUT_MS,
 		llmTimeoutMs: opts.llmTimeout ?? DEFAULT_LLM_TIMEOUT_MS,
-		debug: opts.debug === true,
+		outputMode: resolveOutputMode(opts),
+		noColor: opts.color === false,
 		nmap: resolveNmapConfig(opts),
 		templatePath: opts.template,
 	});

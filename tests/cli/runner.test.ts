@@ -2,11 +2,85 @@ import {
 	describe,
 	expect,
 	it,
+	spyOn,
 } from "bun:test";
 
 import {
 	runCli,
 } from "@/cli/index.ts";
+import {
+	type OrchestratorResult,
+	type VerifyPipelineResult,
+} from "@/orchestrator/index.ts";
+
+
+
+function createMockScanResult(): OrchestratorResult {
+	return {
+		graph: {
+			target: "http://127.0.0.1:8080",
+			generatedAt: "2026-12-11T00:00:00.000Z",
+			services: [
+				{
+					host: "127.0.0.1",
+					port: 8080,
+					protocol: "tcp",
+					service: "http",
+					isHttp: true,
+					scheme: "http",
+					technologies: [],
+				},
+			],
+			endpoints: [],
+			technologies: [],
+			authContexts: [],
+		},
+		findings: [],
+		compiledTemplates: [],
+		reportPaths: ["./out/report.md"],
+		metricsPath: "./out/metrics.json",
+		metrics: {
+			target: "http://127.0.0.1:8080",
+			mode: "deterministic",
+			startedAt: "2026-12-11T00:00:00.000Z",
+			finishedAt: "2026-12-11T00:00:01.000Z",
+			totalDurationMs: 100,
+			stages: [],
+			hypothesesProposed: 0,
+			probesExecuted: 0,
+			llmUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+			counts: { confirmed: 0, suspected: 0, falsePositivesFiltered: 0, compiledTemplates: 0 },
+		},
+		warnings: ["sample warning"],
+	};
+}
+
+function createMockVerifyResult(): VerifyPipelineResult {
+	return {
+		graph: {
+			target: "http://127.0.0.1:8080",
+			generatedAt: "2026-12-11T00:00:00.000Z",
+			services: [],
+			endpoints: [],
+			technologies: [],
+			authContexts: [],
+		},
+		findings: [
+			{
+				id: "f1",
+				title: "Confirmed Check",
+				severity: "medium",
+				status: "Confirmed",
+				category: "xss",
+				endpointUrl: "http://127.0.0.1:8080/",
+				description: "ok",
+				source: "heuristic",
+				detectedAt: "2026-12-11T00:00:00.000Z",
+			},
+		],
+		warnings: ["verify warning"],
+	};
+}
 
 
 
@@ -36,65 +110,128 @@ describe("CLI runner", () => {
 		expect(await runCli(["unknown-cmd"])).toBe(1);
 	});
 
-	it("routes doctor, scan, and verify subcommands with injected handlers", async () => {
-		const docOk = await runCli(["doctor"], {
-			runDoctorFn: () => Promise.resolve({
-				binaries: [{ name: "nmap", available: true, path: "/usr/bin/nmap" }],
-				llm: { configured: false, reachable: false, message: "not set" },
-				allBinariesAvailable: true,
-			}),
+	it("overwrites live stage indicators in TTY mode, prints separate lines in non-TTY mode, and suppresses them in quiet mode", async () => {
+		const logs: string[] = [];
+		const warns: string[] = [];
+		const writes: string[] = [];
+		const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+			logs.push(args.map(String).join(" "));
 		});
-		expect(docOk).toBe(0);
+		const warnSpy = spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
+			warns.push(args.map(String).join(" "));
+		});
+		const errSpy = spyOn(console, "error").mockImplementation(() => undefined);
 
-		const verifyCode = await runCli(["verify", "--target", "http://127.0.0.1:8080"], {
-			runVerifyFn: () => Promise.resolve({
-				findings: [
-					{
-						id: "f1",
-						title: "Confirmed Check",
-						severity: "medium",
-						status: "Confirmed",
-						category: "xss",
-						endpointUrl: "http://127.0.0.1:8080/",
-						description: "ok",
-						source: "heuristic",
-						detectedAt: "2026-12-11T00:00:00.000Z",
-					},
-				],
-				warnings: ["verify warning"],
-			}),
-		});
-		expect(verifyCode).toBe(0);
+		try {
+			const docOk = await runCli(["doctor"], {
+				runDoctorFn: () => Promise.resolve({
+					binaries: [{ name: "nmap", available: true, path: "/usr/bin/nmap" }],
+					llm: { configured: false, reachable: false, message: "not set" },
+					allBinariesAvailable: true,
+				}),
+			});
+			expect(docOk).toBe(0);
 
-		const scanCode = await runCli(["scan", "--target", "http://127.0.0.1:8080", "--no-ai"], {
-			runScanFn: () => Promise.resolve({
-				graph: {
-					target: "http://127.0.0.1:8080",
-					generatedAt: "2026-12-11T00:00:00.000Z",
-					services: [],
-					endpoints: [],
-					technologies: [],
-					authContexts: [],
+			logs.length = 0;
+			writes.length = 0;
+			const scanTty = await runCli(["scan", "--target", "http://127.0.0.1:8080", "--no-ai", "--no-color"], {
+				isTTY: true,
+				spinnerIntervalMs: 10,
+				writeOut: (chunk) => writes.push(chunk),
+				runScanFn: async (_cfg, deps) => {
+					await Bun.sleep(25);
+					deps?.onStageStart?.("Recon");
+					deps?.onStageComplete?.("Recon", "services=1, endpoints=0");
+					return createMockScanResult();
 				},
-				findings: [],
-				compiledTemplates: [],
-				reportPaths: ["./out/report.md"],
-				metricsPath: "./out/metrics.json",
-				metrics: {
-					target: "http://127.0.0.1:8080",
-					mode: "deterministic",
-					startedAt: "2026-12-11T00:00:00.000Z",
-					finishedAt: "2026-12-11T00:00:01.000Z",
-					totalDurationMs: 100,
-					stages: [],
-					hypothesesProposed: 0,
-					probesExecuted: 0,
-					llmUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
-					counts: { confirmed: 0, suspected: 0, falsePositivesFiltered: 0, compiledTemplates: 0 },
+			});
+			expect(scanTty).toBe(0);
+			expect(writes).toContain("- Recon   running...");
+			expect(writes.some((w) => w.startsWith("\r\x1b[2K") && /^✔ Recon {3}hosts=1 \(skipped=1\), services=1, endpoints=0 \(\d+(?:\.\d)?m?s\)\n$/.test(w.slice(5)))).toBe(true);
+			expect(logs.some((l) => l.includes("8080/tcp http"))).toBe(true);
+			expect(logs.some((l) => l.includes("[DONE]"))).toBe(true);
+			expect(logs.every((l) => l === Bun.stripANSI(l))).toBe(true);
+
+			writes.length = 0;
+			const scanTtyFail = await runCli(["scan", "--target", "http://127.0.0.1:8080", "--no-ai", "--no-color"], {
+				isTTY: true,
+				writeOut: (chunk) => writes.push(chunk),
+				runScanFn: (_cfg, deps) => {
+					deps?.onStageStart?.("Recon");
+					return Promise.reject(new Error("boom"));
 				},
-				warnings: ["sample warning"],
-			}),
-		});
-		expect(scanCode).toBe(0);
+			});
+			expect(scanTtyFail).toBe(1);
+			expect(writes).toEqual(["- Recon   running...", "\n"]);
+
+			logs.length = 0;
+			writes.length = 0;
+			const scanNonTty = await runCli(["scan", "--target", "http://127.0.0.1:8080", "--no-ai", "--no-color"], {
+				isTTY: false,
+				writeOut: (chunk) => writes.push(chunk),
+				runScanFn: (_cfg, deps) => {
+					deps?.onStageStart?.("Recon");
+					deps?.onStageComplete?.("Recon", "services=1, endpoints=0");
+					return Promise.resolve(createMockScanResult());
+				},
+			});
+			expect(scanNonTty).toBe(0);
+			expect(writes).toHaveLength(2);
+			expect(writes[1]).toBe("- Recon   running...\n");
+			expect(writes[2]).toMatch(/^✔ Recon {3}services=1, endpoints=0 \(\d+(?:\.\d)?m?s\)\n$/);
+
+			logs.length = 0;
+			warns.length = 0;
+			const scanQuiet = await runCli(["scan", "--target", "http://127.0.0.1:8080", "--no-ai", "-q", "--no-color"], {
+				runScanFn: (_cfg, deps) => {
+					expect(deps?.onStageStart).toBeUndefined();
+					expect(deps?.onStageComplete).toBeUndefined();
+					return Promise.resolve(createMockScanResult());
+				},
+			});
+			expect(scanQuiet).toBe(0);
+			expect(logs.some((l) => l.includes("Starting scan"))).toBe(false);
+			expect(logs.some((l) => l.includes("8080/tcp"))).toBe(false);
+			expect(logs.some((l) => l.includes("[DONE]"))).toBe(true);
+			expect(warns.some((w) => w.includes("[WARN] sample warning"))).toBe(true);
+
+			logs.length = 0;
+			writes.length = 0;
+			const verifyDefault = await runCli(["verify", "--target", "http://127.0.0.1:8080", "--no-color"], {
+				isTTY: true,
+				writeOut: (chunk) => writes.push(chunk),
+				runVerifyFn: (_cfg, _tpl, deps) => {
+					deps?.onStageStart?.("Verify");
+					deps?.onStageComplete?.("Verify", "probes=1, findings=1");
+					return Promise.resolve(createMockVerifyResult());
+				},
+			});
+			expect(verifyDefault).toBe(0);
+			expect(writes).toHaveLength(2);
+			expect(writes[0]).toBe("- Verify  running...");
+			expect(writes[1]?.startsWith("\r\x1b[2K")).toBe(true);
+			expect(writes[1]?.slice(5)).toMatch(/^✔ Verify {2}probes=1, findings=1 \(\d+(?:\.\d)?m?s\)\n$/);
+			expect(logs.some((l) => l.includes("[CONFIRMED]"))).toBe(true);
+			expect(logs.some((l) => l.includes("[DONE] Findings=1 (Confirmed=1)"))).toBe(true);
+
+			logs.length = 0;
+			warns.length = 0;
+			const verifyQuiet = await runCli(["verify", "--target", "http://127.0.0.1:8080", "-q", "--no-color"], {
+				runVerifyFn: (_cfg, _tpl, deps) => {
+					expect(deps?.onStageStart).toBeUndefined();
+					expect(deps?.onStageComplete).toBeUndefined();
+					return Promise.resolve(createMockVerifyResult());
+				},
+			});
+			expect(verifyQuiet).toBe(0);
+			expect(logs.some((l) => l.includes("Verifying"))).toBe(false);
+			expect(logs.some((l) => l.includes("[CONFIRMED]"))).toBe(false);
+			expect(logs.some((l) => l.includes("[DONE]"))).toBe(true);
+			expect(warns.some((w) => w.includes("[WARN] verify warning"))).toBe(true);
+		} finally {
+			logSpy.mockRestore();
+			warnSpy.mockRestore();
+			errSpy.mockRestore();
+		}
 	});
 });
