@@ -184,6 +184,8 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 					);
 				}
 				const result = await scanFn(config, {
+					onHostsStart: progress.onHostsStart,
+					onHostsDiscovered: progress.onHostsDiscovered,
 					onStageStart: progress.onStageStart,
 					onStageComplete: progress.onStageComplete,
 				});

@@ -1,9 +1,13 @@
 import {
 	type AttackSurfaceGraph,
+	type ServiceNode,
 	type Severity,
 	type VulnerabilityCategory,
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
+import {
+	isCidrTargetInput,
+} from "@/verifier/index.ts";
 
 import {
 	type ReportInput,
@@ -121,6 +125,30 @@ function renderTechOverview(graph: AttackSurfaceGraph): string[] {
 	];
 }
 
+function renderDiscoveredHosts(graph: AttackSurfaceGraph): string[] {
+	const byHost = new Map<string, ServiceNode[]>();
+	for (const svc of graph.services) {
+		const list = byHost.get(svc.host) ?? [];
+		list.push(svc);
+		byHost.set(svc.host, list);
+	}
+	if (byHost.size === 0 || (byHost.size === 1 && !isCidrTargetInput(graph.target))) {
+		return [];
+	}
+
+	const lines: string[] = ["## Discovered Hosts", ""];
+	for (const [host, hostServices] of byHost.entries()) {
+		lines.push(`### \`${host}\``, "");
+		for (const svc of hostServices) {
+			const detail = [svc.product, svc.version].filter(Boolean).join(" ");
+			const suffix = detail ? ` (${detail})` : "";
+			lines.push(`- \`${svc.port}/${svc.protocol}\` ${svc.service}${suffix}`);
+		}
+		lines.push("");
+	}
+	return lines;
+}
+
 /** Renders a structured Markdown security scan report (`report.md`) from pipeline results. */
 export function renderMarkdownReport(input: ReportInput): string {
 	const sorted = sortFindings(input.findings.filter((f) => f.status !== "FalsePositive"));
@@ -130,6 +158,7 @@ export function renderMarkdownReport(input: ReportInput): string {
 		`Generated at: \`${input.metrics.finishedAt}\``,
 		"",
 		...renderSummarySection(input),
+		...renderDiscoveredHosts(input.graph),
 		...renderTechOverview(input.graph),
 		"## Findings",
 		"",

@@ -374,4 +374,80 @@ describe("Terminal tree renderer", () => {
 		expect(output).toContain("├── GET /login [ffuf] [301]");
 		expect(output).toContain("└── GET /login/ [katana] (params: user) [200]");
 	});
+
+	it("groups services under per-host branches for CIDR or multi-host attack surface graphs", () => {
+		const multiHostGraph = createBaseGraph({
+			target: "192.168.56.0/24",
+			technologies: ["apache", "nginx", "openssh"],
+			services: [
+				{
+					host: "192.168.56.114",
+					port: 22,
+					protocol: "tcp",
+					service: "ssh",
+					product: "OpenSSH",
+					isHttp: false,
+					technologies: ["openssh"],
+				},
+				{
+					host: "192.168.56.114",
+					port: 80,
+					protocol: "tcp",
+					service: "http",
+					product: "Apache",
+					isHttp: true,
+					scheme: "http",
+					technologies: ["apache"],
+				},
+				{
+					host: "192.168.56.115",
+					port: 8080,
+					protocol: "tcp",
+					service: "http",
+					product: "nginx",
+					isHttp: true,
+					scheme: "http",
+					technologies: ["nginx"],
+				},
+			],
+			endpoints: [
+				{
+					id: "GET:http://192.168.56.114/secret",
+					url: "http://192.168.56.114/secret",
+					method: "GET",
+					path: "/secret",
+					queryParams: ["s"],
+					formFields: [],
+					headers: {},
+					statusCode: 200,
+					authRequired: false,
+					attackSurfaceScore: 5,
+					tags: [],
+					source: "ffuf",
+				},
+				{
+					id: "GET:http://192.168.56.115:8080/",
+					url: "http://192.168.56.115:8080/",
+					method: "GET",
+					path: "/",
+					queryParams: [],
+					formFields: [],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 1,
+					tags: [],
+					source: "nmap",
+				},
+			],
+		});
+
+		const tree = renderTerminalTree({ graph: multiHostGraph, findings: [] }, { noColor: true });
+		expect(tree).toContain("192.168.56.0/24 [apache, nginx, openssh]");
+		expect(tree).toContain("├── 192.168.56.114");
+		expect(tree).toContain("│   ├── 22/tcp ssh (OpenSSH)");
+		expect(tree).toContain("│   └── 80/tcp http (Apache)");
+		expect(tree).toContain("│       └── GET /secret [ffuf] (params: s) [200]");
+		expect(tree).toContain("└── 192.168.56.115");
+		expect(tree).toContain("    └── 8080/tcp http (nginx)");
+	});
 });

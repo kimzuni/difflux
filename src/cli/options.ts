@@ -6,6 +6,13 @@ import {
 	type NmapPortConfig,
 	type OutputMode,
 } from "@/types/index.ts";
+import {
+	getErrorMessage,
+} from "@/utils/index.ts";
+import {
+	assertValidScanCidr,
+	isCidrTargetInput,
+} from "@/verifier/index.ts";
 
 
 
@@ -137,6 +144,34 @@ export function parseWordlistPath(raw: string): string {
 	const trimmed = raw.trim();
 	if (trimmed.length === 0) {
 		throw new InvalidArgumentError("Expected non-empty path for --wordlist");
+	}
+	return trimmed;
+}
+
+/** Validates `--target` for `scan`, accepting single hosts/URLs and IPv4 `/24`..`/32` CIDRs. */
+export function parseScanTarget(raw: string): string {
+	const trimmed = raw.trim();
+	if (trimmed.length === 0) {
+		throw new InvalidArgumentError("Expected non-empty value for --target");
+	}
+	if (isCidrTargetInput(trimmed)) {
+		try {
+			return assertValidScanCidr(trimmed).cidr;
+		} catch (error) {
+			throw new InvalidArgumentError(getErrorMessage(error));
+		}
+	}
+	return trimmed;
+}
+
+/** Validates `--target` for `verify`, rejecting subnet CIDRs in favor of a single host or URL. */
+export function parseVerifyTarget(raw: string): string {
+	const trimmed = raw.trim();
+	if (trimmed.length === 0) {
+		throw new InvalidArgumentError("Expected non-empty value for --target");
+	}
+	if (isCidrTargetInput(trimmed)) {
+		throw new InvalidArgumentError("CIDR targets are only supported by the 'scan' subcommand");
 	}
 	return trimmed;
 }

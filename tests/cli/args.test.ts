@@ -81,6 +81,12 @@ describe("CLI argument parsing", () => {
 
 		expect(() => parseCliArgs(["scan", "-t", "http://localhost", "--verbose", "--quiet"])).toThrow("mutually exclusive");
 		expect(() => parseCliArgs(["verify", "-t", "http://localhost", "-v", "-q"])).toThrow("mutually exclusive");
+
+		const cidrScan = parseCliArgs(["scan", "-t", "192.168.56.114/24"]);
+		expect(cidrScan.command).toBe("scan");
+		expect(cidrScan.target).toBe("192.168.56.0/24");
+		expect(() => parseCliArgs(["scan", "-t", "192.168.0.0/23"])).toThrow(/too broad/i);
+		expect(() => parseCliArgs(["verify", "-t", "192.168.56.0/24"])).toThrow(/only supported by the 'scan'/);
 	});
 
 	it("parses scan nmap port options and rejects mutually exclusive or invalid combinations", () => {

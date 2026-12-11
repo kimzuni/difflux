@@ -119,4 +119,37 @@ describe("renderMarkdownReport", () => {
 		const md = renderMarkdownReport({ graph, findings: [], metrics: SAMPLE_METRICS });
 		expect(md).toContain("No confirmed or suspected findings were detected.");
 	});
+
+	it("renders per-host service overview for CIDR or multi-host scans", () => {
+		const graph = buildAttackSurfaceGraph({
+			target: "192.168.56.0/24",
+			services: [
+				{
+					host: "192.168.56.114",
+					port: 22,
+					protocol: "tcp",
+					service: "ssh",
+					product: "OpenSSH",
+					version: "8.9p1",
+					isHttp: false,
+					technologies: ["openssh"],
+				},
+				{
+					host: "192.168.56.115",
+					port: 80,
+					protocol: "tcp",
+					service: "http",
+					isHttp: true,
+					scheme: "http",
+					technologies: [],
+				},
+			],
+		});
+		const md = renderMarkdownReport({ graph, findings: [], metrics: SAMPLE_METRICS });
+		expect(md).toContain("## Discovered Hosts");
+		expect(md).toContain("### `192.168.56.114`");
+		expect(md).toContain("- `22/tcp` ssh (OpenSSH 8.9p1)");
+		expect(md).toContain("### `192.168.56.115`");
+		expect(md).toContain("- `80/tcp` http");
+	});
 });

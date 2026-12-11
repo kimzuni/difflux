@@ -10,7 +10,9 @@ import {
 	createDefaultOptions,
 	parsePortSpec,
 	parsePositiveInt,
+	parseScanTarget,
 	parseTopPorts,
+	parseVerifyTarget,
 	parseWordlistPath,
 	resolveNmapConfig,
 	resolveOutputMode,
@@ -49,6 +51,16 @@ describe("CLI option parsers and normalizers", () => {
 
 		expect(parseWordlistPath(" ./wordlists/common.txt ")).toBe("./wordlists/common.txt");
 		expect(() => parseWordlistPath("   ")).toThrow("Expected non-empty path for --wordlist");
+
+		expect(parseScanTarget(" 192.168.56.114/24 ")).toBe("192.168.56.0/24");
+		expect(parseScanTarget(" 192.168.56.114/secret ")).toBe("192.168.56.114/secret");
+		expect(() => parseScanTarget("   ")).toThrow("Expected non-empty value for --target");
+		expect(() => parseScanTarget("192.168.0.0/23")).toThrow(/too broad/i);
+		expect(() => parseScanTarget("192.168.0.0/33")).toThrow(/Invalid IPv4 CIDR/);
+
+		expect(parseVerifyTarget(" http://192.168.56.114 ")).toBe("http://192.168.56.114");
+		expect(() => parseVerifyTarget("   ")).toThrow("Expected non-empty value for --target");
+		expect(() => parseVerifyTarget("192.168.56.0/24")).toThrow(/only supported by the 'scan'/);
 	});
 
 	it("resolves mutually exclusive nmap modes and collects cookies/headers", () => {

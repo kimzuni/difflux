@@ -101,7 +101,7 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 
 | 옵션                     | 설명                                                      | 기본값                 |
 | ------------------------ | --------------------------------------------------------- | ---------------------- |
-| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL (필수)                  | -                      |
+| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL, IPv4 CIDR(`/24`–`/32`) | -                      |
 | `--no-ai`                | LLM 호출 없이 결정론적 모드로만 실행                      | `false`                |
 | `--no-fuzz`              | 정찰 시 `ffuf` 경로 탐색 생략                             | `false`                |
 | `--wordlist <path>`      | `ffuf`에 전달할 커스텀 워드리스트 파일 경로               | `wordlists/common.txt` |

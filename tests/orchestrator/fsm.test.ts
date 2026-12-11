@@ -449,4 +449,132 @@ describe("FSM scan orchestrator", () => {
 		expect(reportMd).toContain("127.0.0.1:22");
 		expect(reportJson.findings.some((f) => f.endpointUrl === "127.0.0.1:22")).toBe(true);
 	});
+
+	it("orchestrates CIDR multi-host scans, skips portless hosts, and generates unified host reports", async () => {
+		const outDir = join(TEMP_OUT, "cidr-multi-host");
+		const nucleiCmds: string[][] = [];
+		const stageSummaries: string[] = [];
+
+		const cidrConfig: ScanConfig = {
+			...baseConfig,
+			target: "127.0.0.0/24",
+			targetCidr: "127.0.0.0/24",
+			scope: {
+				rawTarget: "127.0.0.0/24",
+				allowedHosts: [],
+				allowedCidrs: ["127.0.0.0/24"],
+				allowedPorts: [],
+				allowSubdomains: false,
+			},
+			outputDir: outDir,
+		};
+
+		const result = await runScanPipeline(cidrConfig, {
+			localIps: new Set(["127.0.0.254"]),
+			onHostsStart: () => stageSummaries.push("start:Hosts"),
+			onHostsDiscovered: (hosts) => stageSummaries.push(`done:Hosts:${hosts.join(",")}`),
+			onStageStart: (stage) => stageSummaries.push(`start:${stage}`),
+			onStageComplete: (stage, summary) => stageSummaries.push(`${stage}:${summary}`),
+			runCmd: (cmd) => {
+				if (cmd[0] === "nmap" && cmd.includes("-sn")) {
+					return Promise.resolve({
+						exitCode: 0,
+						stdout: `<nmaprun>
+							<host><status state="up"/><address addr="127.0.0.100" addrtype="ipv4"/></host>
+							<host><status state="up"/><address addr="127.0.0.1" addrtype="ipv4"/></host>
+						</nmaprun>`,
+						stderr: "",
+						timedOut: false,
+					});
+				}
+				if (cmd[0] === "nmap") {
+					const host = cmd[cmd.length - 1];
+					if (host === "127.0.0.100") {
+						return Promise.resolve({
+							exitCode: 0,
+							stdout: `<nmaprun><host><address addr="127.0.0.100" addrtype="ipv4"/><ports/></host></nmaprun>`,
+							stderr: "",
+							timedOut: false,
+						});
+					}
+					return Promise.resolve({
+						exitCode: 0,
+						stdout: `<nmaprun><host><address addr="127.0.0.1" addrtype="ipv4"/><ports><port protocol="tcp" portid="${server.port}"><state state="open"/><service name="http" product="nginx"/></port><port protocol="tcp" portid="22"><state state="open"/><service name="ssh" product="OpenSSH" version="8.9p1"/></port></ports></host></nmaprun>`,
+						stderr: "",
+						timedOut: false,
+					});
+				}
+				if (cmd[0] === "katana") {
+					return Promise.resolve({
+						exitCode: 0,
+						stdout: JSON.stringify({
+							request: { method: "GET", endpoint: `${baseUrl}/search?q=hello` },
+							response: { status_code: 200 },
+						}),
+						stderr: "",
+						timedOut: false,
+					});
+				}
+				if (cmd[0] === "nuclei" && !cmd.includes("-validate")) {
+					nucleiCmds.push(cmd);
+					if (cmd.includes("network/")) {
+						return Promise.resolve({
+							exitCode: 0,
+							stdout: JSON.stringify({
+								"template-id": "ssh-detect",
+								"info": { name: "OpenSSH Detected", severity: "info", tags: ["network", "ssh"] },
+								"matched-at": "127.0.0.1:22",
+							}),
+							stderr: "",
+							timedOut: false,
+						});
+					}
+				}
+				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+			},
+		});
+
+		expect(stageSummaries.slice(0, 3)).toEqual([
+			"start:Hosts",
+			"done:Hosts:127.0.0.100,127.0.0.1",
+			"start:Recon",
+		]);
+		expect(stageSummaries.some((s) => s.includes("Recon:hosts=1 (skipped=1)"))).toBe(true);
+		expect(nucleiCmds.some((c) => c.join(" ").includes("127.0.0.100"))).toBe(false);
+		expect(result.findings.some((f) => f.status === "Confirmed" && f.endpointUrl.includes("/search"))).toBe(true);
+		expect(result.findings.some((f) => f.endpointUrl === "127.0.0.1:22")).toBe(true);
+
+		const reportMd = await Bun.file(join(outDir, "report.md")).text();
+		expect(reportMd).toContain("## Discovered Hosts");
+		expect(reportMd).toContain("### `127.0.0.1`");
+		expect(reportMd).not.toContain("127.0.0.100");
+
+		const emptyCidrOut = join(TEMP_OUT, "cidr-all-portless");
+		const slash32Events: string[] = [];
+		const emptyResult = await runScanPipeline(
+			{ ...cidrConfig, target: "127.0.0.100/32", targetCidr: undefined, outputDir: emptyCidrOut },
+			{
+				localIps: new Set(),
+				onHostsStart: () => slash32Events.push("start:Hosts"),
+				onHostsDiscovered: () => slash32Events.push("done:Hosts"),
+				onStageStart: (stage) => slash32Events.push(`start:${stage}`),
+				runCmd: (cmd) => {
+					if (cmd[0] === "nmap" && cmd.includes("-sn")) {
+						return Promise.resolve({
+							exitCode: 0,
+							stdout: `<nmaprun><host><status state="up"/><address addr="127.0.0.100" addrtype="ipv4"/></host></nmaprun>`,
+							stderr: "",
+							timedOut: false,
+						});
+					}
+					return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+				},
+			},
+		);
+		expect(slash32Events[0]).toBe("start:Recon");
+		expect(slash32Events).not.toContain("start:Hosts");
+		expect(emptyResult.graph.services).toEqual([]);
+		expect(emptyResult.graph.endpoints).toEqual([]);
+		expect(emptyResult.findings).toEqual([]);
+	});
 });

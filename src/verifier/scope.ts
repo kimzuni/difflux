@@ -4,6 +4,30 @@ import {
 
 
 
+/** Broadest IPv4 CIDR prefix allowed for subnet scans (`/24`, max 256 addresses). */
+export const MIN_ALLOWED_CIDR_PREFIX = 24;
+
+/** Narrowest IPv4 CIDR prefix allowed (`/32`, single host). */
+export const MAX_ALLOWED_CIDR_PREFIX = 32;
+
+const CIDR_LIKE_PATTERN = /^(\d{1,3}(?:\.\d{1,3}){3})\/(-?\d+)$/;
+
+
+
+/** Parsed IPv4 CIDR descriptor returned by `parseIpv4Cidr` and `assertValidScanCidr`. */
+export interface ParsedIpv4Cidr {
+	/** Canonical network CIDR notation (e.g., `"192.168.56.0/24"`). */
+	cidr: string;
+	/** Original IPv4 address portion supplied by the caller. */
+	ip: string;
+	/** Canonical masked network address (e.g., `"192.168.56.0"`). */
+	network: string;
+	/** Prefix length (`0..32`). */
+	prefix: number;
+	/** Total number of IPv4 addresses covered by the block. */
+	hostCount: number;
+}
+
 /** Error thrown when an outbound URL or redirect escapes the authorized `TargetScope`. */
 export class ScopeViolationError extends Error {
 	readonly targetUrl: string;
@@ -28,6 +52,63 @@ function parseIpv4(ip: string): number | null {
 		result = ((result << 8) | octet) >>> 0;
 	}
 	return result;
+}
+
+function formatIpv4(num: number): string {
+	return [
+		(num >>> 24) & 0xff,
+		(num >>> 16) & 0xff,
+		(num >>> 8) & 0xff,
+		num & 0xff,
+	].join(".");
+}
+
+/** Checks whether `raw` looks like a scheme-less IPv4 CIDR notation (`a.b.c.d/prefix`). */
+export function isCidrTargetInput(raw: string): boolean {
+	const trimmed = raw.trim();
+	if (trimmed.includes("://")) return false;
+	const match = CIDR_LIKE_PATTERN.exec(trimmed);
+	return Boolean(match?.[1] && parseIpv4(match[1]) !== null);
+}
+
+/** Parses a scheme-less IPv4 CIDR string (`a.b.c.d/0..32`) into its canonical network representation. */
+export function parseIpv4Cidr(raw: string): ParsedIpv4Cidr | null {
+	const trimmed = raw.trim();
+	const match = CIDR_LIKE_PATTERN.exec(trimmed);
+	if (!match?.[1] || !match[2]) return null;
+
+	const ipNum = parseIpv4(match[1]);
+	const prefix = Number.parseInt(match[2], 10);
+	if (ipNum === null || prefix < 0 || prefix > 32) {
+		return null;
+	}
+
+	const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+	const network = formatIpv4((ipNum & mask) >>> 0);
+	return {
+		cidr: `${network}/${prefix}`,
+		ip: match[1],
+		network,
+		prefix,
+		hostCount: 2 ** (32 - prefix),
+	};
+}
+
+/**
+ * Validates that `raw` is an IPv4 CIDR strictly within `/24` to `/32` (max 256 addresses).
+ * @throws {Error} If the CIDR is malformed or broader than `/24`.
+ */
+export function assertValidScanCidr(raw: string): ParsedIpv4Cidr {
+	const parsed = parseIpv4Cidr(raw);
+	if (!parsed) {
+		throw new Error(`Invalid IPv4 CIDR notation "${raw}" (expected e.g. 192.168.56.0/24)`);
+	}
+	if (parsed.prefix < MIN_ALLOWED_CIDR_PREFIX) {
+		throw new Error(
+			`CIDR prefix /${parsed.prefix} in "${raw}" is too broad; only /${MIN_ALLOWED_CIDR_PREFIX} to /${MAX_ALLOWED_CIDR_PREFIX} subnets (max 256 addresses) are permitted`,
+		);
+	}
+	return parsed;
 }
 
 function normalizeHost(rawHost: string): string {

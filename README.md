@@ -103,7 +103,7 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 
 | Flag                     | Description                                                        | Default                |
 | ------------------------ | ------------------------------------------------------------------ | ---------------------- |
-| `-t, --target <target>`  | Target host, IP, `host:port`, or URL (required)                    | -                      |
+| `-t, --target <target>`  | Target host, IP, `host:port`, URL, or IPv4 CIDR (`/24`–`/32`)      | -                      |
 | `--no-ai`                | Run deterministic mode only (skip LLM calls)                       | `false`                |
 | `--no-fuzz`              | Skip `ffuf` hidden path discovery during recon                     | `false`                |
 | `--wordlist <path>`      | Custom wordlist file path for `ffuf`                               | `wordlists/common.txt` |

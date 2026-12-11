@@ -7,11 +7,13 @@ import {
 import {
 	buildScanConfig,
 	buildTargetScopeFromInput,
+	normalizeTargetInput,
 	normalizeTargetUrl,
 	parseCliArgs,
 } from "@/cli/index.ts";
 import {
 	assertInScope,
+	ScopeViolationError,
 } from "@/verifier/index.ts";
 
 
@@ -43,6 +45,25 @@ describe("CLI config builders", () => {
 		const bareIpConfig = buildScanConfig(parseCliArgs(["scan", "--target", "127.0.0.1"]), {});
 		expect(bareIpConfig.target).toBe("http://127.0.0.1");
 		expect(assertInScope(bareIpConfig.target, bareIpConfig.scope).hostname).toBe("127.0.0.1");
+
+		const normalizedCidr = normalizeTargetInput("192.168.56.114/24");
+		expect(normalizedCidr.kind).toBe("cidr");
+		expect(normalizedCidr.target).toBe("192.168.56.0/24");
+
+		const normalizedPathUrl = normalizeTargetInput("192.168.56.114/secret");
+		expect(normalizedPathUrl).toEqual({
+			kind: "url",
+			target: "http://192.168.56.114/secret",
+			rawTarget: "192.168.56.114/secret",
+		});
+
+		const cidrConfig = buildScanConfig(parseCliArgs(["scan", "--target", "192.168.56.0/24"]), {});
+		expect(cidrConfig.target).toBe("192.168.56.0/24");
+		expect(cidrConfig.targetCidr).toBe("192.168.56.0/24");
+		expect(cidrConfig.scope.allowedHosts).toEqual([]);
+		expect(cidrConfig.scope.allowedCidrs).toEqual(["192.168.56.0/24"]);
+		expect(assertInScope("http://192.168.56.114/secret", cidrConfig.scope).hostname).toBe("192.168.56.114");
+		expect(() => assertInScope("http://192.168.57.1/", cidrConfig.scope)).toThrow(ScopeViolationError);
 	});
 
 	it("builds ScanConfig for both deterministic fallback and AI-hybrid modes", () => {

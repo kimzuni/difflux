@@ -42,6 +42,8 @@ export interface NmapPortConfig {
 /** Normalized runtime configuration for a `difflux` scan or verification run. */
 export interface ScanConfig {
 	target: string;
+	/** Canonical IPv4 CIDR subnet when `--target` specifies a `/24`..`/32` range. */
+	targetCidr?: string;
 	scope: TargetScope;
 	noAi: boolean;
 	outputDir: string;

@@ -7,6 +7,7 @@ import {
 import {
 	buildKatanaSeeds,
 	discoverHttpBaseUrls,
+	runCidrReconStage,
 	runReconStage,
 } from "@/orchestrator/index.ts";
 import {
@@ -202,5 +203,89 @@ describe("recon stage (nmap -> ffuf -> katana)", () => {
 		);
 		expect(katanaZeroArgs).toEqual(["katana", "-jsonl", "-silent", "-u", "http://app.local/"]);
 		expect(zeroPathsRes.warnings).toEqual([]);
+	});
+
+	it("discovers alive hosts in a CIDR subnet, skips portless hosts, and crawls only active HTTP services", async () => {
+		const logs: string[] = [];
+		const katanaTargets: string[] = [];
+		const discoveredHostBatches: string[][] = [];
+		const cidrScope: TargetScope = {
+			rawTarget: "192.168.56.0/24",
+			allowedHosts: [],
+			allowedCidrs: ["192.168.56.0/24"],
+			allowedPorts: [],
+			allowSubdomains: false,
+		};
+
+		const res = await runCidrReconStage(
+			"192.168.56.0/24",
+			makeConfig({ target: "192.168.56.0/24", targetCidr: "192.168.56.0/24", scope: cidrScope, noFuzz: true }),
+			30_000,
+			{
+				localIps: new Set(["192.168.56.1"]),
+				onHostsDiscovered: (hosts) => discoveredHostBatches.push(hosts),
+				debugLog: (stage, message) => logs.push(`[${stage}] ${message}`),
+				runCmd: (cmd) => {
+					if (cmd[0] === "nmap" && cmd.includes("-sn")) {
+						return Promise.resolve({
+							exitCode: 0,
+							stdout: `<nmaprun>
+								<host><status state="up"/><address addr="192.168.56.1" addrtype="ipv4"/></host>
+								<host><status state="up"/><address addr="192.168.56.100" addrtype="ipv4"/></host>
+								<host><status state="up"/><address addr="192.168.56.114" addrtype="ipv4"/></host>
+								<host><status state="up"/><address addr="192.168.56.115" addrtype="ipv4"/></host>
+							</nmaprun>`,
+							stderr: "",
+							timedOut: false,
+						});
+					}
+					if (cmd[0] === "nmap") {
+						const host = cmd[cmd.length - 1];
+						if (host === "192.168.56.100") {
+							return Promise.resolve({
+								exitCode: 0,
+								stdout: `<nmaprun><host><address addr="192.168.56.100" addrtype="ipv4"/><ports/></host></nmaprun>`,
+								stderr: "",
+								timedOut: false,
+							});
+						}
+						if (host === "192.168.56.114") {
+							return Promise.resolve({
+								exitCode: 0,
+								stdout: `<nmaprun><host><address addr="192.168.56.114" addrtype="ipv4"/><ports><port protocol="tcp" portid="80"><state state="open"/><service name="http" product="Apache"/></port></ports></host></nmaprun>`,
+								stderr: "",
+								timedOut: false,
+							});
+						}
+						return Promise.resolve({
+							exitCode: 0,
+							stdout: `<nmaprun><host><address addr="192.168.56.115" addrtype="ipv4"/><ports><port protocol="tcp" portid="22"><state state="open"/><service name="ssh" product="OpenSSH"/></port></ports></host></nmaprun>`,
+							stderr: "",
+							timedOut: false,
+						});
+					}
+					if (cmd[0] === "katana") {
+						katanaTargets.push(...cmd.filter((arg) => arg.startsWith("http")));
+						return Promise.resolve({
+							exitCode: 0,
+							stdout: JSON.stringify({
+								request: { method: "GET", endpoint: "http://192.168.56.114/secret?s=1" },
+								response: { status_code: 200 },
+							}),
+							stderr: "",
+							timedOut: false,
+						});
+					}
+					return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+				},
+			},
+		);
+
+		expect(discoveredHostBatches).toEqual([["192.168.56.100", "192.168.56.114", "192.168.56.115"]]);
+		expect(res.activeHosts).toEqual(["192.168.56.114", "192.168.56.115"]);
+		expect(res.skippedHosts).toEqual(["192.168.56.100"]);
+		expect(res.services).toHaveLength(2);
+		expect(katanaTargets).toEqual(["http://192.168.56.114/"]);
+		expect(logs.some((l) => l.includes("Skipping 192.168.56.100: 0 open ports discovered"))).toBe(true);
 	});
 });

@@ -68,6 +68,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── index.ts          # Public barrel re-exporting scanners
 │   │   ├── ffuf.ts           # Ffuf JSON output parser & bounded hidden-path scanner
 │   │   ├── wordlist.ts       # Local wordlist resolver & remote default wordlist cache
+│   │   ├── nmap-discovery.ts # CIDR alive-host discovery (`nmap -sn -oX -`) & local IP filter
 │   │   ├── nmap-scripts.ts   # Allowlisted safe NSE scripts & `<script>` XML metadata parser
 │   │   ├── nmap.ts           # Nmap XML parser & async scan wrapper
 │   │   ├── katana.ts         # Katana JSONL parser, static asset filter & crawler wrapper
@@ -149,6 +150,12 @@ Keep this directory map synchronized whenever new submodules are added or split:
 - **No Brute-Force:** Never invoke credential brute-force tools or NSE brute-force scripts (`brute` category). Only allow non-destructive configuration and banner/version checks.
 - **Nmap Safe Script Whitelist (`src/scanners/nmap.ts`):** When inspecting non-HTTP ports (e.g., SSH, FTP, SMB), restrict `--script` execution to fast, non-intrusive discovery/configuration scripts (`banner,ssh2-enum-algos,ssh-auth-methods,ftp-anon`).
 - **Nuclei Network Templates (`src/scanners/nuclei.ts`):** Run `nuclei` network/ssl templates (`host:port` targets) against non-HTTP services discovered in `Recon` and merge findings into the final report, while keeping the LLM planner (`src/ai/planner.ts`) and differential HTTP chainer (`src/ai/chainer.ts`) strictly scoped to HTTP(S) endpoints.
+
+### CIDR Subnet Discovery & Host Filtering
+
+- **CIDR Prefix Guard (`src/cli/args.ts`, `src/cli/options.ts`, `src/verifier/scope.ts`):** Accept IPv4 CIDR notation strictly within `/24` to `/32` (max 256 addresses). Reject broader prefixes (`/23` or lower) immediately with a usage error to prevent accidental wide-network scans.
+- **Host Discovery First (`src/scanners/nmap-discovery.ts`):** When `--target` is a CIDR range, run `nmap -sn -oX - <cidr>` first to enumerate alive hosts before executing port scans, excluding local host interfaces.
+- **Skip Portless Hosts (`src/orchestrator/fsm.ts`):** If an alive host yields zero open ports during `Recon` (such as VirtualBox's built-in DHCP server at `.100`), skip `Graph`, `Scan`, `Verify`, and `Compile` stages for that IP so pipeline execution focuses only on active targets.
 
 ## 4. Coding Conventions & Quality Rules
 

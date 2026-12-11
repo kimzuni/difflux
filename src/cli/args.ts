@@ -17,7 +17,9 @@ import {
 	type ParsedCliOptions,
 	parsePortSpec,
 	parsePositiveInt,
+	parseScanTarget,
 	parseTopPorts,
+	parseVerifyTarget,
 	parseWordlistPath,
 	resolveNmapConfig,
 	resolveOutputMode,
@@ -77,7 +79,7 @@ function buildProgram(
 		program
 			.command("scan")
 			.description("Run recon, attack surface graph, scanning, differential verification, and reporting")
-			.requiredOption("-t, --target <target>", "Target host, IP, host:port, or URL")
+			.requiredOption("-t, --target <target>", "Target host, IP, host:port, URL, or IPv4 CIDR (/24-/32)", parseScanTarget)
 			.option("--no-ai", "Run in deterministic heuristic mode without LLM calls")
 			.option("--no-fuzz", "Skip ffuf hidden path discovery during recon")
 			.option("--wordlist <path>", "Custom wordlist file path for ffuf discovery", parseWordlistPath)
@@ -95,7 +97,7 @@ function buildProgram(
 		program
 			.command("verify")
 			.description("Verify a target using a specific Nuclei template or differential probe")
-			.requiredOption("-t, --target <target>", "Target host, IP, host:port, or URL")
+			.requiredOption("-t, --target <target>", "Target host, IP, host:port, or URL", parseVerifyTarget)
 			.option("--template <path>", "Trusted local Nuclei YAML template path"),
 	).action((opts: SharedFlagValues) => {
 		onParsed?.(toOptions("verify", opts));

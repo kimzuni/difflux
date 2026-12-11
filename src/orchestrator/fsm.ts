@@ -30,7 +30,9 @@ import {
 } from "@/utils/index.ts";
 import {
 	assertInScope,
+	assertValidScanCidr,
 	type FetchLike,
+	isCidrTargetInput,
 	runHeuristicVerification,
 } from "@/verifier/index.ts";
 
@@ -41,7 +43,9 @@ import {
 	writeMetricsJson,
 } from "./metrics.ts";
 import {
+	discoverHttpBaseUrls,
 	type ReconDependencies,
+	runCidrReconStage,
 	runReconStage,
 } from "./recon.ts";
 import {
@@ -98,15 +102,14 @@ function deduplicateFindings(findings: VulnerabilityFinding[]): VulnerabilityFin
 	return unique;
 }
 
-/**
- * Runs the full `Recon -> Graph -> Scan -> Verify -> Compile -> Report` FSM pipeline for `config`.
- * Enforces `assertInScope` before starting and degrades gracefully with warnings if individual stages fail.
- */
-export async function runScanPipeline(
-	config: ScanConfig,
-	deps: OrchestratorDependencies = {},
-): Promise<OrchestratorResult> {
-	const targetUrl = assertInScope(config.target, config.scope);
+/** Runs the full `Recon -> Graph -> Scan -> Verify -> Compile -> Report` FSM pipeline for single URLs or `/24`–`/32` CIDRs. */
+export async function runScanPipeline(config: ScanConfig, deps: OrchestratorDependencies = {}): Promise<OrchestratorResult> {
+	const rawCidr = config.targetCidr ?? (isCidrTargetInput(config.target) ? config.target : undefined);
+	const parsedCidr = rawCidr ? assertValidScanCidr(rawCidr) : undefined;
+	const targetCidr = parsedCidr?.cidr;
+	const isSubnetRange = Boolean(parsedCidr && parsedCidr.prefix < 32);
+	const targetUrl = targetCidr ? undefined : assertInScope(config.target, config.scope);
+	const displayTarget = targetCidr ?? targetUrl!.toString();
 	const mode = config.noAi || !config.llm ? "deterministic" : "ai-hybrid";
 	const scannerTimeoutMs = config.scannerTimeoutMs ?? DEFAULT_SCANNER_TIMEOUT_MS;
 	const llmTimeoutMs = config.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
@@ -115,51 +118,63 @@ export async function runScanPipeline(
 	const warnings: string[] = [];
 	const requestHeaders = buildHeadersWithCookies(config);
 
-	const runStage = async <T>(stage: PipelineStage, fn: () => Promise<T>, summarize: (v: T) => string): Promise<T> => {
-		deps.onStageStart?.(stage);
+	const runStage = async <T>(stage: PipelineStage, fn: () => Promise<T>, summarize: (v: T) => string, skipStart = false): Promise<T> => {
+		if (!skipStart) deps.onStageStart?.(stage);
 		const value = await collector.timeStage(stage, fn);
 		deps.onStageComplete?.(stage, summarize(value));
 		return value;
 	};
 
 	const recon = await runStage("Recon", async () => {
-		const res = await runReconStage(targetUrl, config, scannerTimeoutMs, { ...deps, debugLog: log });
+		const res = targetCidr
+			? await runCidrReconStage(targetCidr, config, scannerTimeoutMs, {
+					...deps,
+					debugLog: log,
+					onHostsStart: isSubnetRange ? deps.onHostsStart : undefined,
+					onHostsDiscovered: isSubnetRange ? deps.onHostsDiscovered : undefined,
+					onReconStart: isSubnetRange ? () => deps.onStageStart?.("Recon") : undefined,
+				})
+			: await runReconStage(targetUrl!, config, scannerTimeoutMs, { ...deps, debugLog: log });
 		warnings.push(...res.warnings);
-		return { services: res.services, endpoints: res.endpoints };
-	}, (res) => `services=${res.services.length}, endpoints=${res.endpoints.length}`);
+		return res;
+	}, (res) => (targetCidr
+		? `hosts=${res.activeHosts?.length ?? 0} (skipped=${res.skippedHosts?.length ?? 0}), services=${res.services.length}, endpoints=${res.endpoints.length}`
+		: `services=${res.services.length}, endpoints=${res.endpoints.length}`), isSubnetRange);
 
 	let graph = await runStage("Graph", () => {
-		const endpoints = recon.endpoints.length > 0 ? recon.endpoints : [buildSeedEndpoint(targetUrl.toString())];
-		const built = buildAttackSurfaceGraph({ target: targetUrl.toString(), services: recon.services, endpoints });
+		const endpoints = recon.endpoints.length > 0 || targetCidr
+			? recon.endpoints
+			: [buildSeedEndpoint(targetUrl!.toString())];
+		const built = buildAttackSurfaceGraph({ target: displayTarget, services: recon.services, endpoints });
 		log("Graph", `Built: services=${built.services.length}, endpoints=${built.endpoints.length}, technologies=[${built.technologies.join(", ")}]`);
 		return Promise.resolve(built);
 	}, (built) => `services=${built.services.length}, endpoints=${built.endpoints.length}, tech=${built.technologies.length}`);
 
 	const nucleiFindings = await runStage("Scan", async () => {
-		log("Scan", `Running nuclei against ${targetUrl.toString()} (scannerTimeout=${scannerTimeoutMs}ms)`);
-		const res = await runNucleiScan(targetUrl.toString(), {
-			timeoutMs: scannerTimeoutMs,
-			technologies: graph.technologies,
-			services: graph.services,
-			headers: config.headers,
-			cookies: config.cookies,
-			runCmd: deps.runCmd,
-		});
-		warnings.push(...res.warnings);
-		log("Scan", `Completed HTTP scan: findings=${res.findings.length}, tags=[${res.tags.join(", ")}]`);
-
-		const netRes = await runNucleiNetworkScan(graph.services, {
-			timeoutMs: scannerTimeoutMs,
-			runCmd: deps.runCmd,
-		});
-		warnings.push(...netRes.warnings);
-		if (netRes.findings.length > 0) {
-			log("Scan", `Completed network/ssl scan: findings=${netRes.findings.length}`);
+		const collected: VulnerabilityFinding[] = [];
+		const httpTargets = targetCidr ? discoverHttpBaseUrls(undefined, graph.services, config.scope) : [targetUrl!.toString()];
+		for (const httpTarget of httpTargets) {
+			log("Scan", `Running nuclei against ${httpTarget} (scannerTimeout=${scannerTimeoutMs}ms)`);
+			const res = await runNucleiScan(httpTarget, {
+				timeoutMs: scannerTimeoutMs,
+				technologies: graph.technologies,
+				services: graph.services,
+				headers: config.headers,
+				cookies: config.cookies,
+				runCmd: deps.runCmd,
+			});
+			warnings.push(...res.warnings);
+			collected.push(...res.findings);
+			log("Scan", `Completed HTTP scan for ${httpTarget}: findings=${res.findings.length}, tags=[${res.tags.join(", ")}]`);
 		}
-		return [...res.findings, ...netRes.findings];
+		const netRes = await runNucleiNetworkScan(graph.services, { timeoutMs: scannerTimeoutMs, runCmd: deps.runCmd });
+		warnings.push(...netRes.warnings);
+		if (netRes.findings.length > 0) log("Scan", `Completed network/ssl scan: findings=${netRes.findings.length}`);
+		return [...collected, ...netRes.findings];
 	}, (findings) => `findings=${findings.length}`);
 
 	const allFindings = await runStage("Verify", async () => {
+		if (graph.endpoints.length === 0) return deduplicateFindings(nucleiFindings);
 		const collected: VulnerabilityFinding[] = [];
 		log("Verify", `Running deterministic heuristics across ${graph.endpoints.length} endpoint(s) (timeout=${config.timeoutMs}ms)`);
 		const heuristicRes = await runHeuristicVerification(graph, {
@@ -191,18 +206,10 @@ export async function runScanPipeline(
 			collector.addLlmUsage(aiRes.usage);
 			warnings.push(...aiRes.warnings);
 			collected.push(...aiRes.findings);
-			log(
-				"Verify",
-				`LLM planner completed: hypotheses=${aiRes.hypothesesProposed}, probes=${aiRes.probesExecuted}, `
-				+ `findings=${aiRes.findings.length}, tokens=${aiRes.usage.totalTokens}, fallback=${aiRes.fallbackUsed}`,
-			);
+			log("Verify", `LLM planner completed: hypotheses=${aiRes.hypothesesProposed}, probes=${aiRes.probesExecuted}, findings=${aiRes.findings.length}, tokens=${aiRes.usage.totalTokens}, fallback=${aiRes.fallbackUsed}`);
 		}
 		return deduplicateFindings([...nucleiFindings, ...collected]);
-	}, (findings) => {
-		const confirmed = findings.filter((f) => f.status === "Confirmed").length;
-		const suspected = findings.filter((f) => f.status === "Suspected").length;
-		return `confirmed=${confirmed}, suspected=${suspected}`;
-	});
+	}, (findings) => `confirmed=${findings.filter((f) => f.status === "Confirmed").length}, suspected=${findings.filter((f) => f.status === "Suspected").length}`);
 
 	const templatesDir = join(config.outputDir, "templates");
 	const compiledTemplates = await runStage("Compile", async () => {
@@ -210,10 +217,7 @@ export async function runScanPipeline(
 		for (const finding of allFindings) {
 			if (finding.status !== "Confirmed" || !finding.evidence) continue;
 			try {
-				const written = await writeAndValidateNucleiTemplate(finding, templatesDir, {
-					timeoutMs: config.timeoutMs,
-					runCmd: deps.runCmd,
-				});
+				const written = await writeAndValidateNucleiTemplate(finding, templatesDir, { timeoutMs: config.timeoutMs, runCmd: deps.runCmd });
 				finding.nucleiTemplatePath = written.filePath;
 				compiled.push(written.filePath);
 				warnings.push(...written.validation.warnings);

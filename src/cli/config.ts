@@ -3,10 +3,22 @@ import {
 	type ScanConfig,
 	type TargetScope,
 } from "@/types/index.ts";
+import {
+	assertValidScanCidr,
+	isCidrTargetInput,
+	type ParsedIpv4Cidr,
+} from "@/verifier/index.ts";
 
 import {
 	type ParsedCliOptions,
 } from "./options.ts";
+
+
+
+/** Normalized target descriptor distinguishing a single host/URL from an IPv4 CIDR subnet. */
+export type NormalizedTarget =
+	| { kind: "url"; target: string; rawTarget: string }
+	| { kind: "cidr"; target: string; rawTarget: string; cidr: ParsedIpv4Cidr };
 
 
 
@@ -17,11 +29,35 @@ export function normalizeTargetUrl(rawTarget: string): string {
 }
 
 /**
- * Derives a strict `TargetScope` locked to the hostname and optional explicit port of `rawTarget`.
- * @throws {TypeError} If `rawTarget` cannot be parsed as a valid URL.
+ * Classifies and normalizes `rawTarget` as either a validated IPv4 CIDR (`/24`..`/32`) or a single HTTP(S) URL.
+ * @throws {Error} If a CIDR input is malformed or broader than `/24`.
+ */
+export function normalizeTargetInput(rawTarget: string): NormalizedTarget {
+	const trimmed = rawTarget.trim();
+	if (isCidrTargetInput(trimmed)) {
+		const cidr = assertValidScanCidr(trimmed);
+		return { kind: "cidr", target: cidr.cidr, rawTarget: trimmed, cidr };
+	}
+	return { kind: "url", target: normalizeTargetUrl(trimmed), rawTarget: trimmed };
+}
+
+/**
+ * Derives a strict `TargetScope` locked to the CIDR subnet or hostname and optional explicit port of `rawTarget`.
+ * @throws {TypeError | Error} If `rawTarget` is an invalid URL or disallowed CIDR prefix.
  */
 export function buildTargetScopeFromInput(rawTarget: string): TargetScope {
-	const parsed = new URL(normalizeTargetUrl(rawTarget));
+	const normalized = normalizeTargetInput(rawTarget);
+	if (normalized.kind === "cidr") {
+		return {
+			rawTarget,
+			allowedHosts: [],
+			allowedCidrs: [normalized.cidr.cidr],
+			allowedPorts: [],
+			allowSubdomains: false,
+		};
+	}
+
+	const parsed = new URL(normalized.target);
 	const hostname = parsed.hostname.toLowerCase();
 	const explicitPort = parsed.port ? Number.parseInt(parsed.port, 10) : undefined;
 
@@ -46,6 +82,7 @@ export function buildScanConfig(
 		throw new Error("Target is required to build ScanConfig");
 	}
 
+	const normalized = normalizeTargetInput(options.target);
 	const baseUrl = env.LLM_BASE_URL?.trim();
 	const apiKey = env.LLM_API_KEY?.trim();
 	const model = env.LLM_MODEL?.trim() ?? "gpt-4o-mini";
@@ -55,7 +92,8 @@ export function buildScanConfig(
 		: undefined;
 
 	return {
-		target: normalizeTargetUrl(options.target),
+		target: normalized.target,
+		...(normalized.kind === "cidr" ? { targetCidr: normalized.cidr.cidr } : {}),
 		scope: buildTargetScopeFromInput(options.target),
 		noAi: options.noAi || llm === undefined,
 		noFuzz: options.noFuzz === true,

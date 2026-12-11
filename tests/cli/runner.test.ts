@@ -139,13 +139,18 @@ describe("CLI runner", () => {
 				spinnerIntervalMs: 10,
 				writeOut: (chunk) => writes.push(chunk),
 				runScanFn: async (_cfg, deps) => {
+					deps?.onHostsStart?.();
 					await Bun.sleep(25);
+					deps?.onHostsDiscovered?.(["192.168.56.100", "192.168.56.114"]);
 					deps?.onStageStart?.("Recon");
-					deps?.onStageComplete?.("Recon", "services=1, endpoints=0");
+					deps?.onStageComplete?.("Recon", "hosts=1 (skipped=1), services=1, endpoints=0");
 					return createMockScanResult();
 				},
 			});
 			expect(scanTty).toBe(0);
+			expect(writes[0]).toBe("- Hosts   running...");
+			expect(writes.some((w) => w.includes("\\ Hosts   running...") || w.includes("| Hosts   running..."))).toBe(true);
+			expect(writes.some((w) => w.startsWith("\r\x1b[2K") && /^✔ Hosts {3}192\.168\.56\.100, 192\.168\.56\.114 \(2 alive\) \(\d+(?:\.\d)?m?s\)\n$/.test(w.slice(5)))).toBe(true);
 			expect(writes).toContain("- Recon   running...");
 			expect(writes.some((w) => w.startsWith("\r\x1b[2K") && /^✔ Recon {3}hosts=1 \(skipped=1\), services=1, endpoints=0 \(\d+(?:\.\d)?m?s\)\n$/.test(w.slice(5)))).toBe(true);
 			expect(logs.some((l) => l.includes("8080/tcp http"))).toBe(true);
@@ -170,15 +175,19 @@ describe("CLI runner", () => {
 				isTTY: false,
 				writeOut: (chunk) => writes.push(chunk),
 				runScanFn: (_cfg, deps) => {
+					deps?.onHostsStart?.();
+					deps?.onHostsDiscovered?.([]);
 					deps?.onStageStart?.("Recon");
 					deps?.onStageComplete?.("Recon", "services=1, endpoints=0");
 					return Promise.resolve(createMockScanResult());
 				},
 			});
 			expect(scanNonTty).toBe(0);
-			expect(writes).toHaveLength(2);
-			expect(writes[1]).toBe("- Recon   running...\n");
-			expect(writes[2]).toMatch(/^✔ Recon {3}services=1, endpoints=0 \(\d+(?:\.\d)?m?s\)\n$/);
+			expect(writes).toHaveLength(4);
+			expect(writes[0]).toBe("- Hosts   running...\n");
+			expect(writes[1]).toMatch(/^✔ Hosts {3}none \(0 alive\) \(\d+(?:\.\d)?m?s\)\n$/);
+			expect(writes[2]).toBe("- Recon   running...\n");
+			expect(writes[3]).toMatch(/^✔ Recon {3}services=1, endpoints=0 \(\d+(?:\.\d)?m?s\)\n$/);
 
 			logs.length = 0;
 			warns.length = 0;

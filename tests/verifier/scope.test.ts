@@ -10,7 +10,10 @@ import {
 import {
 	assertInScope,
 	assertRedirectInScope,
+	assertValidScanCidr,
+	isCidrTargetInput,
 	isIpInCidr,
+	parseIpv4Cidr,
 	ScopeViolationError,
 } from "@/verifier/index.ts";
 
@@ -72,5 +75,32 @@ describe("assertInScope", () => {
 		expect(isIpInCidr("::ffff:10.0.0.42", "10.0.0.0/24")).toBe(true);
 		expect(() => assertInScope("not-a-valid-url", strictScope)).toThrow(ScopeViolationError);
 		expect(() => assertRedirectInScope("not-a-valid-base", "/next", strictScope)).toThrow(ScopeViolationError);
+	});
+
+	it("parses IPv4 CIDR notation and strictly enforces /24 to /32 prefix bounds", () => {
+		expect(isCidrTargetInput("192.168.56.0/24")).toBe(true);
+		expect(isCidrTargetInput("192.168.56.0/23")).toBe(true);
+		expect(isCidrTargetInput("192.168.56.0/-1")).toBe(true);
+		expect(isCidrTargetInput("http://192.168.56.0/24")).toBe(false);
+		expect(isCidrTargetInput("192.168.56.114/secret")).toBe(false);
+		expect(isCidrTargetInput("example.com/24")).toBe(false);
+
+		expect(parseIpv4Cidr("192.168.56.114/24")).toEqual({
+			cidr: "192.168.56.0/24",
+			ip: "192.168.56.114",
+			network: "192.168.56.0",
+			prefix: 24,
+			hostCount: 256,
+		});
+		expect(parseIpv4Cidr("10.0.0.1/0")?.network).toBe("0.0.0.0");
+		expect(parseIpv4Cidr("192.168.56.0/33")).toBeNull();
+		expect(parseIpv4Cidr("invalid")).toBeNull();
+
+		expect(assertValidScanCidr("192.168.56.0/24").hostCount).toBe(256);
+		expect(assertValidScanCidr("192.168.56.114/32").cidr).toBe("192.168.56.114/32");
+		expect(() => assertValidScanCidr("192.168.56.0/23")).toThrow(/too broad/i);
+		expect(() => assertValidScanCidr("10.0.0.0/8")).toThrow(/too broad/i);
+		expect(() => assertValidScanCidr("192.168.56.0/33")).toThrow(/Invalid IPv4 CIDR/);
+		expect(() => assertValidScanCidr("192.168.56.0/-1")).toThrow(/Invalid IPv4 CIDR/);
 	});
 });

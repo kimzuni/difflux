@@ -13,6 +13,9 @@ import {
 	createChalk,
 	shouldUseColor,
 } from "@/utils/index.ts";
+import {
+	isCidrTargetInput,
+} from "@/verifier/index.ts";
 
 import {
 	type DisplayEndpointGroup,
@@ -164,17 +167,37 @@ export function renderTerminalTree(
 
 	const assignedEndpoints = new Set<string>();
 	const rootChildren: TreeNode[] = [];
-
-	for (const service of graph.services) {
+	const buildServiceNode = (service: ServiceNode): TreeNode => {
 		const serviceEndpoints = graph.endpoints.filter((ep) => matchesService(service, ep));
 		for (const ep of serviceEndpoints) {
 			assignedEndpoints.add(ep.id);
 		}
 		const grouped = groupEndpointsForDisplay(serviceEndpoints, byEndpointId);
-		rootChildren.push({
+		return {
 			label: formatServiceLabel(c, service),
 			children: grouped.map((group) => formatEndpointGroupNode(c, group)),
-		});
+		};
+	};
+
+	const servicesByHost = new Map<string, ServiceNode[]>();
+	for (const service of graph.services) {
+		const list = servicesByHost.get(service.host) ?? [];
+		list.push(service);
+		servicesByHost.set(service.host, list);
+	}
+	const groupByHost = servicesByHost.size > 1 || (isCidrTargetInput(graph.target) && servicesByHost.size > 0);
+
+	if (groupByHost) {
+		for (const [host, hostServices] of servicesByHost.entries()) {
+			rootChildren.push({
+				label: c.bold(host),
+				children: hostServices.map(buildServiceNode),
+			});
+		}
+	} else {
+		for (const service of graph.services) {
+			rootChildren.push(buildServiceNode(service));
+		}
 	}
 
 	const unassignedEndpoints = graph.endpoints.filter((ep) => !assignedEndpoints.has(ep.id));

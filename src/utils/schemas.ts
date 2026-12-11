@@ -70,6 +70,7 @@ export const NmapPortConfigSchema: z.ZodType<NmapPortConfig> = z.object({
 /** Zod schema validating `ScanConfig` with positive concurrency and timeout constraints. */
 export const ScanConfigSchema: z.ZodType<ScanConfig> = z.object({
 	target: nonEmptyString,
+	targetCidr: nonEmptyString.optional(),
 	scope: TargetScopeSchema,
 	noAi: z.boolean(),
 	outputDir: nonEmptyString,
