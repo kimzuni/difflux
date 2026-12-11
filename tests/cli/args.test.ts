@@ -89,6 +89,10 @@ describe("CLI argument parsing", () => {
 		expect(doctorParsed.command).toBe("doctor");
 		expect(doctorParsed.timeoutMs).toBe(3000);
 
+		const modelsParsed = parseCliArgs(["models", "--timeout", "4000"]);
+		expect(modelsParsed.command).toBe("models");
+		expect(modelsParsed.timeoutMs).toBe(4000);
+
 		expect(parseCliArgs([]).command).toBe("help");
 		expect(parseCliArgs(["--help"]).command).toBe("help");
 		expect(parseCliArgs(["help"]).command).toBe("help");
@@ -108,14 +112,21 @@ describe("CLI argument parsing", () => {
 		expect(doctorHelp.helpText).toContain("--timeout");
 		expect(doctorHelp.helpText).not.toContain("--no-ai");
 
+		const modelsHelp = parseCliArgs(["models", "--help"]);
+		expect(modelsHelp.command).toBe("help");
+		expect(modelsHelp.helpText).toContain("--timeout");
+
 		expect(parseCliArgs(["--version"]).command).toBe("version");
 		expect(getUsageText()).toContain("difflux");
 		expect(getUsageText("scan")).toContain("--full-ports");
+		expect(getUsageText("models")).toContain("--timeout");
 	});
 
 	it("throws on missing target, unknown flags, invalid numbers, or malformed headers", () => {
 		expect(() => parseCliArgs(["scan"])).toThrow("--target");
 		expect(() => parseCliArgs(["unknown"])).toThrow(/unknown command/i);
+		expect(() => parseCliArgs(["--models"])).toThrow(/unknown option/i);
+		expect(() => parseCliArgs(["doctor", "--models"])).toThrow(/unknown option/i);
 		expect(() => parseCliArgs(["doctor", "--bad-flag"])).toThrow(/unknown option/i);
 		expect(() => parseCliArgs(["doctor", "--no-ai"])).toThrow(/unknown option/i);
 		expect(() => parseCliArgs(["doctor", "--output", "./out"])).toThrow(/unknown option/i);

@@ -171,7 +171,7 @@ function buildProgram(
 			writeErr: () => undefined,
 		});
 
-	const toOptions = (command: "scan" | "verify" | "doctor", opts: SharedFlagValues): ParsedCliOptions => ({
+	const toOptions = (command: "scan" | "verify" | "doctor" | "models", opts: SharedFlagValues): ParsedCliOptions => ({
 		command,
 		target: opts.target,
 		noAi: opts.ai === false,
@@ -217,11 +217,19 @@ function buildProgram(
 			onParsed?.(toOptions("doctor", opts));
 		});
 
+	program
+		.command("models")
+		.description("List available models from the configured LLM endpoint")
+		.option("--timeout <ms>", "Request timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS)
+		.action((opts: SharedFlagValues) => {
+			onParsed?.(toOptions("models", opts));
+		});
+
 	return program;
 }
 
 /** Formats the CLI help text for the root program or a specific subcommand. */
-export function getUsageText(subcommand?: "scan" | "verify" | "doctor"): string {
+export function getUsageText(subcommand?: "scan" | "verify" | "doctor" | "models"): string {
 	const program = buildProgram();
 	if (subcommand) {
 		const cmd = program.commands.find((c) => c.name() === subcommand);

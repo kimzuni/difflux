@@ -81,6 +81,24 @@ describe("doctor command", () => {
 		expect(netErr.llm.message).toContain("ECONNREFUSED");
 	});
 
+	it("delegates model listing to models helper and renders it in report", async () => {
+		const report = await runDoctor(2000, {
+			which: (bin) => `/usr/bin/${bin}`,
+			getBinaryVersion: (bin) => Promise.resolve(`${bin} 1.0.0`),
+			fetchFn: () => Promise.resolve(new Response(JSON.stringify({
+				data: [{ id: "qwen2.5:14b" }, { id: "llama3.1:latest" }],
+			}), { status: 200 })),
+			env: {
+				LLM_BASE_URL: "http://localhost:11434",
+				LLM_MODEL: "llama3.1:latest",
+			},
+		});
+
+		const text = Bun.stripANSI(formatDoctorReport(report));
+		expect(text).toContain("Models:");
+		expect(text).toContain("* llama3.1:latest (selected)");
+	});
+
 	it("exercises real defaultGetBinaryVersion path via runDoctor", async () => {
 		const nmapPath = Bun.which("nmap");
 		const report = await runDoctor(2000, {

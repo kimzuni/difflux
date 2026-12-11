@@ -8,6 +8,11 @@ import {
 import {
 	DIFFLUX_VERSION,
 } from "./args.ts";
+import {
+	fetchLlmModels,
+	formatLlmModelsSection,
+	type LLMCheckResult,
+} from "./models.ts";
 
 
 
@@ -18,16 +23,6 @@ export interface BinaryCheckResult {
 	path?: string;
 	version?: string;
 	error?: string;
-}
-
-/** Connectivity check result for the configured OpenAI-compatible LLM endpoint. */
-export interface LLMCheckResult {
-	configured: boolean;
-	reachable: boolean;
-	baseUrl?: string;
-	model?: string;
-	statusCode?: number;
-	message: string;
 }
 
 /** Aggregated environment diagnostics produced by `runDoctor`. */
@@ -45,6 +40,8 @@ export interface DoctorDependencies {
 	env?: Record<string, string | undefined>;
 }
 
+
+
 const REQUIRED_BINARIES = ["nmap", "katana", "nuclei"] as const;
 
 async function defaultGetBinaryVersion(binary: string, timeoutMs: number): Promise<string | undefined> {
@@ -55,13 +52,8 @@ async function defaultGetBinaryVersion(binary: string, timeoutMs: number): Promi
 	return firstLine?.trim();
 }
 
-function buildModelsEndpoint(baseUrl: string): string {
-	const trimmed = baseUrl.replace(/\/+$/, "");
-	return trimmed.endsWith("/v1") ? `${trimmed}/models` : `${trimmed}/v1/models`;
-}
-
 /**
- * Probes local `nmap`, `katana`, and `nuclei` binaries plus `LLM_BASE_URL` reachability.
+ * Probes local `nmap`, `katana`, and `nuclei` binaries plus `LLM_BASE_URL` reachability and models.
  * @param timeoutMs Per-check timeout in milliseconds.
  */
 export async function runDoctor(
@@ -70,8 +62,6 @@ export async function runDoctor(
 ): Promise<DoctorReport> {
 	const whichFn = deps.which ?? Bun.which.bind(Bun);
 	const versionFn = deps.getBinaryVersion ?? defaultGetBinaryVersion;
-	const fetchFn = deps.fetchFn ?? fetch;
-	const env = deps.env ?? process.env;
 
 	const binaries: BinaryCheckResult[] = [];
 	for (const name of REQUIRED_BINARIES) {
@@ -94,51 +84,10 @@ export async function runDoctor(
 		}
 	}
 
-	const baseUrl = env.LLM_BASE_URL?.trim();
-	const apiKey = env.LLM_API_KEY?.trim();
-	const model = env.LLM_MODEL?.trim();
-
-	let llm: LLMCheckResult;
-	if (!baseUrl) {
-		llm = {
-			configured: false,
-			reachable: false,
-			model,
-			message: "LLM_BASE_URL is not set (will fall back to deterministic --no-ai mode)",
-		};
-	} else {
-		const endpoint = buildModelsEndpoint(baseUrl);
-		const headers: Record<string, string> = {};
-		if (apiKey) {
-			headers.Authorization = `Bearer ${apiKey}`;
-		}
-
-		try {
-			const response = await fetchFn(endpoint, {
-				method: "GET",
-				headers,
-				signal: AbortSignal.timeout(timeoutMs),
-			});
-			llm = {
-				configured: true,
-				reachable: response.ok,
-				baseUrl,
-				model,
-				statusCode: response.status,
-				message: response.ok
-					? `Reachable (${endpoint} -> HTTP ${response.status})`
-					: `Endpoint responded with HTTP ${response.status} (${endpoint})`,
-			};
-		} catch (error) {
-			llm = {
-				configured: true,
-				reachable: false,
-				baseUrl,
-				model,
-				message: `Connection failed (${endpoint}): ${getErrorMessage(error)}`,
-			};
-		}
-	}
+	const llm = await fetchLlmModels(timeoutMs, {
+		fetchFn: deps.fetchFn,
+		env: deps.env,
+	});
 
 	return {
 		binaries,
@@ -169,8 +118,8 @@ export function formatDoctorReport(report: DoctorReport): string {
 	if (!report.llm.configured) {
 		lines.push(`  ${chalk.cyan("[INFO]")} ${report.llm.message}`);
 	} else if (report.llm.reachable) {
-		const modelInfo = report.llm.model ? ` | model=${report.llm.model}` : "";
-		lines.push(`  ${chalk.green("[OK]")}   ${report.llm.message}${modelInfo}`);
+		lines.push(`  ${chalk.green("[OK]")}   ${report.llm.message}`);
+		lines.push(...formatLlmModelsSection(report.llm, "  "));
 	} else {
 		lines.push(`  ${chalk.yellow("[WARN]")} ${report.llm.message}`);
 	}

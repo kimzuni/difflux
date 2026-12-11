@@ -41,6 +41,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── args.ts           # Subcommand/flag parsing & usage text
 │   │   ├── config.ts         # TargetScope & ScanConfig builders
 │   │   ├── doctor.ts         # External scanner & LLM connectivity diagnostics
+│   │   ├── models.ts         # LLM `/v1/models` fetcher & model list formatter
 │   │   └── runner.ts         # Subcommand routing (`runCli`)
 │   ├── types/                # Domain interfaces split by concern + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting domain types

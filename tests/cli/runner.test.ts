@@ -11,9 +11,28 @@ import {
 
 
 describe("CLI runner", () => {
-	it("routes help, version, and invalid commands with expected exit codes", async () => {
+	it("routes help, version, models, and invalid commands with expected exit codes", async () => {
 		expect(await runCli(["--help"])).toBe(0);
 		expect(await runCli(["--version"])).toBe(0);
+		expect(await runCli(["models"], {
+			fetchLlmModelsFn: () => Promise.resolve({
+				configured: true,
+				reachable: true,
+				baseUrl: "http://localhost:11434",
+				model: "llama3",
+				availableModels: ["llama3"],
+				statusCode: 200,
+				message: "Reachable",
+			}),
+		})).toBe(0);
+		expect(await runCli(["models"], {
+			fetchLlmModelsFn: () => Promise.resolve({
+				configured: true,
+				reachable: false,
+				baseUrl: "http://localhost:11434",
+				message: "Connection failed",
+			}),
+		})).toBe(1);
 		expect(await runCli(["unknown-cmd"])).toBe(1);
 	});
 

@@ -20,12 +20,17 @@ import {
 	formatDoctorReport,
 	runDoctor,
 } from "./doctor.ts";
+import {
+	fetchLlmModels,
+	formatModelsOutput,
+} from "./models.ts";
 
 
 
 /** Optional handler overrides for testing `runCli` subcommand routing without spawning external tools. */
 export interface CliRunnerDependencies {
 	runDoctorFn?: typeof runDoctor;
+	fetchLlmModelsFn?: typeof fetchLlmModels;
 	runScanFn?: typeof runScanPipeline;
 	runVerifyFn?: typeof runVerifyPipeline;
 }
@@ -38,6 +43,7 @@ export interface CliRunnerDependencies {
  */
 export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): Promise<number> {
 	const doctorFn = deps.runDoctorFn ?? runDoctor;
+	const modelsFn = deps.fetchLlmModelsFn ?? fetchLlmModels;
 	const scanFn = deps.runScanFn ?? runScanPipeline;
 	const verifyFn = deps.runVerifyFn ?? runVerifyPipeline;
 
@@ -55,6 +61,11 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 				const report = await doctorFn(options.timeoutMs);
 				console.log(formatDoctorReport(report));
 				return report.allBinariesAvailable ? 0 : 1;
+			}
+			case "models": {
+				const llm = await modelsFn(options.timeoutMs);
+				console.log(formatModelsOutput(llm));
+				return llm.configured && !llm.reachable ? 1 : 0;
 			}
 			case "scan": {
 				const config = buildScanConfig(options);

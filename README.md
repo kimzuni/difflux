@@ -126,7 +126,8 @@ difflux-output/
   + `katana`
   + `nuclei`
 
-Run `bun run dev:doctor` to check installed binaries and `LLM_BASE_URL` connectivity.
+Run `bun run dev:doctor` to check installed binaries and `LLM_BASE_URL` connectivity, or `bun run dev -- models` to
+list models served by the configured LLM endpoint.
 
 ## Development
 

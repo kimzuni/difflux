@@ -124,7 +124,8 @@ difflux-output/
   + `katana`
   + `nuclei`
 
-`bun run dev:doctor`를 실행하면 바이너리 설치 여부와 `LLM_BASE_URL` 연결 상태를 바로 확인할 수 있습니다.
+`bun run dev:doctor`로 바이너리 설치 여부와 `LLM_BASE_URL` 연결 상태를 확인할 수 있고, `bun run dev -- models`로
+연결된 서버의 모델 목록만 출력할 수 있습니다.
 
 ## 개발 명령어
 
