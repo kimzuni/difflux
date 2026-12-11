@@ -105,6 +105,11 @@ bun run dev -- scan --use-cache
 
 # Recon과 Nuclei 모두 생략 후 Verify(휴리스틱·LLM) -> Compile -> Report만 단독 실행
 bun run dev -- verify --graph ./difflux-output/graph.json
+
+# 스캔 없이 저장된 graph.json + report.json으로 최종 터미널 트리 재출력 / 이력 조회 / 비교
+bun run dev -- report --show-all
+bun run dev -- report --list
+bun run dev -- report --diff <이전-run-id>
 ```
 
 `--use-cache` 또는 `--graph` 지정 시 `--target`을 생략하면 `graph.json`의 타겟으로 `TargetScope`를 자동
@@ -168,6 +173,17 @@ bun run dev -- verify --graph ./difflux-output/graph.json
 | `--no-color`             | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)  | `false`               |
 | `--show-all`             | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력   | `false`               |
 
+#### `report`
+
+| 옵션                 | 설명                                                          | 기본값             |
+| -------------------- | ------------------------------------------------------------- | ------------------ |
+| `[run]`              | 과거 실행 ID (`history/<id>`) 또는 디렉터리 경로 (위치 인자)  | `latest`           |
+| `-o, --output <dir>` | `graph.json`, `report.json`, `history/`가 저장된 디렉터리     | `./difflux-output` |
+| `--list`             | `<output>/history/`에 백업된 스캔 이력 목록 출력              | `false`            |
+| `--diff <runs...>`   | 두 실행 결과 비교 (`<prev> [curr]`, `curr` 생략 시 최신 비교) | -                  |
+| `--show-all`         | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력       | `false`            |
+| `--no-color`         | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)      | `false`            |
+
 #### `doctor`
 
 | 옵션             | 설명               | 기본값  |
@@ -222,6 +238,7 @@ difflux-output/
 ├── report.md                # 심각도순 리포트, 차분 근거, 재현용 curl, 대응 방안
 ├── report.json              # 자동화 연동용 JSON 리포트
 ├── metrics.json             # 단계별 소요 시간, 프로브·가설 수, 토큰 사용량, 오탐 통계
+├── history/                 # 실행별 자동 백업 (<target>_<YYYYMMDD-HHmmss>/)
 └── templates/
     └── difflux-*.yaml       # Confirmed 결과에서 생성·검증된 Nuclei v3 템플릿
 ```

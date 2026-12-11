@@ -44,7 +44,7 @@ export const DEFAULT_TOP_PORTS = 1_000;
 
 
 /** Top-level subcommands accepted by the CLI. */
-export type CliCommand = "scan" | "verify" | "doctor" | "models" | "help" | "version";
+export type CliCommand = "scan" | "verify" | "report" | "doctor" | "models" | "help" | "version";
 
 /** Parsed command and normalized flag values from `process.argv`. */
 export interface ParsedCliOptions {
@@ -70,6 +70,9 @@ export interface ParsedCliOptions {
 	templatePath?: string;
 	useCachePath?: string;
 	graphPath?: string;
+	reportRun?: string;
+	reportList?: boolean;
+	reportDiff?: string[];
 	helpText?: string;
 }
 
@@ -97,6 +100,8 @@ export interface SharedFlagValues {
 	template?: string;
 	useCache?: boolean | string;
 	graph?: boolean | string;
+	list?: boolean;
+	diff?: string[];
 }
 
 
@@ -135,18 +140,14 @@ export function parsePositiveInt(raw: string): number {
 /** Parses a valid TCP port count (`1..65535`) for `--top-ports`. */
 export function parseTopPorts(raw: string): number {
 	const parsed = parsePositiveInt(raw);
-	if (parsed > 65_535) {
-		throw new InvalidArgumentError(`Expected port count between 1 and 65535, received "${raw}"`);
-	}
+	if (parsed > 65_535) throw new InvalidArgumentError(`Expected port count between 1 and 65535, received "${raw}"`);
 	return parsed;
 }
 
 /** Validates an explicit `--ports` specification and rejects flag-like prefixes. */
 export function parsePortSpec(raw: string): string {
 	const trimmed = raw.trim();
-	if (trimmed.length === 0 || trimmed.startsWith("-")) {
-		throw new InvalidArgumentError(`Invalid --ports specification "${raw}"`);
-	}
+	if (trimmed.length === 0 || trimmed.startsWith("-")) throw new InvalidArgumentError(`Invalid --ports specification "${raw}"`);
 	return trimmed;
 }
 

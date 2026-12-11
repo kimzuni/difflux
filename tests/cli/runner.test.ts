@@ -23,6 +23,9 @@ import {
 	writeAttackSurfaceGraph,
 } from "@/graph/index.ts";
 import {
+	writeScanReports,
+} from "@/reporter/index.ts";
+import {
 	type OrchestratorResult,
 	type VerifyPipelineResult,
 } from "@/orchestrator/index.ts";
@@ -300,6 +303,25 @@ describe("CLI runner", () => {
 
 				const mismatchExit = await runCli(["scan", "--use-cache", graphPath, "-t", "http://10.0.0.99", "--no-ai"], {});
 				expect(mismatchExit).toBe(1);
+
+				const mockScan = createMockScanResult();
+				const written = await writeScanReports({ graph: mockScan.graph, findings: mockScan.findings, metrics: mockScan.metrics, warnings: mockScan.warnings }, graphDir);
+				const archivedRunId = written.archiveDir.split("/").pop()!;
+				logs.length = 0;
+				const reportExit = await runCli(["report", "-o", graphDir, "--show-all", "--no-color"], {});
+				expect(reportExit).toBe(0);
+				expect(logs.some((l) => l.includes("8080/tcp"))).toBe(true);
+				expect(logs.some((l) => l.includes("[DONE] Confirmed=0"))).toBe(true);
+
+				logs.length = 0;
+				const listExit = await runCli(["report", "--list", "-o", graphDir, "--no-color"], {});
+				expect(listExit).toBe(0);
+				expect(logs.some((l) => l.includes(archivedRunId))).toBe(true);
+
+				logs.length = 0;
+				const diffExit = await runCli(["report", "--diff", archivedRunId, "-o", graphDir, "--no-color"], {});
+				expect(diffExit).toBe(0);
+				expect(logs.some((l) => l.includes(`Diff: ${archivedRunId} -> latest`))).toBe(true);
 			} finally {
 				await rm(graphDir, { recursive: true, force: true });
 			}

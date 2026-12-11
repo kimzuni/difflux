@@ -63,7 +63,7 @@ function buildProgram(
 			writeErr: () => undefined,
 		});
 
-	const toOptions = (command: "scan" | "verify" | "doctor" | "models", opts: SharedFlagValues): ParsedCliOptions => {
+	const toOptions = (command: "scan" | "verify" | "report" | "doctor" | "models", opts: SharedFlagValues): ParsedCliOptions => {
 		const outputDir = opts.output ?? DEFAULT_OUTPUT_DIR;
 		return {
 			command,
@@ -85,6 +85,8 @@ function buildProgram(
 			templatePath: opts.template,
 			useCachePath: resolveGraphPath(opts.useCache, outputDir),
 			graphPath: resolveGraphPath(opts.graph, outputDir),
+			reportList: opts.list === true,
+			reportDiff: opts.diff,
 		};
 	};
 
@@ -131,6 +133,25 @@ function buildProgram(
 	});
 
 	program
+		.command("report")
+		.description("Re-render saved reports, list archived history runs, or diff two runs without scanning")
+		.argument("[run]", "Archived run ID (from history/) or directory path (default: latest)")
+		.option("-o, --output <dir>", "Output directory containing graph.json, report.json, and history/", DEFAULT_OUTPUT_DIR)
+		.option("--list", "List archived scan runs under <output>/history/")
+		.option("--diff <runs...>", "Compare two runs (<prev> [curr]; defaults curr to latest)")
+		.option("--show-all", "Show all discovered services and endpoints in terminal tree")
+		.option("--no-color", "Disable ANSI color output")
+		.action((run: string | undefined, opts: SharedFlagValues) => {
+			if (opts.list && opts.diff) {
+				throw new InvalidArgumentError("Options --list and --diff are mutually exclusive");
+			}
+			if (opts.diff && opts.diff.length > 2) {
+				throw new InvalidArgumentError("Option --diff accepts at most two run identifiers (<prev> [curr])");
+			}
+			onParsed?.({ ...toOptions("report", opts), reportRun: run });
+		});
+
+	program
 		.command("doctor")
 		.description("Check local scanner binaries (nmap, ffuf, katana, nuclei) and LLM endpoint connectivity")
 		.option("--timeout <ms>", "Check timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS)
@@ -150,7 +171,7 @@ function buildProgram(
 }
 
 /** Formats the CLI help text for the root program or a specific subcommand. */
-export function getUsageText(subcommand?: "scan" | "verify" | "doctor" | "models"): string {
+export function getUsageText(subcommand?: "scan" | "verify" | "report" | "doctor" | "models"): string {
 	const program = buildProgram();
 	if (subcommand) {
 		const cmd = program.commands.find((c) => c.name() === subcommand);

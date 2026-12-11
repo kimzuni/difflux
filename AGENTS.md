@@ -103,6 +103,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │       ├── index.ts          # Public barrel re-exporting reporter modules
 │       ├── endpoint-group.ts # Identical-result endpoint path grouping & diff formatter
 │       ├── finding-map.ts    # Endpoint, service (`host:port`), and host finding mapper
+│       ├── history.ts        # Archived run listing, resolution, and report diff renderer
 │       ├── markdown.ts       # Severity-sorted report.md renderer
 │       ├── terminal.ts       # Pure Unicode tree & stage progress renderer
 │       └── writer.ts         # report.md & report.json disk writer

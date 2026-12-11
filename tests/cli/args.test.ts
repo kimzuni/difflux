@@ -149,6 +149,19 @@ describe("CLI argument parsing", () => {
 		const verifyGraphDefault = parseCliArgs(["verify", "--graph"]);
 		expect(verifyGraphDefault.graphPath).toBe("difflux-output/graph.json");
 
+		const reportParsed = parseCliArgs(["report", "run_1", "-o", "./saved", "--show-all", "--no-color"]);
+		expect(reportParsed.command).toBe("report");
+		expect(reportParsed.reportRun).toBe("run_1");
+		expect(reportParsed.outputDir).toBe("./saved");
+		expect(reportParsed.showAll).toBe(true);
+		expect(reportParsed.noColor).toBe(true);
+
+		const reportList = parseCliArgs(["report", "--list"]);
+		expect(reportList.reportList).toBe(true);
+
+		const reportDiff = parseCliArgs(["report", "--diff", "run_1", "run_2"]);
+		expect(reportDiff.reportDiff).toEqual(["run_1", "run_2"]);
+
 		const doctorParsed = parseCliArgs(["doctor", "--timeout", "3000"]);
 		expect(doctorParsed.command).toBe("doctor");
 		expect(doctorParsed.timeoutMs).toBe(3000);
@@ -198,6 +211,8 @@ describe("CLI argument parsing", () => {
 		expect(() => parseCliArgs(["scan"])).toThrow("--target");
 		expect(() => parseCliArgs(["verify"])).toThrow("--target");
 		expect(() => parseCliArgs(["scan", "--use-cache", "   "])).toThrow("Expected non-empty path for graph file");
+		expect(() => parseCliArgs(["report", "--list", "--diff", "r1"])).toThrow("mutually exclusive");
+		expect(() => parseCliArgs(["report", "--diff", "r1", "r2", "r3"])).toThrow("at most two");
 		expect(() => parseCliArgs(["unknown"])).toThrow(/unknown command/i);
 		expect(() => parseCliArgs(["--models"])).toThrow(/unknown option/i);
 		expect(() => parseCliArgs(["doctor", "--models"])).toThrow(/unknown option/i);

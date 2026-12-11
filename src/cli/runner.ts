@@ -7,9 +7,14 @@ import {
 	runVerifyPipeline,
 } from "@/orchestrator/index.ts";
 import {
+	compareReportRuns,
+	listHistoryRuns,
+	loadScanReport,
+	renderHistoryList,
 	renderStageStart,
 	renderStageSummary,
 	renderTerminalTree,
+	resolveReportDir,
 	SPINNER_FRAMES,
 	type TerminalTreeInput,
 } from "@/reporter/index.ts";
@@ -105,22 +110,13 @@ function createStageProgressReporter(
 		const elapsedMs = startedAt !== undefined ? performance.now() - startedAt : 0;
 		startedAt = undefined;
 		const line = renderStageSummary(label, summary, { useColor }, elapsedMs);
-		if (isTTY) {
-			writeOut(`\r\x1b[2K${line}\n`);
-			activeInline = false;
-		} else {
-			writeOut(`${line}\n`);
-		}
+		writeOut(isTTY ? `\r\x1b[2K${line}\n` : `${line}\n`);
+		if (isTTY) activeInline = false;
 	};
 
 	return {
 		onHostsStart: enabled ? () => startLine("Hosts") : undefined,
-		onHostsDiscovered: enabled
-			? (hosts: string[]) => {
-					const summary = hosts.length > 0 ? `${hosts.join(", ")} (${hosts.length} alive)` : "none (0 alive)";
-					completeLine("Hosts", summary);
-				}
-			: undefined,
+		onHostsDiscovered: enabled ? (hosts: string[]) => completeLine("Hosts", hosts.length > 0 ? `${hosts.join(", ")} (${hosts.length} alive)` : "none (0 alive)") : undefined,
 		onStageStart: enabled ? (stage: PipelineStage) => startLine(stage) : undefined,
 		onStageComplete: enabled ? (stage: PipelineStage, summary: string) => completeLine(stage, summary) : undefined,
 		flushOnError: () => {
@@ -176,6 +172,20 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 			case "version":
 				console.log(`difflux v${DIFFLUX_VERSION}`);
 				return 0;
+			case "report": {
+				if (options.reportList) {
+					console.log(renderHistoryList(await listHistoryRuns(options.outputDir), { useColor }));
+					return 0;
+				}
+				if (options.reportDiff?.length) {
+					console.log(await compareReportRuns(options.outputDir, options.reportDiff[0]!, options.reportDiff[1], { useColor }));
+					return 0;
+				}
+				const loaded = await loadScanReport(resolveReportDir(options.outputDir, options.reportRun));
+				console.log(renderTerminalTree({ graph: loaded.graph, findings: loaded.findings, warnings: loaded.warnings }, { useColor, showAll: options.showAll }));
+				console.log(`${c.green("[DONE]")} Confirmed=${loaded.confirmed}, Suspected=${loaded.suspected}, Templates=${loaded.compiledTemplates}, Reports=${loaded.reportPaths.join(", ")}`);
+				return 0;
+			}
 			case "doctor": {
 				const report = await doctorFn(options.timeoutMs);
 				console.log(formatDoctorReport(report));
@@ -205,12 +215,7 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 					onStageComplete: progress.onStageComplete,
 				});
 				emitPipelineOutput({ graph: result.graph, findings: result.findings, warnings: result.warnings }, isQuiet, useColor, options.showAll);
-				console.log(
-					`${c.green("[DONE]")} Confirmed=${result.metrics.counts.confirmed}, `
-					+ `Suspected=${result.metrics.counts.suspected}, `
-					+ `Templates=${result.compiledTemplates.length}, `
-					+ `Reports=${result.reportPaths.join(", ") || result.metricsPath}`,
-				);
+				console.log(`${c.green("[DONE]")} Confirmed=${result.metrics.counts.confirmed}, Suspected=${result.metrics.counts.suspected}, Templates=${result.compiledTemplates.length}, Reports=${result.reportPaths.join(", ") || result.metricsPath}`);
 				return 0;
 			}
 			case "verify": {

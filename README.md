@@ -107,6 +107,11 @@ bun run dev -- scan --use-cache
 
 # Skip Recon and Nuclei; re-run Verify (heuristics + LLM) -> Compile -> Report only
 bun run dev -- verify --graph ./difflux-output/graph.json
+
+# Re-render the terminal tree from saved graph.json + report.json without scanning
+bun run dev -- report --show-all
+bun run dev -- report --list
+bun run dev -- report --diff <prev-run-id>
 ```
 
 When `--use-cache` or `--graph` is provided without `--target`, `difflux` restores `TargetScope` from `graph.json`.
@@ -170,6 +175,17 @@ Passing an explicit `--target` that differs from the saved graph target fails im
 | `--no-color`             | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`               |
 | `--show-all`             | Show all discovered services and endpoints in terminal tree        | `false`               |
 
+#### `report`
+
+| Flag                 | Description                                                         | Default            |
+| -------------------- | ------------------------------------------------------------------- | ------------------ |
+| `[run]`              | Archived run ID (`history/<id>`) or directory path (positional)     | `latest`           |
+| `-o, --output <dir>` | Directory containing saved `graph.json`, `report.json`, `history/`  | `./difflux-output` |
+| `--list`             | List archived scan runs under `<output>/history/`                   | `false`            |
+| `--diff <runs...>`   | Compare two runs (`<prev> [curr]`; defaults `curr` to latest)       | -                  |
+| `--show-all`         | Show all discovered services and endpoints in terminal tree         | `false`            |
+| `--no-color`         | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)      | `false`            |
+
 #### `doctor`
 
 | Flag             | Description         | Default |
@@ -224,6 +240,7 @@ difflux-output/
 ├── report.md                # Severity-sorted findings, diff evidence, curl PoCs, remediations
 ├── report.json              # Structured JSON report
 ├── metrics.json             # Stage timings, probe/hypothesis counts, token usage, FP stats
+├── history/                 # Timestamped per-run archives (<target>_<YYYYMMDD-HHmmss>/)
 └── templates/
     └── difflux-*.yaml       # Validated Nuclei v3 templates for Confirmed findings
 ```
