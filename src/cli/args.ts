@@ -188,7 +188,7 @@ function buildProgram(
 		program
 			.command("scan")
 			.description("Run recon, attack surface graph, scanning, differential verification, and reporting")
-			.requiredOption("-t, --target <url>", "Target URL or host")
+			.requiredOption("-t, --target <target>", "Target host, IP, host:port, or URL")
 			.option("--no-ai", "Run in deterministic heuristic mode without LLM calls")
 			.option("-o, --output <dir>", "Output directory for reports/templates", DEFAULT_OUTPUT_DIR)
 			.option("--top-ports [count]", `Scan top N common ports with nmap (default: ${DEFAULT_TOP_PORTS})`, parseTopPorts)
@@ -203,7 +203,7 @@ function buildProgram(
 		program
 			.command("verify")
 			.description("Verify a target using a specific Nuclei template or differential probe")
-			.requiredOption("-t, --target <url>", "Target URL or host")
+			.requiredOption("-t, --target <target>", "Target host, IP, host:port, or URL")
 			.option("--template <path>", "Trusted local Nuclei YAML template path"),
 	).action((opts: SharedFlagValues) => {
 		onParsed?.(toOptions("verify", opts));

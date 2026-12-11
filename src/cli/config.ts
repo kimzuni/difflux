@@ -10,13 +10,18 @@ import {
 
 
 
+/** Ensures `rawTarget` has an explicit scheme, defaulting bare hosts, IPs, or `host:port` values to `http://`. */
+export function normalizeTargetUrl(rawTarget: string): string {
+	const trimmed = rawTarget.trim();
+	return /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+}
+
 /**
  * Derives a strict `TargetScope` locked to the hostname and optional explicit port of `rawTarget`.
  * @throws {TypeError} If `rawTarget` cannot be parsed as a valid URL.
  */
 export function buildTargetScopeFromInput(rawTarget: string): TargetScope {
-	const normalized = rawTarget.includes("://") ? rawTarget : `http://${rawTarget}`;
-	const parsed = new URL(normalized);
+	const parsed = new URL(normalizeTargetUrl(rawTarget));
 	const hostname = parsed.hostname.toLowerCase();
 	const explicitPort = parsed.port ? Number.parseInt(parsed.port, 10) : undefined;
 
@@ -50,7 +55,7 @@ export function buildScanConfig(
 		: undefined;
 
 	return {
-		target: options.target,
+		target: normalizeTargetUrl(options.target),
 		scope: buildTargetScopeFromInput(options.target),
 		noAi: options.noAi || llm === undefined,
 		outputDir: options.outputDir,

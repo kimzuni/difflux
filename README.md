@@ -17,14 +17,14 @@ milliseconds.
 ```bash
 bun install
 bun run dev:doctor
-bun run dev -- scan --target http://example.com --no-ai
+bun run dev -- scan --target example.com --no-ai
 ```
 
 Or build the standalone bundle:
 
 ```bash
 bun run build
-bun dist/index.js scan --target http://example.com --no-ai
+bun dist/index.js scan --target example.com --no-ai
 ```
 
 ## How It Works
@@ -53,13 +53,13 @@ report.md / json  <--  Nuclei YAML compiler  <--  Differential HTTP Verifier
 No external LLM calls. Uses `nmap`, `katana`, stack-mapped `nuclei`, and deterministic probes:
 
 ```bash
-bun run dev -- scan --target http://example.com --no-ai
+bun run dev -- scan --target example.com --no-ai
 ```
 
 To inspect a single local service port without running `nmap`, pass `--skip-nmap`:
 
 ```bash
-bun run dev -- scan --target http://localhost:8080 --skip-nmap --no-ai
+bun run dev -- scan --target localhost:8080 --skip-nmap --no-ai
 ```
 
 ### Hybrid mode (Ollama / OpenAI-compatible API)
@@ -71,7 +71,7 @@ export LLM_BASE_URL="http://localhost:11434"
 export LLM_MODEL="qwen2.5:14b"
 export LLM_API_KEY="sk-..." # optional for local Ollama
 
-bun run dev -- scan --target http://example.com
+bun run dev -- scan --target example.com
 ```
 
 > [!NOTE]
@@ -83,7 +83,7 @@ bun run dev -- scan --target http://example.com
 Re-run a compiled template (or direct heuristic checks) after patching:
 
 ```bash
-bun run dev -- verify --target http://localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
+bun run dev -- verify --target localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
 ```
 
 > [!WARNING]
@@ -92,20 +92,20 @@ bun run dev -- verify --target http://localhost:8080 --template ./difflux-output
 
 ### CLI Options
 
-| Flag                  | Description                                            | Default            |
-| --------------------- | ------------------------------------------------------ | ------------------ |
-| `-t, --target <url>`  | Target URL or host (required for `scan` and `verify`)  | -                  |
-| `--no-ai`             | Run deterministic mode only (skip LLM calls)           | `false`            |
-| `-o, --output <dir>`  | Directory for reports, metrics, and templates          | `./difflux-output` |
-| `--cookie <k=v>`      | Cookie header entry (repeatable)                       | `[]`               |
-| `--header <Key: Val>` | Custom HTTP header (repeatable)                        | `{}`               |
-| `--concurrency <n>`   | Max concurrent outbound HTTP probes                    | `5`                |
-| `--timeout <ms>`      | Request and scanner subprocess timeout in ms           | `10000`            |
-| `--top-ports [n]`     | Scan top `n` ports with `nmap` (`scan` only)           | `1000`             |
-| `--full-ports`        | Scan all 65,535 TCP ports via `nmap -p-` (`scan` only) | `false`            |
-| `--ports <spec>`      | Explicit `nmap -p` port spec, e.g. `80,443` (`scan`)   | -                  |
-| `--skip-nmap`         | Skip `nmap` and inspect only the target port (`scan`)  | `false`            |
-| `--template <path>`   | Trusted local Nuclei YAML template (`verify` only)     | -                  |
+| Flag                    | Description                                             | Default            |
+| ----------------------- | ------------------------------------------------------- | ------------------ |
+| `-t, --target <target>` | Target host, IP, `host:port`, or URL (`scan`, `verify`) | -                  |
+| `--no-ai`               | Run deterministic mode only (skip LLM calls)            | `false`            |
+| `-o, --output <dir>`    | Directory for reports, metrics, and templates           | `./difflux-output` |
+| `--cookie <k=v>`        | Cookie header entry (repeatable)                        | `[]`               |
+| `--header <Key: Val>`   | Custom HTTP header (repeatable)                         | `{}`               |
+| `--concurrency <n>`     | Max concurrent outbound HTTP probes                     | `5`                |
+| `--timeout <ms>`        | Request and scanner subprocess timeout in ms            | `10000`            |
+| `--top-ports [n]`       | Scan top `n` ports with `nmap` (`scan` only)            | `1000`             |
+| `--full-ports`          | Scan all 65,535 TCP ports via `nmap -p-` (`scan` only)  | `false`            |
+| `--ports <spec>`        | Explicit `nmap -p` port spec, e.g. `80,443` (`scan`)    | -                  |
+| `--skip-nmap`           | Skip `nmap` and inspect only the target port (`scan`)   | `false`            |
+| `--template <path>`     | Trusted local Nuclei YAML template (`verify` only)      | -                  |
 
 ## Output Layout
 

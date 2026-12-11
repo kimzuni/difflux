@@ -7,21 +7,42 @@ import {
 import {
 	buildScanConfig,
 	buildTargetScopeFromInput,
+	normalizeTargetUrl,
 	parseCliArgs,
 } from "@/cli/index.ts";
+import {
+	assertInScope,
+} from "@/verifier/index.ts";
 
 
 
 describe("CLI config builders", () => {
-	it("builds strict TargetScope from raw host or URL input", () => {
-		const withPort = buildTargetScopeFromInput("http://localhost:8080/path");
-		expect(withPort.allowedHosts).toEqual(["localhost"]);
+	it("normalizes bare host, IP, and IP:port targets while preserving explicit schemes", () => {
+		expect(normalizeTargetUrl("192.168.0.10")).toBe("http://192.168.0.10");
+		expect(normalizeTargetUrl("192.168.0.10:8080")).toBe("http://192.168.0.10:8080");
+		expect(normalizeTargetUrl("example.com/api")).toBe("http://example.com/api");
+		expect(normalizeTargetUrl("https://example.com")).toBe("https://example.com");
+	});
+
+	it("builds strict TargetScope from raw host, IP, IP:port, or URL input", () => {
+		const withPort = buildTargetScopeFromInput("192.168.0.10:8080");
+		expect(withPort.allowedHosts).toEqual(["192.168.0.10"]);
 		expect(withPort.allowedPorts).toEqual([8080]);
 		expect(withPort.allowSubdomains).toBe(false);
 
 		const bareHost = buildTargetScopeFromInput("app.local");
 		expect(bareHost.allowedHosts).toEqual(["app.local"]);
 		expect(bareHost.allowedPorts).toEqual([]);
+	});
+
+	it("builds ScanConfig that passes assertInScope for protocol-less IP and IP:port targets", () => {
+		const ipConfig = buildScanConfig(parseCliArgs(["scan", "--target", "127.0.0.1:8080"]), {});
+		expect(ipConfig.target).toBe("http://127.0.0.1:8080");
+		expect(assertInScope(ipConfig.target, ipConfig.scope).toString()).toBe("http://127.0.0.1:8080/");
+
+		const bareIpConfig = buildScanConfig(parseCliArgs(["scan", "--target", "127.0.0.1"]), {});
+		expect(bareIpConfig.target).toBe("http://127.0.0.1");
+		expect(assertInScope(bareIpConfig.target, bareIpConfig.scope).hostname).toBe("127.0.0.1");
 	});
 
 	it("builds ScanConfig for both deterministic fallback and AI-hybrid modes", () => {
