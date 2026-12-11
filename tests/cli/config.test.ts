@@ -10,7 +10,11 @@ import {
 	normalizeTargetInput,
 	normalizeTargetUrl,
 	parseCliArgs,
+	resolveTargetWithGraph,
 } from "@/cli/index.ts";
+import {
+	buildAttackSurfaceGraph,
+} from "@/graph/index.ts";
 import {
 	assertInScope,
 	ScopeViolationError,
@@ -108,5 +112,20 @@ describe("CLI config builders", () => {
 			showAll: false,
 			nmap: { mode: "top-ports", topPorts: 1000 },
 		})).toThrow("Target is required");
+	});
+
+	it("restores target from graph.json when omitted and rejects mismatched explicit --target", () => {
+		const urlGraph = buildAttackSurfaceGraph({ target: "http://192.168.56.114/" });
+		expect(resolveTargetWithGraph(undefined, urlGraph)).toBe("http://192.168.56.114/");
+		expect(resolveTargetWithGraph("192.168.56.114", urlGraph)).toBe("192.168.56.114");
+		expect(() => resolveTargetWithGraph("192.168.56.200", urlGraph)).toThrow("Target mismatch");
+
+		const pathGraph = buildAttackSurfaceGraph({ target: "http://192.168.56.114/app/" });
+		expect(resolveTargetWithGraph("http://192.168.56.114/app", pathGraph)).toBe("http://192.168.56.114/app");
+
+		const cidrGraph = buildAttackSurfaceGraph({ target: "192.168.56.0/24" });
+		expect(resolveTargetWithGraph(undefined, cidrGraph)).toBe("192.168.56.0/24");
+		expect(resolveTargetWithGraph("192.168.56.0/24", cidrGraph)).toBe("192.168.56.0/24");
+		expect(() => resolveTargetWithGraph("192.168.57.0/24", cidrGraph)).toThrow("Target mismatch");
 	});
 });

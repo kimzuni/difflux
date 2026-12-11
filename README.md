@@ -94,13 +94,23 @@ bun run dev -- scan --target example.com
 > If `LLM_BASE_URL` is unset, unreachable, or returns invalid JSON, `difflux` falls back to `--no-ai` heuristics and
 > finishes the scan.
 
-### Re-verify a finding (`verify`)
+### Re-verify a finding (`verify`) & reuse recon (`graph.json`)
 
-Re-run a compiled template (or direct heuristic checks) after patching:
+Re-run a compiled template after patching, or skip `nmap`/`ffuf`/`katana` by reusing a saved `graph.json`:
 
 ```bash
+# Re-verify with a compiled Nuclei template
 bun run dev -- verify --target localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
+
+# Skip Recon/Graph and re-run Scan (Nuclei) -> Verify -> Compile -> Report
+bun run dev -- scan --use-cache
+
+# Skip Recon and Nuclei; re-run Verify (heuristics + LLM) -> Compile -> Report only
+bun run dev -- verify --graph ./difflux-output/graph.json
 ```
+
+When `--use-cache` or `--graph` is provided without `--target`, `difflux` restores `TargetScope` from `graph.json`.
+Passing an explicit `--target` that differs from the saved graph target fails immediately.
 
 > [!WARNING]
 > Only pass trusted local YAML files to `--template`. Third-party templates can define arbitrary host headers or
@@ -119,7 +129,8 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 
 | Flag                     | Description                                                        | Default                |
 | ------------------------ | ------------------------------------------------------------------ | ---------------------- |
-| `-t, --target <target>`  | Target host, IP, `host:port`, URL, or IPv4 CIDR (`/24`–`/32`)      | -                      |
+| `-t, --target <target>`  | Target host, IP, `host:port`, URL, or CIDR (`/24`–`/32`)           | -                      |
+| `--use-cache [path]`     | Reuse a saved `graph.json` and skip `Recon`/`Graph` stages         | `<output>/graph.json`  |
 | `--no-ai`                | Run deterministic mode only (skip LLM calls)                       | `false`                |
 | `--no-fuzz`              | Skip `ffuf` hidden path discovery during recon                     | `false`                |
 | `--wordlist <path>`      | Custom wordlist file path for `ffuf`                               | `wordlists/common.txt` |
@@ -141,19 +152,23 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 
 #### `verify`
 
-| Flag                     | Description                                                        | Default  |
-| ------------------------ | ------------------------------------------------------------------ | -------- |
-| `-t, --target <target>`  | Target host, IP, `host:port`, or URL (required)                    | -        |
-| `--template <path>`      | Trusted local Nuclei YAML template path                            | -        |
-| `--cookie <k=v>`         | Cookie header entry (repeatable)                                   | `[]`     |
-| `--header <Key: Val>`    | Custom HTTP header (repeatable)                                    | `{}`     |
-| `--concurrency <n>`      | Max concurrent outbound HTTP probes                                | `5`      |
-| `--timeout <ms>`         | HTTP request timeout in ms                                         | `10000`  |
-| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms                          | `120000` |
-| `-v, --verbose`          | Print `[debug][Stage]` logs to stderr and final tree summary       | `false`  |
-| `-q, --quiet`            | Suppress progress and tree; emit only warnings/errors and `[DONE]` | `false`  |
-| `--no-color`             | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`  |
-| `--show-all`             | Show all discovered services and endpoints in terminal tree        | `false`  |
+| Flag                     | Description                                                        | Default               |
+| ------------------------ | ------------------------------------------------------------------ | --------------------- |
+| `-t, --target <target>`  | Target host, IP, `host:port`, or URL (optional with `--graph`)     | -                     |
+| `--graph [path]`         | Verify endpoints from a saved `graph.json` (skips Recon & Nuclei)  | `<output>/graph.json` |
+| `--template <path>`      | Trusted local Nuclei YAML template path                            | -                     |
+| `--no-ai`                | Run deterministic mode only (skip LLM calls)                       | `false`               |
+| `-o, --output <dir>`     | Directory for reports, metrics, and templates (`--graph` mode)     | `./difflux-output`    |
+| `--cookie <k=v>`         | Cookie header entry (repeatable)                                   | `[]`                  |
+| `--header <Key: Val>`    | Custom HTTP header (repeatable)                                    | `{}`                  |
+| `--concurrency <n>`      | Max concurrent outbound HTTP probes                                | `5`                   |
+| `--timeout <ms>`         | HTTP request timeout in ms                                         | `10000`               |
+| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms                          | `120000`              |
+| `--llm-timeout <ms>`     | LLM API request timeout in ms                                      | `120000`              |
+| `-v, --verbose`          | Print `[debug][Stage]` logs to stderr and final tree summary       | `false`               |
+| `-q, --quiet`            | Suppress progress and tree; emit only warnings/errors and `[DONE]` | `false`               |
+| `--no-color`             | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`               |
+| `--show-all`             | Show all discovered services and endpoints in terminal tree        | `false`               |
 
 #### `doctor`
 
@@ -205,6 +220,7 @@ pass `--build-arg PRELOAD_NUCLEI_TEMPLATES=true` when running `docker build`.
 
 ```text
 difflux-output/
+├── graph.json               # Saved AttackSurfaceGraph (reusable via --use-cache / --graph)
 ├── report.md                # Severity-sorted findings, diff evidence, curl PoCs, remediations
 ├── report.json              # Structured JSON report
 ├── metrics.json             # Stage timings, probe/hypothesis counts, token usage, FP stats

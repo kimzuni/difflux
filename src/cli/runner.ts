@@ -1,4 +1,7 @@
 import {
+	loadAttackSurfaceGraph,
+} from "@/graph/index.ts";
+import {
 	type PipelineStage,
 	runScanPipeline,
 	runVerifyPipeline,
@@ -8,6 +11,7 @@ import {
 	renderStageSummary,
 	renderTerminalTree,
 	SPINNER_FRAMES,
+	type TerminalTreeInput,
 } from "@/reporter/index.ts";
 import {
 	syncBundledWordlist,
@@ -24,6 +28,7 @@ import {
 } from "./args.ts";
 import {
 	buildScanConfig,
+	resolveTargetWithGraph,
 } from "./config.ts";
 import {
 	formatDoctorReport,
@@ -72,10 +77,9 @@ function createStageProgressReporter(
 	let timer: ReturnType<typeof setInterval> | undefined;
 
 	const stopSpinner = (): void => {
-		if (timer !== undefined) {
-			clearInterval(timer);
-			timer = undefined;
-		}
+		if (timer === undefined) return;
+		clearInterval(timer);
+		timer = undefined;
 	};
 
 	const startLine = (label: string): void => {
@@ -121,12 +125,25 @@ function createStageProgressReporter(
 		onStageComplete: enabled ? (stage: PipelineStage, summary: string) => completeLine(stage, summary) : undefined,
 		flushOnError: () => {
 			stopSpinner();
-			if (activeInline) {
-				writeOut("\n");
-				activeInline = false;
-			}
+			if (!activeInline) return;
+			writeOut("\n");
+			activeInline = false;
 		},
 	};
+}
+
+function emitPipelineOutput(
+	input: TerminalTreeInput,
+	isQuiet: boolean,
+	useColor: boolean,
+	showAll: boolean,
+): void {
+	if (!isQuiet) {
+		console.log(renderTerminalTree(input, { useColor, showAll }));
+		return;
+	}
+	const c = createChalk(useColor);
+	for (const warn of input.warnings ?? []) console.warn(`${c.yellow("[WARN]")} ${warn}`);
 }
 
 /**
@@ -149,13 +166,7 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 		const useColor = shouldUseColor({ noColor: options.noColor, isTTY });
 		const c = createChalk(useColor);
 		const isQuiet = options.outputMode === "quiet";
-		const progress = createStageProgressReporter(
-			options.outputMode === "default",
-			isTTY,
-			useColor,
-			writeOut,
-			deps.spinnerIntervalMs ?? DEFAULT_SPINNER_INTERVAL_MS,
-		);
+		const progress = createStageProgressReporter(options.outputMode === "default", isTTY, useColor, writeOut, deps.spinnerIntervalMs ?? DEFAULT_SPINNER_INTERVAL_MS);
 		flushProgress = progress.flushOnError;
 
 		switch (options.command) {
@@ -176,31 +187,24 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 				return llm.configured && !llm.reachable ? 1 : 0;
 			}
 			case "scan": {
-				const config = buildScanConfig(options);
+				const preloadedGraph = options.useCachePath ? await loadAttackSurfaceGraph(options.useCachePath) : undefined;
+				const target = preloadedGraph ? resolveTargetWithGraph(options.target, preloadedGraph) : options.target;
+				const config = buildScanConfig({ ...options, target });
+				const cacheNote = options.useCachePath ? `, use-cache=${options.useCachePath}` : "";
 				if (!isQuiet) {
 					console.log(
 						c.bold(`[difflux] Starting scan for ${config.target}`)
-						+ ` (mode=${config.noAi ? "deterministic" : "ai-hybrid"}, output=${config.outputDir})`,
+						+ ` (mode=${config.noAi ? "deterministic" : "ai-hybrid"}, output=${config.outputDir}${cacheNote})`,
 					);
 				}
 				const result = await scanFn(config, {
+					preloadedGraph,
 					onHostsStart: progress.onHostsStart,
 					onHostsDiscovered: progress.onHostsDiscovered,
 					onStageStart: progress.onStageStart,
 					onStageComplete: progress.onStageComplete,
 				});
-				if (!isQuiet) {
-					console.log(
-						renderTerminalTree(
-							{ graph: result.graph, findings: result.findings, warnings: result.warnings },
-							{ useColor, showAll: options.showAll },
-						),
-					);
-				} else {
-					for (const warn of result.warnings) {
-						console.warn(`${c.yellow("[WARN]")} ${warn}`);
-					}
-				}
+				emitPipelineOutput({ graph: result.graph, findings: result.findings, warnings: result.warnings }, isQuiet, useColor, options.showAll);
 				console.log(
 					`${c.green("[DONE]")} Confirmed=${result.metrics.counts.confirmed}, `
 					+ `Suspected=${result.metrics.counts.suspected}, `
@@ -210,31 +214,24 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 				return 0;
 			}
 			case "verify": {
-				const config = buildScanConfig(options);
-				const templateNote = options.templatePath ? ` using template ${options.templatePath}` : "";
-				if (!isQuiet) {
-					console.log(c.bold(`[difflux] Verifying ${config.target}${templateNote}`));
-				}
+				const preloadedGraph = options.graphPath ? await loadAttackSurfaceGraph(options.graphPath) : undefined;
+				const target = preloadedGraph ? resolveTargetWithGraph(options.target, preloadedGraph) : options.target;
+				const config = buildScanConfig({ ...options, target });
+				const note = options.graphPath
+					? ` using graph ${options.graphPath}`
+					: (options.templatePath ? ` using template ${options.templatePath}` : "");
+				if (!isQuiet) console.log(c.bold(`[difflux] Verifying ${config.target}${note}`));
 				const result = await verifyFn(config, options.templatePath, {
+					preloadedGraph,
 					onStageStart: progress.onStageStart,
 					onStageComplete: progress.onStageComplete,
 				});
 				const confirmed = result.findings.filter((f) => f.status === "Confirmed").length;
-				if (!isQuiet) {
-					console.log(
-						renderTerminalTree(
-							{ graph: result.graph, findings: result.findings, warnings: result.warnings },
-							{ useColor, showAll: options.showAll },
-						),
-					);
-				} else {
-					for (const warn of result.warnings) {
-						console.warn(`${c.yellow("[WARN]")} ${warn}`);
-					}
-				}
-				console.log(
-					`${c.green("[DONE]")} Findings=${result.findings.length} (Confirmed=${confirmed})`,
-				);
+				emitPipelineOutput({ graph: result.graph, findings: result.findings, warnings: result.warnings }, isQuiet, useColor, options.showAll);
+				const reportSuffix = result.reportPaths?.length
+					? `, Templates=${result.compiledTemplates?.length ?? 0}, Reports=${result.reportPaths.join(", ")}`
+					: "";
+				console.log(`${c.green("[DONE]")} Findings=${result.findings.length} (Confirmed=${confirmed})${reportSuffix}`);
 				return 0;
 			}
 		}

@@ -1,6 +1,19 @@
 import {
+	join,
+} from "node:path";
+
+import {
+	runAiPlanner,
+} from "@/ai/index.ts";
+import {
+	writeAndValidateNucleiTemplate,
+} from "@/compiler/index.ts";
+import {
 	buildAttackSurfaceGraph,
 } from "@/graph/index.ts";
+import {
+	writeScanReports,
+} from "@/reporter/index.ts";
 import {
 	runNucleiScan,
 } from "@/scanners/index.ts";
@@ -13,19 +26,29 @@ import {
 import {
 	createDebugLogger,
 	type DebugLogger,
+	getErrorMessage,
 	hasHeaderCaseInsensitive,
 	shouldUseColor,
 	type SubprocessRunner,
 } from "@/utils/index.ts";
 import {
 	assertInScope,
+	assertValidScanCidr,
 	type FetchLike,
+	isCidrTargetInput,
 	runHeuristicVerification,
 } from "@/verifier/index.ts";
 
 import {
+	MetricsCollector,
 	type PipelineStage,
+	type ScanMetrics,
+	writeMetricsJson,
 } from "./metrics.ts";
+
+
+
+const DEFAULT_LLM_TIMEOUT_MS = 120_000;
 
 
 
@@ -33,10 +56,13 @@ import {
 export interface VerifyPipelineDependencies {
 	runCmd?: SubprocessRunner;
 	fetchFn?: FetchLike;
+	llmFetchFn?: FetchLike;
 	debugLog?: DebugLogger;
-	/** Optional callback invoked when the verification stage begins. */
+	/** Optional pre-loaded `AttackSurfaceGraph` (`verify --graph`); skips Recon and Nuclei and runs Verify -> Compile -> Report. */
+	preloadedGraph?: AttackSurfaceGraph;
+	/** Optional callback invoked when a verification stage begins. */
 	onStageStart?: (stage: PipelineStage) => void;
-	/** Optional callback invoked when the verification stage finishes. */
+	/** Optional callback invoked when a verification stage finishes. */
 	onStageComplete?: (stage: PipelineStage, summary: string) => void;
 }
 
@@ -44,6 +70,10 @@ export interface VerifyPipelineDependencies {
 export interface VerifyPipelineResult {
 	graph: AttackSurfaceGraph;
 	findings: VulnerabilityFinding[];
+	compiledTemplates?: string[];
+	reportPaths?: string[];
+	metrics?: ScanMetrics;
+	metricsPath?: string;
 	warnings: string[];
 }
 
@@ -76,18 +106,113 @@ export function buildSeedEndpoint(targetUrl: string): EndpointNode {
 	};
 }
 
-/** Runs targeted verification for `difflux verify` using either a specific Nuclei template or deterministic heuristics. */
+async function runGraphVerifyPipeline(
+	config: ScanConfig,
+	initialGraph: AttackSurfaceGraph,
+	deps: VerifyPipelineDependencies,
+	log: DebugLogger,
+): Promise<VerifyPipelineResult> {
+	const rawCidr = config.targetCidr ?? (isCidrTargetInput(config.target) ? config.target : undefined);
+	if (rawCidr) assertValidScanCidr(rawCidr);
+	else assertInScope(config.target, config.scope);
+
+	const mode = config.noAi || !config.llm ? "deterministic" : "ai-hybrid";
+	const collector = new MetricsCollector(config.target, mode);
+	const warnings: string[] = [];
+	const requestHeaders = buildHeadersWithCookies(config);
+	let graph = initialGraph;
+
+	const findings = await collector.timeStage("Verify", async () => {
+		deps.onStageStart?.("Verify");
+		const collected: VulnerabilityFinding[] = [];
+		if (graph.endpoints.length > 0) {
+			log("Verify", `Running deterministic heuristics across ${graph.endpoints.length} endpoint(s) from saved graph`);
+			const heuristicRes = await runHeuristicVerification(graph, {
+				scope: config.scope,
+				concurrency: config.concurrency,
+				timeoutMs: config.timeoutMs,
+				headers: requestHeaders,
+				fetchFn: deps.fetchFn,
+			});
+			collector.addProbes(heuristicRes.probesExecuted);
+			warnings.push(...heuristicRes.warnings);
+			collected.push(...heuristicRes.findings);
+
+			if (mode === "ai-hybrid" && config.llm) {
+				const llmTimeoutMs = config.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
+				log("Verify", `Requesting LLM plan (model=${config.llm.model}, baseUrl=${config.llm.baseUrl}, llmTimeout=${llmTimeoutMs}ms)`);
+				const aiRes = await runAiPlanner(graph, {
+					scope: config.scope,
+					llm: config.llm,
+					timeoutMs: config.timeoutMs,
+					llmTimeoutMs,
+					headers: requestHeaders,
+					fetchFn: deps.fetchFn,
+					llmFetchFn: deps.llmFetchFn,
+				});
+				graph = aiRes.updatedGraph;
+				collector.addHypothesesProposed(aiRes.hypothesesProposed);
+				collector.addProbes(aiRes.probesExecuted);
+				collector.addLlmUsage(aiRes.usage);
+				warnings.push(...aiRes.warnings);
+				collected.push(...aiRes.findings);
+			}
+		}
+		deps.onStageComplete?.("Verify", `confirmed=${collected.filter((f) => f.status === "Confirmed").length}, suspected=${collected.filter((f) => f.status === "Suspected").length}`);
+		return collected;
+	});
+
+	const templatesDir = join(config.outputDir, "templates");
+	const compiledTemplates = await collector.timeStage("Compile", async () => {
+		deps.onStageStart?.("Compile");
+		const compiled: string[] = [];
+		for (const finding of findings) {
+			if (finding.status !== "Confirmed" || !finding.evidence) continue;
+			try {
+				const written = await writeAndValidateNucleiTemplate(finding, templatesDir, { timeoutMs: config.timeoutMs, runCmd: deps.runCmd });
+				finding.nucleiTemplatePath = written.filePath;
+				compiled.push(written.filePath);
+				warnings.push(...written.validation.warnings);
+			} catch (error) {
+				warnings.push(`Template compilation failed for ${finding.id}: ${getErrorMessage(error)}`);
+			}
+		}
+		deps.onStageComplete?.("Compile", `templates=${compiled.length}`);
+		return compiled;
+	});
+
+	collector.recordStage("Report", 0, "ok");
+	const metrics = collector.finalize(findings, compiledTemplates.length);
+	const metricsPath = await writeMetricsJson(metrics, config.outputDir);
+	const written = await writeScanReports({ graph, findings, metrics, warnings }, config.outputDir);
+	return {
+		graph,
+		findings,
+		compiledTemplates,
+		reportPaths: [written.markdownPath, written.jsonPath],
+		metrics,
+		metricsPath,
+		warnings,
+	};
+}
+
+/** Runs targeted verification for `difflux verify` using a saved graph, a specific Nuclei template, or deterministic heuristics. */
 export async function runVerifyPipeline(
 	config: ScanConfig,
 	templatePath?: string,
 	deps: VerifyPipelineDependencies = {},
 ): Promise<VerifyPipelineResult> {
-	const targetUrl = assertInScope(config.target, config.scope);
 	const log = deps.debugLog ?? createDebugLogger(
 		config.outputMode === "verbose",
 		console.error,
 		shouldUseColor({ noColor: config.noColor }),
 	);
+
+	if (deps.preloadedGraph) {
+		return runGraphVerifyPipeline(config, deps.preloadedGraph, deps, log);
+	}
+
+	const targetUrl = assertInScope(config.target, config.scope);
 	const graph = buildAttackSurfaceGraph({
 		target: targetUrl.toString(),
 		endpoints: [buildSeedEndpoint(targetUrl.toString())],

@@ -6,6 +6,9 @@ import {
 } from "node:path";
 
 import {
+	writeAttackSurfaceGraph,
+} from "@/graph/index.ts";
+import {
 	type ScanMetrics,
 } from "@/orchestrator/index.ts";
 import {
@@ -31,11 +34,12 @@ export interface ReportInput {
 export interface WrittenReports {
 	markdownPath: string;
 	jsonPath: string;
+	graphPath: string;
 }
 
 
 
-/** Writes both `report.md` and `report.json` into `outputDir` and returns their paths. */
+/** Writes `report.md`, `report.json`, and `graph.json` into `outputDir` and returns their paths. */
 export async function writeScanReports(
 	input: ReportInput,
 	outputDir: string,
@@ -61,10 +65,11 @@ export async function writeScanReports(
 		warnings: input.warnings ?? [],
 	};
 
-	await Promise.all([
+	const [graphPath] = await Promise.all([
+		writeAttackSurfaceGraph(input.graph, outputDir),
 		Bun.write(markdownPath, markdown),
 		Bun.write(jsonPath, `${JSON.stringify(jsonReport, null, "\t")}\n`),
 	]);
 
-	return { markdownPath, jsonPath };
+	return { markdownPath, jsonPath, graphPath };
 }

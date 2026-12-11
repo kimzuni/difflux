@@ -1,4 +1,5 @@
 import {
+	type AttackSurfaceGraph,
 	type LLMConfig,
 	type ScanConfig,
 	type TargetScope,
@@ -39,6 +40,27 @@ export function normalizeTargetInput(rawTarget: string): NormalizedTarget {
 		return { kind: "cidr", target: cidr.cidr, rawTarget: trimmed, cidr };
 	}
 	return { kind: "url", target: normalizeTargetUrl(trimmed), rawTarget: trimmed };
+}
+
+function canonicalTargetKey(rawTarget: string): string {
+	const normalized = normalizeTargetInput(rawTarget);
+	if (normalized.kind === "cidr") return normalized.cidr.cidr;
+	const parsed = new URL(normalized.target);
+	const path = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, "") : parsed.pathname;
+	return `${parsed.origin}${path}`.toLowerCase();
+}
+
+/**
+ * Resolves the effective target when reusing a saved `AttackSurfaceGraph`:
+ * restores `graph.target` when `rawTarget` is omitted, and throws if an explicit `rawTarget` disagrees.
+ * @throws {Error} If `rawTarget` is specified and does not match `graph.target`.
+ */
+export function resolveTargetWithGraph(rawTarget: string | undefined, graph: AttackSurfaceGraph): string {
+	if (!rawTarget) return graph.target;
+	if (canonicalTargetKey(rawTarget) !== canonicalTargetKey(graph.target)) {
+		throw new Error(`Target mismatch: --target "${rawTarget}" does not match graph target "${graph.target}"`);
+	}
+	return rawTarget;
 }
 
 /**

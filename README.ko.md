@@ -91,13 +91,24 @@ bun run dev -- scan --target example.com
 > [!NOTE]
 > `LLM_BASE_URL`이 비어 있거나 연결에 실패해도 스캔을 멈추지 않고 `--no-ai` 모드로 자동 전환됩니다.
 
-### 패치 후 재검증 (`verify`)
+### 패치 후 재검증 (`verify`) 및 정찰 결과(`graph.json`) 재사용
 
-컴파일된 템플릿이나 특정 URL을 대상으로 빠르게 다시 확인합니다.
+컴파일된 템플릿으로 빠르게 재검증하거나, 저장된 `graph.json`을 불러와 `nmap`·`ffuf`·`katana` 정찰을 생략하고
+검증만 다시 실행할 수 있습니다.
 
 ```bash
+# 컴파일된 Nuclei 템플릿으로 재검증
 bun run dev -- verify --target localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
+
+# Recon/Graph 생략 후 Scan(Nuclei) -> Verify -> Compile -> Report 재실행
+bun run dev -- scan --use-cache
+
+# Recon과 Nuclei 모두 생략 후 Verify(휴리스틱·LLM) -> Compile -> Report만 단독 실행
+bun run dev -- verify --graph ./difflux-output/graph.json
 ```
+
+`--use-cache` 또는 `--graph` 지정 시 `--target`을 생략하면 `graph.json`의 타겟으로 `TargetScope`를 자동
+복원하며, 함께 명시한 `--target`이 저장된 그래프의 타겟과 다르면 즉시 오류를 반환합니다.
 
 > [!WARNING]
 > `--template`에는 직접 확인한 로컬 YAML 파일만 지정하세요. 외부 템플릿에는 임의의 호스트나 요청 대상이 포함될
@@ -117,6 +128,7 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 | 옵션                     | 설명                                                      | 기본값                 |
 | ------------------------ | --------------------------------------------------------- | ---------------------- |
 | `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL, IPv4 CIDR(`/24`–`/32`) | -                      |
+| `--use-cache [path]`     | 저장된 `graph.json` 재사용 (`Recon`/`Graph` 단계 생략)    | `<output>/graph.json`  |
 | `--no-ai`                | LLM 호출 없이 결정론적 모드로만 실행                      | `false`                |
 | `--no-fuzz`              | 정찰 시 `ffuf` 경로 탐색 생략                             | `false`                |
 | `--wordlist <path>`      | `ffuf`에 전달할 커스텀 워드리스트 파일 경로               | `wordlists/common.txt` |
@@ -138,19 +150,23 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 
 #### `verify`
 
-| 옵션                     | 설명                                                      | 기본값   |
-| ------------------------ | --------------------------------------------------------- | -------- |
-| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL (필수)                  | -        |
-| `--template <path>`      | 로컬 Nuclei YAML 템플릿 경로                              | -        |
-| `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`     |
-| `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`     |
-| `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                                  | `5`      |
-| `--timeout <ms>`         | HTTP 요청 타임아웃 (ms)                                   | `10000`  |
-| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)                    | `120000` |
-| `-v, --verbose`          | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력 | `false`  |
-| `-q, --quiet`            | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력         | `false`  |
-| `--no-color`             | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)  | `false`  |
-| `--show-all`             | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력   | `false`  |
+| 옵션                     | 설명                                                      | 기본값                |
+| ------------------------ | --------------------------------------------------------- | --------------------- |
+| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL (`--graph` 시 생략 가능)| -                     |
+| `--graph [path]`         | 저장된 `graph.json` 대상 검증 (`Recon`·`Nuclei` 생략)     | `<output>/graph.json` |
+| `--template <path>`      | 로컬 Nuclei YAML 템플릿 경로                              | -                     |
+| `--no-ai`                | LLM 호출 없이 결정론적 모드로만 실행                      | `false`               |
+| `-o, --output <dir>`     | 리포트, 메트릭, 템플릿 저장 경로 (`--graph` 모드)         | `./difflux-output`    |
+| `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`                  |
+| `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`                  |
+| `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                                  | `5`                   |
+| `--timeout <ms>`         | HTTP 요청 타임아웃 (ms)                                   | `10000`               |
+| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)                    | `120000`              |
+| `--llm-timeout <ms>`     | LLM API 요청 타임아웃 (ms)                                | `120000`              |
+| `-v, --verbose`          | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력 | `false`               |
+| `-q, --quiet`            | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력         | `false`               |
+| `--no-color`             | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)  | `false`               |
+| `--show-all`             | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력   | `false`               |
 
 #### `doctor`
 
@@ -202,6 +218,7 @@ docker run --rm --network host \
 
 ```text
 difflux-output/
+├── graph.json               # 저장된 AttackSurfaceGraph (--use-cache / --graph로 재사용)
 ├── report.md                # 심각도순 리포트, 차분 근거, 재현용 curl, 대응 방안
 ├── report.json              # 자동화 연동용 JSON 리포트
 ├── metrics.json             # 단계별 소요 시간, 프로브·가설 수, 토큰 사용량, 오탐 통계

@@ -130,6 +130,25 @@ describe("CLI argument parsing", () => {
 		expect(verifyParsed.target).toBe("http://127.0.0.1:3000");
 		expect(verifyParsed.templatePath).toBe("./templates/poc.yaml");
 
+		const useCacheParsed = parseCliArgs(["scan", "--use-cache", "./difflux-output/graph.json", "--no-ai"]);
+		expect(useCacheParsed.command).toBe("scan");
+		expect(useCacheParsed.target).toBeUndefined();
+		expect(useCacheParsed.useCachePath).toBe("./difflux-output/graph.json");
+		expect(useCacheParsed.noAi).toBe(true);
+
+		const useCacheDefault = parseCliArgs(["scan", "--use-cache", "-o", "./custom-out"]);
+		expect(useCacheDefault.useCachePath).toBe("custom-out/graph.json");
+
+		const verifyGraphParsed = parseCliArgs(["verify", "--graph", "./difflux-output/graph.json", "-o", "./out", "--no-ai"]);
+		expect(verifyGraphParsed.command).toBe("verify");
+		expect(verifyGraphParsed.target).toBeUndefined();
+		expect(verifyGraphParsed.graphPath).toBe("./difflux-output/graph.json");
+		expect(verifyGraphParsed.outputDir).toBe("./out");
+		expect(verifyGraphParsed.noAi).toBe(true);
+
+		const verifyGraphDefault = parseCliArgs(["verify", "--graph"]);
+		expect(verifyGraphDefault.graphPath).toBe("difflux-output/graph.json");
+
 		const doctorParsed = parseCliArgs(["doctor", "--timeout", "3000"]);
 		expect(doctorParsed.command).toBe("doctor");
 		expect(doctorParsed.timeoutMs).toBe(3000);
@@ -177,13 +196,15 @@ describe("CLI argument parsing", () => {
 
 	it("throws on missing target, unknown flags, invalid numbers, or malformed headers", () => {
 		expect(() => parseCliArgs(["scan"])).toThrow("--target");
+		expect(() => parseCliArgs(["verify"])).toThrow("--target");
+		expect(() => parseCliArgs(["scan", "--use-cache", "   "])).toThrow("Expected non-empty path for graph file");
 		expect(() => parseCliArgs(["unknown"])).toThrow(/unknown command/i);
 		expect(() => parseCliArgs(["--models"])).toThrow(/unknown option/i);
 		expect(() => parseCliArgs(["doctor", "--models"])).toThrow(/unknown option/i);
 		expect(() => parseCliArgs(["doctor", "--bad-flag"])).toThrow(/unknown option/i);
 		expect(() => parseCliArgs(["doctor", "--no-ai"])).toThrow(/unknown option/i);
 		expect(() => parseCliArgs(["doctor", "--output", "./out"])).toThrow(/unknown option/i);
-		expect(() => parseCliArgs(["verify", "-t", "http://localhost", "--output", "./out"])).toThrow(/unknown option/i);
+		expect(() => parseCliArgs(["verify", "-t", "http://localhost", "--top-ports"])).toThrow(/unknown option/i);
 		expect(() => parseCliArgs(["scan", "-t", "http://localhost", "--concurrency", "0"])).toThrow(/positive integer/i);
 		expect(() => parseCliArgs(["scan", "-t", "http://localhost", "--concurrency", "abc"])).toThrow(/positive integer/i);
 		expect(() => parseCliArgs(["scan", "--target", "http://localhost", "--header", "InvalidHeader"])).toThrow("Invalid --header");

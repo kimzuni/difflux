@@ -624,4 +624,34 @@ describe("FSM scan orchestrator", () => {
 		expect(emptyResult.graph.endpoints).toEqual([]);
 		expect(emptyResult.findings).toEqual([]);
 	});
+
+	it("skips Recon and Graph stages when preloadedGraph (--use-cache) is provided and writes graph.json on normal scans", async () => {
+		const normalOut = join(TEMP_OUT, "normal-graph-persist");
+		const normalRes = await runScanPipeline({ ...baseConfig, outputDir: normalOut }, { runCmd: createMockSubprocessRunner() });
+		expect(await Bun.file(join(normalOut, "graph.json")).exists()).toBe(true);
+
+		const reuseOut = join(TEMP_OUT, "reuse-graph");
+		const invokedBins: string[] = [];
+		const stages: string[] = [];
+		const reuseRes = await runScanPipeline(
+			{ ...baseConfig, outputDir: reuseOut },
+			{
+				preloadedGraph: normalRes.graph,
+				onStageStart: (stage) => stages.push(stage),
+				runCmd: (cmd) => {
+					invokedBins.push(cmd[0] ?? "");
+					if (cmd[0] === "nuclei" && cmd.includes("-validate")) {
+						return Promise.resolve({ exitCode: 0, stdout: "ok", stderr: "", timedOut: false });
+					}
+					return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+				},
+			},
+		);
+
+		expect(invokedBins).not.toContain("nmap");
+		expect(invokedBins).not.toContain("ffuf");
+		expect(invokedBins).not.toContain("katana");
+		expect(stages).toEqual(["Scan", "Verify", "Compile"]);
+		expect(reuseRes.findings.some((f) => f.status === "Confirmed")).toBe(true);
+	});
 });

@@ -1,4 +1,8 @@
 import {
+	join,
+} from "node:path";
+
+import {
 	InvalidArgumentError,
 } from "commander";
 
@@ -64,6 +68,8 @@ export interface ParsedCliOptions {
 	showAll: boolean;
 	nmap: NmapPortConfig;
 	templatePath?: string;
+	useCachePath?: string;
+	graphPath?: string;
 	helpText?: string;
 }
 
@@ -89,6 +95,8 @@ export interface SharedFlagValues {
 	ports?: string;
 	skipNmap?: boolean;
 	template?: string;
+	useCache?: boolean | string;
+	graph?: boolean | string;
 }
 
 
@@ -145,10 +153,21 @@ export function parsePortSpec(raw: string): string {
 /** Validates a non-empty file path for `--wordlist`. */
 export function parseWordlistPath(raw: string): string {
 	const trimmed = raw.trim();
-	if (trimmed.length === 0) {
-		throw new InvalidArgumentError("Expected non-empty path for --wordlist");
-	}
+	if (trimmed.length === 0) throw new InvalidArgumentError("Expected non-empty path for --wordlist");
 	return trimmed;
+}
+
+/** Validates a non-empty `graph.json` file path for `--use-cache` or `--graph`. */
+export function parseGraphPath(raw: string): string {
+	const trimmed = raw.trim();
+	if (trimmed.length === 0) throw new InvalidArgumentError("Expected non-empty path for graph file");
+	return trimmed;
+}
+
+/** Resolves an optional `--use-cache` / `--graph` flag into a concrete `graph.json` path. */
+export function resolveGraphPath(raw: boolean | string | undefined, outputDir: string): string | undefined {
+	if (raw === undefined || raw === false) return undefined;
+	return raw === true ? join(outputDir, "graph.json") : raw;
 }
 
 /** Validates `--target` for `scan`, accepting single hosts/URLs and IPv4 `/24`..`/32` CIDRs. */
@@ -184,12 +203,8 @@ export function resolveOutputMode(opts: SharedFlagValues): OutputMode {
 	if (opts.verbose && opts.quiet) {
 		throw new InvalidArgumentError("Options --verbose and --quiet are mutually exclusive");
 	}
-	if (opts.verbose) {
-		return "verbose";
-	}
-	if (opts.quiet) {
-		return "quiet";
-	}
+	if (opts.verbose) return "verbose";
+	if (opts.quiet) return "quiet";
 	return "default";
 }
 
@@ -203,23 +218,12 @@ export function resolveNmapConfig(opts: SharedFlagValues): NmapPortConfig {
 	].filter(Boolean).length;
 
 	if (activeCount > 1) {
-		throw new InvalidArgumentError(
-			"Options --top-ports, --full-ports, --ports, and --skip-nmap are mutually exclusive",
-		);
+		throw new InvalidArgumentError("Options --top-ports, --full-ports, --ports, and --skip-nmap are mutually exclusive");
 	}
-	if (opts.skipNmap) {
-		return { mode: "skip" };
-	}
-	if (opts.fullPorts) {
-		return { mode: "full" };
-	}
-	if (opts.ports !== undefined) {
-		return { mode: "custom", ports: opts.ports };
-	}
-	return {
-		mode: "top-ports",
-		topPorts: typeof opts.topPorts === "number" ? opts.topPorts : DEFAULT_TOP_PORTS,
-	};
+	if (opts.skipNmap) return { mode: "skip" };
+	if (opts.fullPorts) return { mode: "full" };
+	if (opts.ports !== undefined) return { mode: "custom", ports: opts.ports };
+	return { mode: "top-ports", topPorts: typeof opts.topPorts === "number" ? opts.topPorts : DEFAULT_TOP_PORTS };
 }
 
 /** Accumulates repeatable `--cookie` flag values. */

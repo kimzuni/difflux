@@ -1,10 +1,24 @@
 import {
+	rm,
+} from "node:fs/promises";
+import {
+	tmpdir,
+} from "node:os";
+import {
+	join,
+} from "node:path";
+
+import {
 	afterAll,
 	beforeAll,
 	describe,
 	expect,
 	it,
 } from "bun:test";
+
+import {
+	buildAttackSurfaceGraph,
+} from "@/graph/index.ts";
 
 import {
 	buildHeadersWithCookies,
@@ -117,5 +131,98 @@ describe("verify pipeline and helpers", () => {
 		expect(directRes.graph.target).toContain("/search?q=test");
 		expect(started).toEqual(["Verify", "Verify"]);
 		expect(stages).toEqual(["Verify", "Verify"]);
+	});
+
+	it("verifies a preloaded graph without running Recon or Nuclei, supports AI-hybrid and CIDR targets, and writes reports", async () => {
+		const outDir = join(tmpdir(), `difflux-verify-graph-${Date.now()}`);
+		try {
+			const preloadedGraph = buildAttackSurfaceGraph({
+				target: baseUrl,
+				endpoints: [
+					{
+						id: `GET:${baseUrl}/search`,
+						url: `${baseUrl}/search?q=test`,
+						method: "GET",
+						path: "/search",
+						queryParams: ["q"],
+						formFields: [],
+						headers: {},
+						statusCode: 200,
+						authRequired: false,
+						attackSurfaceScore: 5,
+						tags: [],
+						source: "katana",
+					},
+				],
+			});
+
+			const commands: string[][] = [];
+			const graphStages: string[] = [];
+			const res = await runVerifyPipeline(
+				{
+					...baseConfig,
+					outputDir: outDir,
+					noAi: false,
+					llm: { baseUrl: "http://mock-llm.local", model: "test-model" },
+				},
+				undefined,
+				{
+					preloadedGraph,
+					onStageStart: (stage) => graphStages.push(`start:${stage}`),
+					onStageComplete: (stage, summary) => graphStages.push(`done:${stage}:${summary}`),
+					runCmd: (cmd) => {
+						commands.push(cmd);
+						if (cmd.includes("-validate")) {
+							return Promise.resolve({ exitCode: 0, stdout: "ok", stderr: "", timedOut: false });
+						}
+						return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+					},
+					llmFetchFn: () => Promise.resolve(new Response(JSON.stringify({
+						choices: [{ message: { content: JSON.stringify({ hypotheses: [] }) } }],
+						usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+					}), { status: 200, headers: { "content-type": "application/json" } })),
+				},
+			);
+
+			expect(commands.some((c) => c[0] === "nmap" || c[0] === "ffuf" || c[0] === "katana")).toBe(false);
+			expect(commands.some((c) => c[0] === "nuclei" && !c.includes("-validate"))).toBe(false);
+			expect(res.findings.some((f) => f.status === "Confirmed")).toBe(true);
+			expect(res.compiledTemplates?.length).toBeGreaterThanOrEqual(1);
+			expect(res.reportPaths).toHaveLength(2);
+			expect(await Bun.file(join(outDir, "graph.json")).exists()).toBe(true);
+			expect(await Bun.file(join(outDir, "report.md")).exists()).toBe(true);
+
+			const cidrRes = await runVerifyPipeline(
+				{
+					...baseConfig,
+					target: "127.0.0.0/24",
+					targetCidr: "127.0.0.0/24",
+					scope: { rawTarget: "127.0.0.0/24", allowedHosts: [], allowedCidrs: ["127.0.0.0/24"], allowedPorts: [], allowSubdomains: false },
+					outputDir: join(outDir, "cidr"),
+					noAi: true,
+				},
+				undefined,
+				{
+					preloadedGraph: buildAttackSurfaceGraph({ target: "127.0.0.0/24", endpoints: [] }),
+					runCmd: () => Promise.reject(new Error("compile fail")),
+				},
+			);
+			expect(cidrRes.findings).toEqual([]);
+			expect(cidrRes.compiledTemplates).toEqual([]);
+
+			const errDir = join(outDir, "compile-err");
+			await Bun.write(join(errDir, "templates"), "file-blocking-mkdir");
+			const compileErrRes = await runVerifyPipeline(
+				{ ...baseConfig, outputDir: errDir, noAi: true },
+				undefined,
+				{
+					preloadedGraph,
+					runCmd: () => Promise.resolve({ exitCode: 0, stdout: "ok", stderr: "", timedOut: false }),
+				},
+			);
+			expect(compileErrRes.warnings.some((w) => w.includes("Template compilation failed"))).toBe(true);
+		} finally {
+			await rm(outDir, { recursive: true, force: true });
+		}
 	});
 });

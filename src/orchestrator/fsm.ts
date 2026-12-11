@@ -10,6 +10,7 @@ import {
 } from "@/compiler/index.ts";
 import {
 	buildAttackSurfaceGraph,
+	writeAttackSurfaceGraph,
 } from "@/graph/index.ts";
 import {
 	writeScanReports,
@@ -65,17 +66,11 @@ const DEFAULT_LLM_TIMEOUT_MS = 120_000;
 export interface OrchestratorDependencies extends ReconDependencies {
 	fetchFn?: FetchLike;
 	llmFetchFn?: FetchLike;
-	/** Optional callback invoked as each pipeline stage begins. */
+	/** Optional pre-loaded `AttackSurfaceGraph` (`--use-cache`); skips `Recon` and `Graph` stages when set. */
+	preloadedGraph?: AttackSurfaceGraph;
 	onStageStart?: (stage: PipelineStage) => void;
-	/** Optional callback invoked as each pipeline stage finishes. */
 	onStageComplete?: (stage: PipelineStage, summary: string) => void;
-	/** Optional callback invoked during the `Report` stage to write Markdown/JSON reports. */
-	onReport?: (ctx: {
-		config: ScanConfig;
-		graph: AttackSurfaceGraph;
-		findings: VulnerabilityFinding[];
-		metrics: ScanMetrics;
-	}) => Promise<string[]>;
+	onReport?: (ctx: { config: ScanConfig; graph: AttackSurfaceGraph; findings: VulnerabilityFinding[]; metrics: ScanMetrics }) => Promise<string[]>;
 }
 
 /** Aggregated output returned by `runScanPipeline`. */
@@ -126,30 +121,35 @@ export async function runScanPipeline(config: ScanConfig, deps: OrchestratorDepe
 		return value;
 	};
 
-	const recon = await runStage("Recon", async () => {
-		const res = targetCidr
-			? await runCidrReconStage(targetCidr, config, scannerTimeoutMs, {
-					...deps,
-					debugLog: log,
-					onHostsStart: isSubnetRange ? deps.onHostsStart : undefined,
-					onHostsDiscovered: isSubnetRange ? deps.onHostsDiscovered : undefined,
-					onReconStart: isSubnetRange ? () => deps.onStageStart?.("Recon") : undefined,
-				})
-			: await runReconStage(targetUrl!, config, scannerTimeoutMs, { ...deps, debugLog: log });
-		warnings.push(...res.warnings);
-		return res;
-	}, (res) => (targetCidr
-		? `hosts=${res.activeHosts?.length ?? 0} (skipped=${res.skippedHosts?.length ?? 0}), services=${res.services.length}, endpoints=${res.endpoints.length}`
-		: `services=${res.services.length}, endpoints=${res.endpoints.length}`), isSubnetRange);
+	let graph: AttackSurfaceGraph;
+	if (deps.preloadedGraph) {
+		graph = deps.preloadedGraph;
+		log("Graph", `Reusing preloaded graph: services=${graph.services.length}, endpoints=${graph.endpoints.length}, technologies=[${graph.technologies.join(", ")}]`);
+	} else {
+		const recon = await runStage("Recon", async () => {
+			const res = targetCidr
+				? await runCidrReconStage(targetCidr, config, scannerTimeoutMs, {
+						...deps,
+						debugLog: log,
+						onHostsStart: isSubnetRange ? deps.onHostsStart : undefined,
+						onHostsDiscovered: isSubnetRange ? deps.onHostsDiscovered : undefined,
+						onReconStart: isSubnetRange ? () => deps.onStageStart?.("Recon") : undefined,
+					})
+				: await runReconStage(targetUrl!, config, scannerTimeoutMs, { ...deps, debugLog: log });
+			warnings.push(...res.warnings);
+			return res;
+		}, (res) => (targetCidr
+			? `hosts=${res.activeHosts?.length ?? 0} (skipped=${res.skippedHosts?.length ?? 0}), services=${res.services.length}, endpoints=${res.endpoints.length}`
+			: `services=${res.services.length}, endpoints=${res.endpoints.length}`), isSubnetRange);
 
-	let graph = await runStage("Graph", () => {
-		const endpoints = recon.endpoints.length > 0 || targetCidr
-			? recon.endpoints
-			: [buildSeedEndpoint(targetUrl!.toString())];
-		const built = buildAttackSurfaceGraph({ target: displayTarget, services: recon.services, endpoints });
-		log("Graph", `Built: services=${built.services.length}, endpoints=${built.endpoints.length}, technologies=[${built.technologies.join(", ")}]`);
-		return Promise.resolve(built);
-	}, (built) => `services=${built.services.length}, endpoints=${built.endpoints.length}, tech=${built.technologies.length}`);
+		graph = await runStage("Graph", async () => {
+			const endpoints = recon.endpoints.length > 0 || targetCidr ? recon.endpoints : [buildSeedEndpoint(targetUrl!.toString())];
+			const built = buildAttackSurfaceGraph({ target: displayTarget, services: recon.services, endpoints });
+			await writeAttackSurfaceGraph(built, config.outputDir);
+			log("Graph", `Built: services=${built.services.length}, endpoints=${built.endpoints.length}, technologies=[${built.technologies.join(", ")}]`);
+			return built;
+		}, (built) => `services=${built.services.length}, endpoints=${built.endpoints.length}, tech=${built.technologies.length}`);
+	}
 
 	const nucleiFindings = await runStage("Scan", async () => {
 		const collected: VulnerabilityFinding[] = [];

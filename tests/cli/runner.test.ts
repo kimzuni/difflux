@@ -1,4 +1,14 @@
 import {
+	rm,
+} from "node:fs/promises";
+import {
+	tmpdir,
+} from "node:os";
+import {
+	join,
+} from "node:path";
+
+import {
 	describe,
 	expect,
 	it,
@@ -8,6 +18,10 @@ import {
 import {
 	runCli,
 } from "@/cli/index.ts";
+import {
+	buildAttackSurfaceGraph,
+	writeAttackSurfaceGraph,
+} from "@/graph/index.ts";
 import {
 	type OrchestratorResult,
 	type VerifyPipelineResult,
@@ -247,6 +261,48 @@ describe("CLI runner", () => {
 			expect(logs.some((l) => l.includes("[CONFIRMED]"))).toBe(false);
 			expect(logs.some((l) => l.includes("[DONE]"))).toBe(true);
 			expect(warns.some((w) => w.includes("[WARN] verify warning"))).toBe(true);
+
+			const graphDir = join(tmpdir(), `difflux-runner-graph-${Date.now()}`);
+			try {
+				const savedGraph = buildAttackSurfaceGraph({ target: "http://127.0.0.1:8080/" });
+				const graphPath = await writeAttackSurfaceGraph(savedGraph, graphDir);
+
+				logs.length = 0;
+				let receivedScanGraph = false;
+				const useCacheExit = await runCli(["scan", "--use-cache", graphPath, "--no-ai", "--no-color"], {
+					runScanFn: (cfg, deps) => {
+						expect(cfg.target).toBe("http://127.0.0.1:8080/");
+						receivedScanGraph = Boolean(deps?.preloadedGraph);
+						return Promise.resolve(createMockScanResult());
+					},
+				});
+				expect(useCacheExit).toBe(0);
+				expect(receivedScanGraph).toBe(true);
+				expect(logs.some((l) => l.includes("use-cache="))).toBe(true);
+
+				logs.length = 0;
+				let receivedVerifyGraph = false;
+				const verifyGraphExit = await runCli(["verify", "--graph", graphPath, "--no-ai", "--no-color"], {
+					runVerifyFn: (cfg, _tpl, deps) => {
+						expect(cfg.target).toBe("http://127.0.0.1:8080/");
+						receivedVerifyGraph = Boolean(deps?.preloadedGraph);
+						return Promise.resolve({
+							...createMockVerifyResult(),
+							compiledTemplates: ["./out/templates/t.yaml"],
+							reportPaths: ["./out/report.md", "./out/report.json"],
+						});
+					},
+				});
+				expect(verifyGraphExit).toBe(0);
+				expect(receivedVerifyGraph).toBe(true);
+				expect(logs.some((l) => l.includes("using graph"))).toBe(true);
+				expect(logs.some((l) => l.includes("Reports=./out/report.md, ./out/report.json"))).toBe(true);
+
+				const mismatchExit = await runCli(["scan", "--use-cache", graphPath, "-t", "http://10.0.0.99", "--no-ai"], {});
+				expect(mismatchExit).toBe(1);
+			} finally {
+				await rm(graphDir, { recursive: true, force: true });
+			}
 		} finally {
 			logSpy.mockRestore();
 			warnSpy.mockRestore();

@@ -1,7 +1,12 @@
 import {
 	Command,
 	CommanderError,
+	InvalidArgumentError,
 } from "commander";
+
+import {
+	isCidrTargetInput,
+} from "@/verifier/index.ts";
 
 import {
 	collectCookies,
@@ -15,12 +20,13 @@ import {
 	DEFAULT_TOP_PORTS,
 	DIFFLUX_VERSION,
 	type ParsedCliOptions,
+	parseGraphPath,
 	parsePortSpec,
 	parsePositiveInt,
 	parseScanTarget,
 	parseTopPorts,
-	parseVerifyTarget,
 	parseWordlistPath,
+	resolveGraphPath,
 	resolveNmapConfig,
 	resolveOutputMode,
 	type SharedFlagValues,
@@ -57,31 +63,37 @@ function buildProgram(
 			writeErr: () => undefined,
 		});
 
-	const toOptions = (command: "scan" | "verify" | "doctor" | "models", opts: SharedFlagValues): ParsedCliOptions => ({
-		command,
-		target: opts.target,
-		noAi: opts.ai === false,
-		noFuzz: opts.fuzz === false,
-		wordlistPath: opts.wordlist,
-		outputDir: opts.output ?? DEFAULT_OUTPUT_DIR,
-		cookies: opts.cookie ?? [],
-		headers: opts.header ?? {},
-		concurrency: opts.concurrency ?? DEFAULT_CONCURRENCY,
-		timeoutMs: opts.timeout ?? DEFAULT_TIMEOUT_MS,
-		scannerTimeoutMs: opts.scannerTimeout ?? DEFAULT_SCANNER_TIMEOUT_MS,
-		llmTimeoutMs: opts.llmTimeout ?? DEFAULT_LLM_TIMEOUT_MS,
-		outputMode: resolveOutputMode(opts),
-		noColor: opts.color === false,
-		showAll: opts.showAll === true,
-		nmap: resolveNmapConfig(opts),
-		templatePath: opts.template,
-	});
+	const toOptions = (command: "scan" | "verify" | "doctor" | "models", opts: SharedFlagValues): ParsedCliOptions => {
+		const outputDir = opts.output ?? DEFAULT_OUTPUT_DIR;
+		return {
+			command,
+			target: opts.target,
+			noAi: opts.ai === false,
+			noFuzz: opts.fuzz === false,
+			wordlistPath: opts.wordlist,
+			outputDir,
+			cookies: opts.cookie ?? [],
+			headers: opts.header ?? {},
+			concurrency: opts.concurrency ?? DEFAULT_CONCURRENCY,
+			timeoutMs: opts.timeout ?? DEFAULT_TIMEOUT_MS,
+			scannerTimeoutMs: opts.scannerTimeout ?? DEFAULT_SCANNER_TIMEOUT_MS,
+			llmTimeoutMs: opts.llmTimeout ?? DEFAULT_LLM_TIMEOUT_MS,
+			outputMode: resolveOutputMode(opts),
+			noColor: opts.color === false,
+			showAll: opts.showAll === true,
+			nmap: resolveNmapConfig(opts),
+			templatePath: opts.template,
+			useCachePath: resolveGraphPath(opts.useCache, outputDir),
+			graphPath: resolveGraphPath(opts.graph, outputDir),
+		};
+	};
 
 	attachRequestOptions(
 		program
 			.command("scan")
 			.description("Run recon, attack surface graph, scanning, differential verification, and reporting")
-			.requiredOption("-t, --target <target>", "Target host, IP, host:port, URL, or IPv4 CIDR (/24-/32)", parseScanTarget)
+			.option("-t, --target <target>", "Target host, IP, host:port, URL, or IPv4 CIDR (/24-/32)", parseScanTarget)
+			.option("--use-cache [path]", "Reuse a saved graph.json (default: <output>/graph.json) and skip Recon/Graph", parseGraphPath)
 			.option("--no-ai", "Run in deterministic heuristic mode without LLM calls")
 			.option("--no-fuzz", "Skip ffuf hidden path discovery during recon")
 			.option("--wordlist <path>", "Custom wordlist file path for ffuf discovery", parseWordlistPath)
@@ -92,16 +104,29 @@ function buildProgram(
 			.option("--ports <spec>", "Explicit nmap port specification (e.g., 80,443,8080 or 1-1000)", parsePortSpec)
 			.option("--skip-nmap", "Skip nmap port scanning and inspect only the target URL port"),
 	).action((opts: SharedFlagValues) => {
+		if (!opts.target && !opts.useCache) {
+			throw new InvalidArgumentError("required option '-t, --target <target>' not specified (or pass --use-cache [path])");
+		}
 		onParsed?.(toOptions("scan", opts));
 	});
 
 	attachRequestOptions(
 		program
 			.command("verify")
-			.description("Verify a target using a specific Nuclei template or differential probe")
-			.requiredOption("-t, --target <target>", "Target host, IP, host:port, or URL", parseVerifyTarget)
-			.option("--template <path>", "Trusted local Nuclei YAML template path"),
+			.description("Verify a target using a specific Nuclei template, differential probe, or saved graph.json")
+			.option("-t, --target <target>", "Target host, IP, host:port, or URL (optional when --graph is set)", parseScanTarget)
+			.option("--graph [path]", "Verify endpoints from a saved graph.json (default: <output>/graph.json; skips Recon and Nuclei)", parseGraphPath)
+			.option("--template <path>", "Trusted local Nuclei YAML template path")
+			.option("--no-ai", "Run in deterministic heuristic mode without LLM calls")
+			.option("-o, --output <dir>", "Output directory for reports/templates", DEFAULT_OUTPUT_DIR)
+			.option("--llm-timeout <ms>", "LLM API request timeout in ms", parsePositiveInt, DEFAULT_LLM_TIMEOUT_MS),
 	).action((opts: SharedFlagValues) => {
+		if (!opts.target && !opts.graph) {
+			throw new InvalidArgumentError("required option '-t, --target <target>' not specified (or pass --graph <path>)");
+		}
+		if (opts.target && isCidrTargetInput(opts.target) && !opts.graph) {
+			throw new InvalidArgumentError("CIDR targets are only supported by the 'scan' subcommand");
+		}
 		onParsed?.(toOptions("verify", opts));
 	});
 
