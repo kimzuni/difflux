@@ -45,10 +45,18 @@ export interface ScanConfig {
 	cookies: string[];
 	headers: Record<string, string>;
 	concurrency: number;
-	/** Timeout in milliseconds for outbound HTTP probes and scanner subprocesses. */
+	/** Timeout in milliseconds for outbound HTTP probes. */
 	timeoutMs: number;
+	/** Timeout in milliseconds for external scanner subprocesses (`nmap`, `katana`, `nuclei`). */
+	scannerTimeoutMs?: number;
+	/** Timeout in milliseconds for LLM `/v1/chat/completions` requests. */
+	llmTimeoutMs?: number;
 	/** Enable verbose stage-by-stage debug logging to stderr. */
 	debug?: boolean;
+	/** Skip `ffuf` hidden path discovery during the `Recon` stage. */
+	noFuzz?: boolean;
+	/** Optional custom wordlist path passed to `ffuf -w`. */
+	wordlistPath?: string;
 	nmap?: NmapPortConfig;
 	llm?: LLMConfig;
 }

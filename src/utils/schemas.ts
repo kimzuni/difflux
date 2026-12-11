@@ -76,7 +76,11 @@ export const ScanConfigSchema: z.ZodType<ScanConfig> = z.object({
 	headers: stringRecord,
 	concurrency: z.number().int().min(1),
 	timeoutMs: z.number().finite().positive(),
+	scannerTimeoutMs: z.number().finite().positive().optional(),
+	llmTimeoutMs: z.number().finite().positive().optional(),
 	debug: z.boolean().optional(),
+	noFuzz: z.boolean().optional(),
+	wordlistPath: nonEmptyString.optional(),
 	nmap: NmapPortConfigSchema.optional(),
 	llm: LLMConfigSchema.optional(),
 });
@@ -109,7 +113,7 @@ export const EndpointNodeSchema: z.ZodType<EndpointNode> = z.object({
 	authRequired: z.boolean(),
 	attackSurfaceScore: z.number().finite(),
 	tags: z.array(z.string()),
-	source: z.enum(["nmap", "katana", "manual"]),
+	source: z.enum(["nmap", "ffuf", "katana", "manual"]),
 });
 
 /** Zod schema validating `AuthContext`. */
@@ -201,7 +205,7 @@ export const ExploitStepSchema: z.ZodType<ExploitStep> = z.object({
 });
 
 /** Zod schema validating `ExploitHypothesis` with at least one step. */
-export const ExploitHypothesisSchema: z.ZodType<ExploitHypothesis> = z.object({
+export const ExploitHypothesisSchema: z.ZodType<ExploitHypothesis, unknown> = z.object({
 	title: nonEmptyString,
 	category: VulnerabilityCategorySchema,
 	severity: SeveritySchema,
@@ -209,10 +213,10 @@ export const ExploitHypothesisSchema: z.ZodType<ExploitHypothesis> = z.object({
 	parameter: z.string().optional(),
 	rationale: nonEmptyString,
 	steps: z.array(ExploitStepSchema).min(1),
-	expectedIndicators: z.array(z.string()),
+	expectedIndicators: z.array(z.string()).default([]),
 });
 
 /** Zod schema validating `LLMPlanResponse`. */
-export const LLMPlanResponseSchema: z.ZodType<LLMPlanResponse> = z.object({
+export const LLMPlanResponseSchema: z.ZodType<LLMPlanResponse, unknown> = z.object({
 	hypotheses: z.array(ExploitHypothesisSchema),
 });

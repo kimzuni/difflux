@@ -50,7 +50,7 @@ report.md / json  <--  Nuclei YAML compiler  <--  Differential HTTP Verifier
 
 ### Deterministic mode (`--no-ai`)
 
-No external LLM calls. Uses `nmap`, `katana`, stack-mapped `nuclei`, and deterministic probes:
+No external LLM calls. Uses `nmap`, `ffuf`, `katana`, stack-mapped `nuclei`, and deterministic probes:
 
 ```bash
 bun run dev -- scan --target example.com --no-ai
@@ -101,32 +101,37 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 
 #### `scan`
 
-| Flag                    | Description                                             | Default            |
-| ----------------------- | ------------------------------------------------------- | ------------------ |
-| `-t, --target <target>` | Target host, IP, `host:port`, or URL (required)         | -                  |
-| `--no-ai`               | Run deterministic mode only (skip LLM calls)            | `false`            |
-| `-o, --output <dir>`    | Directory for reports, metrics, and templates           | `./difflux-output` |
-| `--top-ports [n]`       | Scan top `n` ports with `nmap`                          | `1000`             |
-| `--full-ports`          | Scan all 65,535 TCP ports via `nmap -p-`                | `false`            |
-| `--ports <spec>`        | Explicit `nmap -p` port spec (e.g., `80,443`, `1-1000`) | -                  |
-| `--skip-nmap`           | Skip `nmap` and inspect only the target port            | `false`            |
-| `--cookie <k=v>`        | Cookie header entry (repeatable)                        | `[]`               |
-| `--header <Key: Val>`   | Custom HTTP header (repeatable)                         | `{}`               |
-| `--concurrency <n>`     | Max concurrent outbound HTTP probes                     | `5`                |
-| `--timeout <ms>`        | Request and scanner subprocess timeout in ms            | `10000`            |
-| `--debug`               | Print verbose stage-by-stage debug logs to stderr       | `false`            |
+| Flag                     | Description                                             | Default                |
+| ------------------------ | ------------------------------------------------------- | ---------------------- |
+| `-t, --target <target>`  | Target host, IP, `host:port`, or URL (required)         | -                      |
+| `--no-ai`                | Run deterministic mode only (skip LLM calls)            | `false`                |
+| `--no-fuzz`              | Skip `ffuf` hidden path discovery during recon          | `false`                |
+| `--wordlist <path>`      | Custom wordlist file path for `ffuf`                    | `wordlists/common.txt` |
+| `-o, --output <dir>`     | Directory for reports, metrics, and templates           | `./difflux-output`     |
+| `--top-ports [n]`        | Scan top `n` ports with `nmap`                          | `1000`                 |
+| `--full-ports`           | Scan all 65,535 TCP ports via `nmap -p-`                | `false`                |
+| `--ports <spec>`         | Explicit `nmap -p` port spec (e.g., `80,443`, `1-1000`) | -                      |
+| `--skip-nmap`            | Skip `nmap` and inspect only the target port            | `false`                |
+| `--cookie <k=v>`         | Cookie header entry (repeatable)                        | `[]`                   |
+| `--header <Key: Val>`    | Custom HTTP header (repeatable)                         | `{}`                   |
+| `--concurrency <n>`      | Max concurrent outbound HTTP probes                     | `5`                    |
+| `--timeout <ms>`         | HTTP request timeout in ms                              | `10000`                |
+| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms               | `120000`               |
+| `--llm-timeout <ms>`     | LLM API request timeout in ms                           | `120000`               |
+| `--debug`                | Print verbose stage-by-stage debug logs to stderr       | `false`                |
 
 #### `verify`
 
-| Flag                    | Description                                     | Default |
-| ----------------------- | ----------------------------------------------- | ------- |
-| `-t, --target <target>` | Target host, IP, `host:port`, or URL (required) | -       |
-| `--template <path>`     | Trusted local Nuclei YAML template path         | -       |
-| `--cookie <k=v>`        | Cookie header entry (repeatable)                | `[]`    |
-| `--header <Key: Val>`   | Custom HTTP header (repeatable)                 | `{}`    |
-| `--concurrency <n>`     | Max concurrent outbound HTTP probes             | `5`     |
-| `--timeout <ms>`        | Request and scanner subprocess timeout in ms    | `10000` |
-| `--debug`               | Print verbose stage-by-stage debug logs         | `false` |
+| Flag                     | Description                                     | Default  |
+| ------------------------ | ----------------------------------------------- | -------- |
+| `-t, --target <target>`  | Target host, IP, `host:port`, or URL (required) | -        |
+| `--template <path>`      | Trusted local Nuclei YAML template path         | -        |
+| `--cookie <k=v>`         | Cookie header entry (repeatable)                | `[]`     |
+| `--header <Key: Val>`    | Custom HTTP header (repeatable)                 | `{}`     |
+| `--concurrency <n>`      | Max concurrent outbound HTTP probes             | `5`      |
+| `--timeout <ms>`         | HTTP request timeout in ms                      | `10000`  |
+| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms       | `120000` |
+| `--debug`                | Print verbose stage-by-stage debug logs         | `false`  |
 
 #### `doctor`
 
@@ -142,7 +147,7 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 
 ## Docker
 
-Run `difflux` using the pre-built `kimzuni/difflux:latest` image with `nmap`, `katana`, and `nuclei` already
+Run `difflux` using the pre-built `kimzuni/difflux:latest` image with `nmap`, `ffuf`, `katana`, and `nuclei` already
 installed.
 
 ### Docker Compose
@@ -154,7 +159,8 @@ docker compose run --rm difflux scan --target localhost:8080 --skip-nmap --no-ai
 ```
 
 `docker-compose.yml` uses `kimzuni/difflux:latest`, loads `.env` if present, mounts `./difflux-output` to
-`/app/difflux-output`, and persists Nuclei templates in the `nuclei-templates` volume.
+`/app/difflux-output` and `./wordlists` to `/app/wordlists` (auto-populating `common.txt` if missing), and persists
+Nuclei templates in the `nuclei-templates` volume.
 
 ### Docker CLI
 
@@ -167,8 +173,8 @@ docker run --rm --network host \
 Add `--env-file .env` to enable hybrid AI mode.
 
 > [!NOTE]
-> `network_mode: host` lets the container reach `localhost` targets and a local Ollama instance directly on Linux.
-> On Docker Desktop (macOS / Windows), use `http://host.docker.internal:<port>` instead.
+> `docker-compose.yml` enables `host.docker.internal` by default. To reach host `localhost` services or local VMs
+> directly on Linux, uncomment `network_mode: host` (and remove `extra_hosts`) or pass `--network host` to `docker run`.
 
 ## Output Layout
 
@@ -186,6 +192,7 @@ difflux-output/
 - [Bun](https://bun.sh) `>= 1.4.5`
 - External binaries in `PATH`:
   + `nmap`
+  + `ffuf` (optional; skipped with `--no-fuzz`)
   + `katana`
   + `nuclei`
 

@@ -5,11 +5,13 @@ import {
 	runVerifyPipeline,
 } from "@/orchestrator/index.ts";
 import {
+	syncBundledWordlist,
+} from "@/scanners/index.ts";
+import {
 	getErrorMessage,
 } from "@/utils/index.ts";
 
 import {
-	DIFFLUX_VERSION,
 	getUsageText,
 	parseCliArgs,
 } from "./args.ts";
@@ -24,6 +26,9 @@ import {
 	fetchLlmModels,
 	formatModelsOutput,
 } from "./models.ts";
+import {
+	DIFFLUX_VERSION,
+} from "./options.ts";
 
 
 
@@ -33,6 +38,7 @@ export interface CliRunnerDependencies {
 	fetchLlmModelsFn?: typeof fetchLlmModels;
 	runScanFn?: typeof runScanPipeline;
 	runVerifyFn?: typeof runVerifyPipeline;
+	syncBundledWordlistFn?: typeof syncBundledWordlist;
 }
 
 
@@ -46,8 +52,10 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 	const modelsFn = deps.fetchLlmModelsFn ?? fetchLlmModels;
 	const scanFn = deps.runScanFn ?? runScanPipeline;
 	const verifyFn = deps.runVerifyFn ?? runVerifyPipeline;
+	const syncWordlistFn = deps.syncBundledWordlistFn ?? syncBundledWordlist;
 
 	try {
+		await syncWordlistFn();
 		const options = parseCliArgs(argv);
 
 		switch (options.command) {

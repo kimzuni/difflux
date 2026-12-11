@@ -49,7 +49,7 @@ report.md / json  <--  Nuclei YAML compiler  <--  Differential HTTP Verifier
 
 ### 결정론적 모드 (`--no-ai`)
 
-LLM 없이 `nmap`, `katana`, 기술 스택 기반 `nuclei`, 기본 차분 프로브만으로 실행합니다.
+LLM 없이 `nmap`, `ffuf`, `katana`, 기술 스택 기반 `nuclei`, 기본 차분 프로브만으로 실행합니다.
 
 ```bash
 bun run dev -- scan --target example.com --no-ai
@@ -99,32 +99,37 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 
 #### `scan`
 
-| 옵션                    | 설명                                         | 기본값             |
-| ----------------------- | -------------------------------------------- | ------------------ |
-| `-t, --target <target>` | 대상 호스트, IP, `host:port`, URL (필수)     | -                  |
-| `--no-ai`               | LLM 호출 없이 결정론적 모드로만 실행         | `false`            |
-| `-o, --output <dir>`    | 리포트, 메트릭, 템플릿 저장 경로             | `./difflux-output` |
-| `--top-ports [n]`       | `nmap` 상위 `n`개 포트 스캔                  | `1000`             |
-| `--full-ports`          | `nmap -p-` 전체 65,535포트 스캔              | `false`            |
-| `--ports <spec>`        | `nmap -p` 포트 지정 (예: `80,443`, `1-1000`) | -                  |
-| `--skip-nmap`           | `nmap` 생략, 대상 URL 단일 포트만 점검       | `false`            |
-| `--cookie <k=v>`        | 요청에 넣을 쿠키 (여러 번 지정 가능)         | `[]`               |
-| `--header <Key: Val>`   | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)  | `{}`               |
-| `--concurrency <n>`     | 동시 HTTP 프로브 최대 수                     | `5`                |
-| `--timeout <ms>`        | 요청 및 외부 스캐너 타임아웃 (ms)            | `10000`            |
-| `--debug`               | 단계별 진행 디버그 로그 출력 (stderr)        | `false`            |
+| 옵션                     | 설명                                         | 기본값                 |
+| ------------------------ | -------------------------------------------- | ---------------------- |
+| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL (필수)     | -                      |
+| `--no-ai`                | LLM 호출 없이 결정론적 모드로만 실행         | `false`                |
+| `--no-fuzz`              | 정찰 시 `ffuf` 경로 탐색 생략                | `false`                |
+| `--wordlist <path>`      | `ffuf`에 전달할 커스텀 워드리스트 파일 경로  | `wordlists/common.txt` |
+| `-o, --output <dir>`     | 리포트, 메트릭, 템플릿 저장 경로             | `./difflux-output`     |
+| `--top-ports [n]`        | `nmap` 상위 `n`개 포트 스캔                  | `1000`                 |
+| `--full-ports`           | `nmap -p-` 전체 65,535포트 스캔              | `false`                |
+| `--ports <spec>`         | `nmap -p` 포트 지정 (예: `80,443`, `1-1000`) | -                      |
+| `--skip-nmap`            | `nmap` 생략, 대상 URL 단일 포트만 점검       | `false`                |
+| `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)         | `[]`                   |
+| `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)  | `{}`                   |
+| `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                     | `5`                    |
+| `--timeout <ms>`         | HTTP 요청 타임아웃 (ms)                      | `10000`                |
+| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)       | `120000`               |
+| `--llm-timeout <ms>`     | LLM API 요청 타임아웃 (ms)                   | `120000`               |
+| `--debug`                | 단계별 진행 디버그 로그 출력 (stderr)        | `false`                |
 
 #### `verify`
 
-| 옵션                    | 설명                                        | 기본값  |
-| ----------------------- | ------------------------------------------- | ------- |
-| `-t, --target <target>` | 대상 호스트, IP, `host:port`, URL (필수)    | -       |
-| `--template <path>`     | 로컬 Nuclei YAML 템플릿 경로                | -       |
-| `--cookie <k=v>`        | 요청에 넣을 쿠키 (여러 번 지정 가능)        | `[]`    |
-| `--header <Key: Val>`   | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능) | `{}`    |
-| `--concurrency <n>`     | 동시 HTTP 프로브 최대 수                    | `5`     |
-| `--timeout <ms>`        | 요청 및 외부 스캐너 타임아웃 (ms)           | `10000` |
-| `--debug`               | 단계별 진행 디버그 로그 출력 (stderr)       | `false` |
+| 옵션                     | 설명                                        | 기본값   |
+| ------------------------ | ------------------------------------------- | -------- |
+| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL (필수)    | -        |
+| `--template <path>`      | 로컬 Nuclei YAML 템플릿 경로                | -        |
+| `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)        | `[]`     |
+| `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능) | `{}`     |
+| `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                    | `5`      |
+| `--timeout <ms>`         | HTTP 요청 타임아웃 (ms)                     | `10000`  |
+| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)      | `120000` |
+| `--debug`                | 단계별 진행 디버그 로그 출력 (stderr)       | `false`  |
 
 #### `doctor`
 
@@ -150,8 +155,9 @@ docker compose run --rm difflux scan --target example.com --no-ai
 docker compose run --rm difflux scan --target localhost:8080 --skip-nmap --no-ai
 ```
 
-`docker-compose.yml`은 `kimzuni/difflux:latest` 이미지를 사용하며, `.env` 파일이 있으면 자동으로 불러옵니다.
-결과물은 `./difflux-output`(`/app/difflux-output`)에 저장되고, Nuclei 템플릿은 `nuclei-templates` 볼륨에 유지됩니다.
+`docker-compose.yml`은 `kimzuni/difflux:latest` 이미지를 사용하며 `.env` 파일이 있으면 자동으로 불러옵니다.
+결과물은 `./difflux-output`(`/app/difflux-output`)에 저장되고, `./wordlists`(`/app/wordlists`)에 `common.txt`가
+없으면 내장 기본 파일이 자동 생성되며, Nuclei 템플릿은 `nuclei-templates` 볼륨에 유지됩니다.
 
 ### Docker CLI
 
@@ -184,6 +190,7 @@ difflux-output/
 - [Bun](https://bun.sh) `>= 1.4.5`
 - `PATH`에 설치된 바이너리:
   + `nmap`
+  + `ffuf` (선택, `--no-fuzz`로 생략 가능)
   + `katana`
   + `nuclei`
 

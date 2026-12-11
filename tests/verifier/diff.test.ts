@@ -77,6 +77,13 @@ beforeAll(() => {
 				});
 			}
 
+			if (url.pathname === "/debug-404") {
+				return new Response("Page not found (404)\nUsing the URLconf defined in app.urls, Django tried these URL patterns:\nadmin/", {
+					status: 404,
+					headers: { "Content-Type": "text/plain" },
+				});
+			}
+
 			return new Response("Not Found", { status: 404 });
 		},
 	});
@@ -185,6 +192,61 @@ describe("differential HTTP verifier", () => {
 		);
 		expect(serverErr.status).toBe("Confirmed");
 		expect(serverErr.reason).toContain("server error transition");
+	});
+
+	it("filters plain 2xx -> 404 transitions as FalsePositive while preserving indicators, reflection, and 403", () => {
+		const plain404 = classifyDifferentialResult(
+			{ statusDelta: 204, lengthDelta: 150, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: false, matchedIndicators: [] },
+			200,
+			404,
+		);
+		expect(plain404.status).toBe("FalsePositive");
+		expect(plain404.reason).toContain("404 Not Found");
+
+		const indicator404 = classifyDifferentialResult(
+			{ statusDelta: 204, lengthDelta: 150, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: false, matchedIndicators: ["Traceback"] },
+			200,
+			404,
+		);
+		expect(indicator404.status).toBe("Confirmed");
+
+		const reflected404 = classifyDifferentialResult(
+			{ statusDelta: 204, lengthDelta: 150, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: true, matchedIndicators: [] },
+			200,
+			404,
+		);
+		expect(reflected404.status).toBe("Confirmed");
+
+		const forbidden403 = classifyDifferentialResult(
+			{ statusDelta: 203, lengthDelta: 40, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: false, matchedIndicators: [] },
+			200,
+			403,
+		);
+		expect(forbidden403.status).toBe("Suspected");
+
+		const error500 = classifyDifferentialResult(
+			{ statusDelta: 300, lengthDelta: 40, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: false, matchedIndicators: [] },
+			200,
+			500,
+		);
+		expect(error500.status).toBe("Confirmed");
+	});
+
+	it("suppresses plain HTTP 200 -> 404 probes end-to-end but preserves 404 debug route leaks without explicit indicators", async () => {
+		const plainRes = await verifyDifferentialProbe({
+			scope,
+			baselineRequest: { method: "GET", url: `${baseUrl}/static`, headers: {} },
+			probeRequest: { method: "GET", url: `${baseUrl}/does-not-exist`, headers: {} },
+		});
+		expect(plainRes.status).toBe("FalsePositive");
+
+		const debugRes = await verifyDifferentialProbe({
+			scope,
+			baselineRequest: { method: "GET", url: `${baseUrl}/static`, headers: {} },
+			probeRequest: { method: "GET", url: `${baseUrl}/debug-404`, headers: {} },
+		});
+		expect(debugRes.status).toBe("Confirmed");
+		expect(debugRes.evidence.diff.matchedIndicators).toContain("using the urlconf defined in");
 	});
 
 	it("computes differential metrics excluding indicators already present in baseline", () => {

@@ -14,10 +14,12 @@ import {
 
 
 describe("LLM models fetcher and formatter", () => {
-	it("normalizes base URLs into /v1/models endpoints", () => {
+	it("normalizes base URLs into OpenAI-compatible /models endpoints", () => {
 		expect(buildModelsEndpoint("http://localhost:11434")).toBe("http://localhost:11434/v1/models");
 		expect(buildModelsEndpoint("http://localhost:11434/")).toBe("http://localhost:11434/v1/models");
 		expect(buildModelsEndpoint("http://llm.local/v1/")).toBe("http://llm.local/v1/models");
+		expect(buildModelsEndpoint("https://generativelanguage.googleapis.com/v1beta/openai"))
+			.toBe("https://generativelanguage.googleapis.com/v1beta/openai/models");
 	});
 
 	it("returns unconfigured result when LLM_BASE_URL is absent", async () => {

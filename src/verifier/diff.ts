@@ -18,6 +18,18 @@ import {
 
 const DEFAULT_TIME_DELAY_THRESHOLD_MS = 3_000;
 const SIGNIFICANT_LENGTH_DELTA = 100;
+const BUILTIN_ERROR_DEBUG_INDICATORS = [
+	"traceback (most recent call last):",
+	"using the urlconf defined in",
+	"django tried these url patterns",
+	"fatal error:",
+	"stack trace:",
+	"at /var/www/",
+	"exception in thread",
+	"werkzeug debugger",
+	"symfony\\component\\",
+	"laravel\\framework\\",
+] as const;
 
 
 
@@ -78,11 +90,18 @@ export function computeDifferentialMetrics(
 	);
 
 	const matchedIndicators: string[] = [];
-	for (const indicator of options.expectedIndicators ?? []) {
+	const seenLower = new Set<string>();
+	const candidates = [
+		...(options.expectedIndicators ?? []),
+		...(probe.snapshot.status >= 400 ? BUILTIN_ERROR_DEBUG_INDICATORS : []),
+	];
+	for (const indicator of candidates) {
 		const trimmed = indicator.trim();
 		if (!trimmed) continue;
 		const lower = trimmed.toLowerCase();
+		if (seenLower.has(lower)) continue;
 		if (probeLower.includes(lower) && !baselineLower.includes(lower)) {
+			seenLower.add(lower);
 			matchedIndicators.push(trimmed);
 		}
 	}
@@ -126,6 +145,13 @@ export function classifyDifferentialResult(
 		return {
 			status: "Confirmed",
 			reason: `Probe triggered server error transition (${baselineStatus} -> ${probeStatus}) with structure change`,
+		};
+	}
+
+	if (baselineStatus >= 200 && baselineStatus < 300 && probeStatus === 404) {
+		return {
+			status: "FalsePositive",
+			reason: `Baseline (${baselineStatus}) transitioned to 404 Not Found without reflection or indicator matches`,
 		};
 	}
 

@@ -5,7 +5,7 @@
 - **Project Name**: `difflux`
 - **Goal**: Build an open-source, lightweight, black-box autonomous penetration testing CLI.
 - **Core Value Proposition (USP)**: Unlike existing AI pentest wrappers that dump raw scanner logs into an LLM and report unverified guesses, this tool combines:
-  1. **Attack Surface State Graph**: Compresses and normalizes outputs from `nmap`, `katana`, and `nuclei` into a deduplicated graph of endpoints, parameters, auth contexts, and tech stacks.
+  1. **Attack Surface State Graph**: Compresses and normalizes outputs from `nmap`, `ffuf`, `katana`, and `nuclei` into a deduplicated graph of endpoints, parameters, auth contexts, and tech stacks.
   2. **Multi-Step Exploit Chaining & Differential HTTP Verifier**: Uses AI reasoning (via OpenAI-compatible endpoints such as local Ollama or cloud APIs) to generate non-destructive test payloads, executes them via Bun's native `fetch`, and verifies true positives by comparing differential responses (status, length, latency, body structure) against a baseline request.
   3. **Closed-Loop PoC-to-Nuclei Compiler**: Compiles verified HTTP exploit flows into reusable multi-step `nuclei` YAML templates (`*.yaml`) so subsequent scans or patch verifications run deterministically in milliseconds without AI calls.
   4. **Hardcoded Guardrails**: Enforces strict target scope locks (blocking out-of-scope domains/IPs), rate limits, and destructive command filters at the code level.
@@ -16,6 +16,7 @@
 - **Bundling**: Bundle source and dependencies into `dist/index.js` via `bun run build`.
 - **Integrated External Binaries** (invoked via `Bun.spawn`):
   - `nmap` (XML output `-oX -` for port/service discovery)
+  - `ffuf` (JSON output `-of json` with `-ac` and bounded `-maxtime` for hidden web path discovery; optional via `--no-fuzz`)
   - `katana` (JSONL output `-jsonl` for JS-aware web crawling)
   - `nuclei` (JSONL output `-jsonl` for template scanning and custom YAML verification)
 - **LLM Integration**:
@@ -42,6 +43,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── config.ts         # TargetScope & ScanConfig builders
 │   │   ├── doctor.ts         # External scanner & LLM connectivity diagnostics
 │   │   ├── models.ts         # LLM `/v1/models` fetcher & model list formatter
+│   │   ├── options.ts        # Shared CLI constants, flag types, parsers & normalizers
 │   │   └── runner.ts         # Subcommand routing (`runCli`)
 │   ├── types/                # Domain interfaces split by concern + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting domain types
@@ -59,10 +61,13 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   ├── orchestrator/         # FSM pipeline & scan metrics collector + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting orchestrator modules
 │   │   ├── fsm.ts            # Recon->Graph->Scan->Verify->Compile->Report FSM runner
+│   │   ├── recon.ts          # Chained nmap -> ffuf -> katana recon stage & seed builder
 │   │   ├── verify.ts         # Targeted `difflux verify` pipeline & seed helpers
 │   │   └── metrics.ts        # Stage timing, token usage & A/B metrics.json collector
 │   ├── scanners/             # Subprocess wrappers & parsers + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting scanners
+│   │   ├── ffuf.ts           # Ffuf JSON output parser & bounded hidden-path scanner
+│   │   ├── wordlist.ts       # Local wordlist resolver & remote default wordlist cache
 │   │   ├── nmap.ts           # Nmap XML parser & async scan wrapper
 │   │   ├── katana.ts         # Katana JSONL parser, static asset filter & crawler wrapper
 │   │   ├── nuclei-tags.ts    # Tech-stack to Nuclei `-tags` dynamic mapper
@@ -104,6 +109,28 @@ Keep this directory map synchronized whenever new submodules are added or split:
 ├── AGENTS.md
 └── TASKS.md
 ```
+
+### Recon & Discovery Strategy
+
+- **Web Discovery Pipeline (`ffuf` -> `katana`)**:
+  - For each HTTP/HTTPS service identified by `nmap`, run `ffuf` with a lightweight bundled wordlist (`-ac` auto-calibration, bounded `-maxtime`, JSON output) to uncover unlinked/hidden paths (e.g., behind minimal landing pages).
+  - Pass base URLs together with `ffuf`-discovered paths as seeds into `katana` so hidden applications are crawled for forms, links, and JS endpoints.
+  - Deduplicate and merge endpoints from `ffuf` and `katana` into `AttackSurfaceGraph` with source attribution.
+  - Gracefully skip `ffuf` (warning log only) when `--no-fuzz` is set or the `ffuf` binary/wordlist is unavailable.
+- **Excluded Scanners**: Do not integrate `nikto` (overlaps with `nuclei`, high noise, Perl runtime dependency) or `feroxbuster` (default recursive crawling conflicts with `katana` and complicates timeout control).
+
+### Directory & Module Additions
+
+- `src/scanners/ffuf.ts` (exported via `src/scanners/index.ts`): `ffuf` subprocess wrapper, JSON output parser, and endpoint normalizer.
+- `wordlists/common.txt`: Curated lightweight default wordlist (~500–2,000 high-signal paths) bundled in Docker images and accessible by compiled binaries.
+- `src/verifier/diff.ts`: Heuristic differential verifier with explicit false-positive suppression rules.
+
+### Differential Verifier Rules (`src/verifier/diff.ts`)
+
+- Treat `2xx -> 404` transitions as `FalsePositive` when `matchedIndicators` is empty AND no payload reflection is present.
+- Never suppress `404` responses that contain matched error/debug indicators (stack traces, internal paths, framework debug routes) or reflected payloads.
+- Never suppress `403` or `5xx` responses under the `404` filter.
+- Any heuristic change in `src/verifier/diff.ts` must include unit tests for both false-positive suppression and exception preservation, maintaining 100% function and line coverage across `src/`.
 
 ## 4. Coding Conventions & Quality Rules
 
@@ -235,7 +262,7 @@ Always prefer the scripts defined in `package.json`:
 
 When implementing or modifying features, prioritize in this order:
 
-1. **Deterministic Pipeline & Guardrails first**: Ensure `nmap` -> `katana` -> `AttackSurfaceGraph` -> `nuclei` works reliably with `--no-ai` before adding LLM calls.
+1. **Deterministic Pipeline & Guardrails first**: Ensure `nmap` -> `ffuf` -> `katana` -> `AttackSurfaceGraph` -> `nuclei` works reliably with `--no-ai` before adding LLM calls.
 2. **Differential Verification accuracy**: Minimize false positives by requiring measurable response differences (status code delta, body structure/length diff, reflection token, or time delta) before marking any finding as `Confirmed`.
 3. **Valid Nuclei YAML generation**: Ensure `compiler/` outputs syntactically valid `nuclei` v3 HTTP templates that pass `nuclei -validate -t <file.yaml>`.
 
@@ -248,8 +275,8 @@ Follow this exact execution loop without waiting for step-by-step instructions:
 3. **Sync Docs & Checkpoint**:
 	- If you created, split, moved, or deleted files/submodules, update **Section 3 (Repository Structure)** in `AGENTS.md` to reflect the actual directory layout.
 	- Update the task status in `TASKS.md` to `[?]` with a brief summary of changed/split files and check results.
-	- When a milestone checkpoint (`[CHECKPOINT M0]` through `[CHECKPOINT M4]`) is reached, **STOP further code edits** and present a concise review summary to the user.
+	- When a milestone checkpoint (`[CHECKPOINT M0]` through `[CHECKPOINT M5]`) is reached, **STOP further code edits** and present a concise review summary to the user.
 4. **Checkpoint & Request Review**:
     - Update the task status in `TASKS.md` to `[?]` with a brief 2-3 line summary of changes and test results.
-    - When a milestone checkpoint (`[CHECKPOINT M0]` through `[CHECKPOINT M4]`) is reached, **STOP further code edits** and present a concise review summary (changed files, verification output, next planned task) to the user.
+    - When a milestone checkpoint (`[CHECKPOINT M0]` through `[CHECKPOINT M5]`) is reached, **STOP further code edits** and present a concise review summary (changed files, verification output, next planned task) to the user.
 5. **Resume on Approval**: Once the user confirms approval, mark `[?]` as `[x]` in `TASKS.md` and immediately proceed to step 1 for the next milestone.

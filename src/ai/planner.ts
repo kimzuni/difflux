@@ -37,8 +37,10 @@ export interface AiPlannerOptions {
 	maxEndpoints?: number;
 	/** Maximum hypotheses executed per scan (default: `5`). */
 	maxHypotheses?: number;
-	/** Per-request timeout in milliseconds for HTTP verification and LLM calls. */
+	/** Per-request timeout in milliseconds for outbound HTTP verification requests. */
 	timeoutMs?: number;
+	/** Timeout in milliseconds for the LLM `/v1/chat/completions` request. */
+	llmTimeoutMs?: number;
 	/** Custom HTTP headers applied to verification requests. */
 	headers?: Record<string, string>;
 	/** Optional `fetch` override for target HTTP verification requests. */
@@ -96,7 +98,7 @@ export async function runAiPlanner(
 	});
 
 	const planResult = await requestValidatedPlan(options.llm, messages, {
-		timeoutMs: options.timeoutMs,
+		timeoutMs: options.llmTimeoutMs ?? options.timeoutMs,
 		fetchFn: options.llmFetchFn,
 	});
 

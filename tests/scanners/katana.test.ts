@@ -98,6 +98,25 @@ describe("katana JSONL parser and runner", () => {
 		]);
 		expect(result.warnings).toEqual([]);
 		expect(result.endpoints).toHaveLength(2);
+
+		let multiCmd: string[] = [];
+		await runKatanaScan(["http://app.local:8080/", "http://app.local:8080/hidden", "http://app.local:8080/"], {
+			runCmd: (cmd) => {
+				multiCmd = cmd;
+				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+			},
+		});
+		expect(multiCmd).toEqual([
+			"katana",
+			"-jsonl",
+			"-silent",
+			"-u",
+			"http://app.local:8080/",
+			"-u",
+			"http://app.local:8080/hidden",
+		]);
+
+		expect(await runKatanaScan(["   "])).toEqual({ endpoints: [], warnings: [] });
 	});
 
 	it("returns warnings instead of throwing when katana fails", async () => {

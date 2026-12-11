@@ -69,6 +69,13 @@ beforeAll(() => {
 				return new Response(JSON.stringify({ error: "forbidden" }), { status: 403 });
 			}
 
+			if (url.pathname === "/definitely-missing-page") {
+				return new Response(
+					"<html><body><h1>404 Not Found</h1><p>The requested URL /definitely-missing-page was not found on this server.</p></body></html>",
+					{ status: 404, headers: { "Content-Type": "text/html" } },
+				);
+			}
+
 			return new Response("OK", { status: 200 });
 		},
 	});
@@ -84,6 +91,7 @@ beforeAll(() => {
 			allowSubdomains: false,
 		},
 		noAi: true,
+		noFuzz: true,
 		outputDir: TEMP_OUT,
 		cookies: [],
 		headers: {},
@@ -238,9 +246,13 @@ describe("FSM scan orchestrator", () => {
 		expect(result.warnings.some((w) => w.includes("Template compilation failed"))).toBe(true);
 	});
 
-	it("applies nmap port modes (skip, full, custom, top-ports) during Recon", async () => {
+	it("applies nmap port modes (skip, full, custom, top-ports) and scannerTimeoutMs during Recon and Scan", async () => {
 		const recordedNmapCmds: string[][] = [];
-		const mockRunner = (cmd: string[]) => {
+		const recordedTimeouts: number[] = [];
+		const mockRunner = (cmd: string[], timeoutMs?: number) => {
+			if (timeoutMs !== undefined) {
+				recordedTimeouts.push(timeoutMs);
+			}
 			if (cmd[0] === "nmap") {
 				recordedNmapCmds.push(cmd);
 				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
@@ -248,8 +260,12 @@ describe("FSM scan orchestrator", () => {
 			return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
 		};
 
-		await runScanPipeline({ ...baseConfig, outputDir: join(TEMP_OUT, "nmap-skip"), nmap: { mode: "skip" } }, { runCmd: mockRunner });
+		await runScanPipeline(
+			{ ...baseConfig, outputDir: join(TEMP_OUT, "nmap-skip"), scannerTimeoutMs: 90_000, nmap: { mode: "skip" } },
+			{ runCmd: mockRunner },
+		);
 		expect(recordedNmapCmds).toHaveLength(0);
+		expect(recordedTimeouts.every((t) => t === 90_000)).toBe(true);
 
 		await runScanPipeline({ ...baseConfig, outputDir: join(TEMP_OUT, "nmap-full"), nmap: { mode: "full" } }, { runCmd: mockRunner });
 		expect(recordedNmapCmds[0]).toContain("-p");
@@ -262,5 +278,117 @@ describe("FSM scan orchestrator", () => {
 		await runScanPipeline({ ...baseConfig, outputDir: join(TEMP_OUT, "nmap-top"), nmap: { mode: "top-ports", topPorts: 100 } }, { runCmd: mockRunner });
 		expect(recordedNmapCmds[2]).toContain("--top-ports");
 		expect(recordedNmapCmds[2]).toContain("100");
+	});
+
+	it("chains ffuf -> katana seeds and deduplicates overlapping endpoints in AttackSurfaceGraph", async () => {
+		let katanaCmd: string[] = [];
+		const result = await runScanPipeline(
+			{ ...baseConfig, noFuzz: false, outputDir: join(TEMP_OUT, "ffuf-chain"), nmap: { mode: "skip" } },
+			{
+				whichFn: () => "/usr/local/bin/ffuf",
+				fileExistsFn: () => Promise.resolve(true),
+				runCmd: async (cmd) => {
+					if (cmd[0] === "ffuf") {
+						const outFile = cmd[cmd.indexOf("-o") + 1] ?? "";
+						await Bun.write(outFile, JSON.stringify({
+							results: [
+								{ url: `${baseUrl}/hidden`, status: 200, length: 120 },
+								{ url: `${baseUrl}/search`, status: 200, length: 200 },
+							],
+						}));
+						return { exitCode: 0, stdout: "", stderr: "", timedOut: false };
+					}
+					if (cmd[0] === "katana") {
+						katanaCmd = cmd;
+						return {
+							exitCode: 0,
+							stdout: JSON.stringify({
+								request: { method: "GET", endpoint: `${baseUrl}/search?q=seed` },
+								response: { status_code: 200 },
+							}),
+							stderr: "",
+							timedOut: false,
+						};
+					}
+					return { exitCode: 0, stdout: "", stderr: "", timedOut: false };
+				},
+			},
+		);
+
+		expect(katanaCmd).toContain(`${baseUrl}/`);
+		expect(katanaCmd).toContain(`${baseUrl}/hidden`);
+		expect(katanaCmd).toContain(`${baseUrl}/search`);
+		expect(result.graph.endpoints.filter((e) => e.path === "/search")).toHaveLength(1);
+		expect(result.graph.endpoints.find((e) => e.path === "/search")?.queryParams).toEqual(["q"]);
+		expect(result.graph.endpoints.find((e) => e.path === "/hidden")?.source).toBe("ffuf");
+	});
+
+	it("eliminates plain 200 -> 404 Suspected false positives in report.md while merging ffuf-discovered paths", async () => {
+		const outDir = join(TEMP_OUT, "mock-e2e-404-filter");
+		const llmBody = JSON.stringify({
+			choices: [
+				{
+					message: {
+						content: JSON.stringify({
+							hypotheses: [
+								{
+									title: "Nonexistent Path Probe",
+									category: "misconfig",
+									severity: "low",
+									targetEndpoint: `${baseUrl}/`,
+									rationale: "Check missing path response.",
+									steps: [{ name: "missing-path", method: "GET", url: `${baseUrl}/definitely-missing-page` }],
+									expectedIndicators: [],
+								},
+							],
+						}),
+					},
+				},
+			],
+			usage: { prompt_tokens: 40, completion_tokens: 30, total_tokens: 70 },
+		});
+
+		const result = await runScanPipeline(
+			{
+				...baseConfig,
+				noAi: false,
+				noFuzz: false,
+				outputDir: outDir,
+				nmap: { mode: "skip" },
+				llm: { baseUrl: "http://mock-llm.local", model: "mock-model" },
+			},
+			{
+				whichFn: () => "/usr/local/bin/ffuf",
+				fileExistsFn: () => Promise.resolve(true),
+				llmFetchFn: () => Promise.resolve(new Response(llmBody, { status: 200 })),
+				runCmd: async (cmd) => {
+					if (cmd[0] === "ffuf") {
+						const outFile = cmd[cmd.indexOf("-o") + 1] ?? "";
+						await Bun.write(outFile, JSON.stringify({
+							results: [{ url: `${baseUrl}/search`, status: 200, length: 80 }],
+						}));
+						return { exitCode: 0, stdout: "", stderr: "", timedOut: false };
+					}
+					if (cmd[0] === "katana") {
+						return {
+							exitCode: 0,
+							stdout: JSON.stringify({
+								request: { method: "GET", endpoint: `${baseUrl}/search?q=hello` },
+								response: { status_code: 200 },
+							}),
+							stderr: "",
+							timedOut: false,
+						};
+					}
+					return { exitCode: 0, stdout: "", stderr: "", timedOut: false };
+				},
+			},
+		);
+
+		const reportMd = await Bun.file(join(outDir, "report.md")).text();
+		expect(result.metrics.counts.suspected).toBe(0);
+		expect(result.metrics.counts.falsePositivesFiltered).toBeGreaterThanOrEqual(1);
+		expect(reportMd).not.toContain("Nonexistent Path Probe");
+		expect(result.graph.endpoints.some((e) => e.path === "/search")).toBe(true);
 	});
 });

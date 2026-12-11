@@ -174,23 +174,32 @@ export function parseKatanaJsonl(jsonl: string): EndpointNode[] {
 	return endpoints;
 }
 
-/** Runs `katana -jsonl -silent -u <targetUrl>` and returns crawled non-static endpoints. */
+/** Runs `katana -jsonl -silent -u <seed>...` against one or more seed URLs and returns crawled non-static endpoints. */
 export async function runKatanaScan(
-	targetUrl: string,
+	targetUrls: string | string[],
 	options: KatanaScanOptions = {},
 ): Promise<KatanaScanResult> {
+	const seeds = [...new Set((Array.isArray(targetUrls) ? targetUrls : [targetUrls]).map((u) => u.trim()).filter(Boolean))];
+	if (seeds.length === 0) {
+		return { endpoints: [], warnings: [] };
+	}
+
 	const timeoutMs = options.timeoutMs ?? 60_000;
 	const runCmd = options.runCmd ?? runSubprocess;
-	const args = ["katana", "-jsonl", "-silent", "-u", targetUrl];
+	const args = ["katana", "-jsonl", "-silent"];
+	for (const seed of seeds) {
+		args.push("-u", seed);
+	}
 
 	if (options.depth !== undefined && Number.isInteger(options.depth) && options.depth > 0) {
 		args.push("-d", String(options.depth));
 	}
 	appendHeaderFlags(args, options.headers, options.cookies);
 
+	const label = seeds.length === 1 ? seeds[0]! : `${seeds[0]!} (+${seeds.length - 1} more)`;
 	try {
 		const res = await runCmd(args, timeoutMs);
-		const { warnings, hasUsableOutput } = evaluateSubprocessResult("katana", targetUrl, res, timeoutMs);
+		const { warnings, hasUsableOutput } = evaluateSubprocessResult("katana", label, res, timeoutMs);
 		if (!hasUsableOutput) {
 			return { endpoints: [], warnings };
 		}

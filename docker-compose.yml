@@ -8,6 +8,7 @@ services:
         required: false
     volumes:
       - ./difflux-output:/app/difflux-output
+      - ./wordlists:/app/wordlists
       - nuclei-templates:/home/bun/nuclei-templates
 
     # Uncomment if host network access is needed (e.g., scanning local VMs like VirtualBox)

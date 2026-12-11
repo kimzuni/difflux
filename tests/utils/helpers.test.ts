@@ -6,6 +6,7 @@ import {
 
 import {
 	appendHeaderFlags,
+	buildOpenAiEndpoint,
 	createDebugLogger,
 	getErrorMessage,
 	getHeaderCaseInsensitive,
@@ -64,6 +65,23 @@ describe("shared utility helpers", () => {
 		const emptyArgs = ["tool"];
 		appendHeaderFlags(emptyArgs, undefined, []);
 		expect(emptyArgs).toEqual(["tool"]);
+	});
+
+	it("resolves OpenAI-compatible endpoints for root hosts, /v1, Gemini /v1beta/openai, and full paths", () => {
+		expect(buildOpenAiEndpoint("http://localhost:11434", "chat/completions"))
+			.toBe("http://localhost:11434/v1/chat/completions");
+		expect(buildOpenAiEndpoint("https://api.openai.com/v1/", "models"))
+			.toBe("https://api.openai.com/v1/models");
+		expect(buildOpenAiEndpoint("https://generativelanguage.googleapis.com/v1beta/openai", "chat/completions"))
+			.toBe("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+		expect(buildOpenAiEndpoint("https://generativelanguage.googleapis.com/v1beta/openai/", "models"))
+			.toBe("https://generativelanguage.googleapis.com/v1beta/openai/models");
+		expect(buildOpenAiEndpoint("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "models"))
+			.toBe("https://generativelanguage.googleapis.com/v1beta/openai/models");
+		expect(buildOpenAiEndpoint("https://api.openai.com/v1/models", "chat/completions"))
+			.toBe("https://api.openai.com/v1/chat/completions");
+		expect(buildOpenAiEndpoint("not-a-valid-url", "models"))
+			.toBe("not-a-valid-url/v1/models");
 	});
 
 	it("emits stage-prefixed debug messages only when enabled", () => {

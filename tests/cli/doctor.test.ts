@@ -27,12 +27,13 @@ describe("doctor command", () => {
 		});
 
 		expect(report.allBinariesAvailable).toBe(true);
-		expect(report.binaries).toHaveLength(3);
+		expect(report.binaries).toHaveLength(4);
 		expect(report.llm.configured).toBe(true);
 		expect(report.llm.reachable).toBe(true);
 
 		const text = Bun.stripANSI(formatDoctorReport(report));
 		expect(text).toContain("[OK]   nmap");
+		expect(text).toContain("[OK]   ffuf");
 		expect(text).toContain("[OK]   Reachable");
 	});
 
@@ -105,7 +106,7 @@ describe("doctor command", () => {
 			which: (bin) => (bin === "nmap" ? nmapPath : null),
 			env: {},
 		});
-		expect(report.binaries).toHaveLength(3);
+		expect(report.binaries).toHaveLength(4);
 		const nmap = report.binaries.find((b) => b.name === "nmap");
 		if (nmapPath) {
 			expect(nmap?.available).toBe(true);

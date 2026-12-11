@@ -29,7 +29,7 @@ export interface EndpointNode {
 	authRequired: boolean;
 	attackSurfaceScore: number;
 	tags: string[];
-	source: "nmap" | "katana" | "manual";
+	source: "nmap" | "ffuf" | "katana" | "manual";
 }
 
 /** Captured session headers and cookies reusable across chained exploit steps. */

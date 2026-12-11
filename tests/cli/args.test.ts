@@ -18,6 +18,9 @@ describe("CLI argument parsing", () => {
 			"--target",
 			"http://localhost:8080",
 			"--no-ai",
+			"--no-fuzz",
+			"--wordlist",
+			"./custom-wordlist.txt",
 			"--output",
 			"./out",
 			"--cookie",
@@ -30,12 +33,18 @@ describe("CLI argument parsing", () => {
 			"8",
 			"--timeout",
 			"15000",
+			"--scanner-timeout",
+			"180000",
+			"--llm-timeout",
+			"240000",
 			"--debug",
 		]);
 
 		expect(parsed.command).toBe("scan");
 		expect(parsed.target).toBe("http://localhost:8080");
 		expect(parsed.noAi).toBe(true);
+		expect(parsed.noFuzz).toBe(true);
+		expect(parsed.wordlistPath).toBe("./custom-wordlist.txt");
 		expect(parsed.outputDir).toBe("./out");
 		expect(parsed.cookies).toEqual(["sid=123", "theme=dark"]);
 		expect(parsed.headers).toEqual({
@@ -44,6 +53,8 @@ describe("CLI argument parsing", () => {
 		});
 		expect(parsed.concurrency).toBe(8);
 		expect(parsed.timeoutMs).toBe(15000);
+		expect(parsed.scannerTimeoutMs).toBe(180000);
+		expect(parsed.llmTimeoutMs).toBe(240000);
 		expect(parsed.debug).toBe(true);
 		expect(parsed.nmap).toEqual({ mode: "top-ports", topPorts: 1000 });
 	});
@@ -103,6 +114,8 @@ describe("CLI argument parsing", () => {
 		expect(scanHelp.command).toBe("help");
 		expect(scanHelp.helpText).toContain("--top-ports");
 		expect(scanHelp.helpText).toContain("--skip-nmap");
+		expect(scanHelp.helpText).toContain("--no-fuzz");
+		expect(scanHelp.helpText).toContain("--wordlist");
 
 		const verifyHelp = parseCliArgs(["verify", "--help"]);
 		expect(verifyHelp.command).toBe("help");

@@ -6,7 +6,7 @@ import {
 
 import {
 	type ParsedCliOptions,
-} from "./args.ts";
+} from "./options.ts";
 
 
 
@@ -58,11 +58,15 @@ export function buildScanConfig(
 		target: normalizeTargetUrl(options.target),
 		scope: buildTargetScopeFromInput(options.target),
 		noAi: options.noAi || llm === undefined,
+		noFuzz: options.noFuzz === true,
+		wordlistPath: options.wordlistPath,
 		outputDir: options.outputDir,
 		cookies: options.cookies,
 		headers: options.headers,
 		concurrency: options.concurrency,
 		timeoutMs: options.timeoutMs,
+		scannerTimeoutMs: options.scannerTimeoutMs,
+		llmTimeoutMs: options.llmTimeoutMs,
 		debug: options.debug === true,
 		nmap: options.nmap,
 		llm,

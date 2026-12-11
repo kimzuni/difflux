@@ -64,6 +64,30 @@ export function appendHeaderFlags(
 	}
 }
 
+/**
+ * Resolves an OpenAI-compatible endpoint URL (`chat/completions` or `models`) from `baseUrl`.
+ * Appends `/v1/` only when `baseUrl` has no path component (e.g., `http://localhost:11434`),
+ * preserving custom base paths such as `/v1` or Gemini's `/v1beta/openai`.
+ */
+export function buildOpenAiEndpoint(
+	baseUrl: string,
+	suffix: "chat/completions" | "models",
+): string {
+	const trimmed = baseUrl.trim().replace(/\/+$/, "");
+	const stripped = trimmed.endsWith("/chat/completions")
+		? trimmed.slice(0, -"/chat/completions".length)
+		: trimmed.endsWith("/models")
+			? trimmed.slice(0, -"/models".length)
+			: trimmed;
+
+	try {
+		const hasPath = new URL(stripped).pathname.length > 1;
+		return hasPath ? `${stripped}/${suffix}` : `${stripped}/v1/${suffix}`;
+	} catch {
+		return `${stripped}/v1/${suffix}`;
+	}
+}
+
 /** Creates a stage-scoped stderr debug logger, returning a no-op when `enabled` is false. */
 export function createDebugLogger(
 	enabled = false,

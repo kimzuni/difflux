@@ -15,8 +15,6 @@ import {
 	writeScanReports,
 } from "@/reporter/index.ts";
 import {
-	runKatanaScan,
-	runNmapScan,
 	runNucleiScan,
 } from "@/scanners/index.ts";
 import {
@@ -26,9 +24,7 @@ import {
 } from "@/types/index.ts";
 import {
 	createDebugLogger,
-	type DebugLogger,
 	getErrorMessage,
-	type SubprocessRunner,
 } from "@/utils/index.ts";
 import {
 	assertInScope,
@@ -42,6 +38,10 @@ import {
 	writeMetricsJson,
 } from "./metrics.ts";
 import {
+	type ReconDependencies,
+	runReconStage,
+} from "./recon.ts";
+import {
 	buildHeadersWithCookies,
 	buildSeedEndpoint,
 } from "./verify.ts";
@@ -49,11 +49,9 @@ import {
 
 
 /** Optional dependency overrides for testing or extending the FSM pipeline. */
-export interface OrchestratorDependencies {
-	runCmd?: SubprocessRunner;
+export interface OrchestratorDependencies extends ReconDependencies {
 	fetchFn?: FetchLike;
 	llmFetchFn?: FetchLike;
-	debugLog?: DebugLogger;
 	/** Optional callback invoked during the `Report` stage to write Markdown/JSON reports. */
 	onReport?: (ctx: {
 		config: ScanConfig;
@@ -88,23 +86,8 @@ function deduplicateFindings(findings: VulnerabilityFinding[]): VulnerabilityFin
 	return unique;
 }
 
-function runReconNmap(targetHost: string, config: ScanConfig, deps: OrchestratorDependencies) {
-	const nmap = config.nmap;
-	if (nmap?.mode === "skip") {
-		return Promise.resolve({ services: [], warnings: [] });
-	}
-	if (nmap?.mode === "full") {
-		return runNmapScan(targetHost, { timeoutMs: config.timeoutMs, ports: "-", runCmd: deps.runCmd });
-	}
-	if (nmap?.mode === "custom") {
-		return runNmapScan(targetHost, { timeoutMs: config.timeoutMs, ports: nmap.ports, runCmd: deps.runCmd });
-	}
-	return runNmapScan(targetHost, {
-		timeoutMs: config.timeoutMs,
-		topPorts: nmap?.topPorts ?? 1_000,
-		runCmd: deps.runCmd,
-	});
-}
+const DEFAULT_SCANNER_TIMEOUT_MS = 120_000;
+const DEFAULT_LLM_TIMEOUT_MS = 120_000;
 
 /**
  * Runs the full `Recon -> Graph -> Scan -> Verify -> Compile -> Report` FSM pipeline for `config`.
@@ -116,27 +99,19 @@ export async function runScanPipeline(
 ): Promise<OrchestratorResult> {
 	const targetUrl = assertInScope(config.target, config.scope);
 	const mode = config.noAi || !config.llm ? "deterministic" : "ai-hybrid";
+	const scannerTimeoutMs = config.scannerTimeoutMs ?? DEFAULT_SCANNER_TIMEOUT_MS;
+	const llmTimeoutMs = config.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
 	const log = deps.debugLog ?? createDebugLogger(config.debug);
 	const collector = new MetricsCollector(config.target, mode);
 	const warnings: string[] = [];
 	const requestHeaders = buildHeadersWithCookies(config);
 
-	// 1. Recon
-	log("Recon", `Running nmap (mode=${config.nmap?.mode ?? "top-ports"}) and katana against ${targetUrl.toString()} (scannerTimeout=${config.timeoutMs}ms)`);
+	// 1. Recon (nmap -> ffuf -> katana)
 	const recon = await collector.timeStage("Recon", async () => {
-		const [nmapRes, katanaRes] = await Promise.all([
-			runReconNmap(targetUrl.hostname, config, deps),
-			runKatanaScan(targetUrl.toString(), {
-				timeoutMs: config.timeoutMs,
-				headers: config.headers,
-				cookies: config.cookies,
-				runCmd: deps.runCmd,
-			}),
-		]);
-		warnings.push(...nmapRes.warnings, ...katanaRes.warnings);
-		return { services: nmapRes.services, endpoints: katanaRes.endpoints };
+		const res = await runReconStage(targetUrl, config, scannerTimeoutMs, { ...deps, debugLog: log });
+		warnings.push(...res.warnings);
+		return { services: res.services, endpoints: res.endpoints };
 	});
-	log("Recon", `Completed: services=${recon.services.length}, endpoints=${recon.endpoints.length}`);
 
 	// 2. Graph
 	let graph = await collector.timeStage("Graph", () => {
@@ -152,10 +127,10 @@ export async function runScanPipeline(
 	log("Graph", `Built: services=${graph.services.length}, endpoints=${graph.endpoints.length}, technologies=[${graph.technologies.join(", ")}]`);
 
 	// 3. Scan (targeted Nuclei)
-	log("Scan", `Running nuclei against ${targetUrl.toString()} (scannerTimeout=${config.timeoutMs}ms)`);
+	log("Scan", `Running nuclei against ${targetUrl.toString()} (scannerTimeout=${scannerTimeoutMs}ms)`);
 	const nucleiFindings = await collector.timeStage("Scan", async () => {
 		const res = await runNucleiScan(targetUrl.toString(), {
-			timeoutMs: config.timeoutMs,
+			timeoutMs: scannerTimeoutMs,
 			technologies: graph.technologies,
 			services: graph.services,
 			headers: config.headers,
@@ -185,11 +160,12 @@ export async function runScanPipeline(
 		log("Verify", `Heuristics completed: probes=${heuristicRes.probesExecuted}, findings=${heuristicRes.findings.length}`);
 
 		if (mode === "ai-hybrid" && config.llm) {
-			log("Verify", `Requesting LLM plan (model=${config.llm.model}, baseUrl=${config.llm.baseUrl}, llmTimeout=${config.timeoutMs}ms)`);
+			log("Verify", `Requesting LLM plan (model=${config.llm.model}, baseUrl=${config.llm.baseUrl}, llmTimeout=${llmTimeoutMs}ms)`);
 			const aiRes = await runAiPlanner(graph, {
 				scope: config.scope,
 				llm: config.llm,
 				timeoutMs: config.timeoutMs,
+				llmTimeoutMs,
 				headers: requestHeaders,
 				fetchFn: deps.fetchFn,
 				llmFetchFn: deps.llmFetchFn,

@@ -57,6 +57,23 @@ describe("JSON sanitizers and parsers", () => {
 			expect(result.value.hypotheses[0]?.title).toBe("Reflected Parameter Probe");
 		}
 
+		const omittedIndicators = parseLLMPlanResponse({
+			hypotheses: [
+				{
+					title: "Missing Indicators Field",
+					category: "misconfig",
+					severity: "low",
+					targetEndpoint: "http://localhost:8080/",
+					rationale: "LLM omitted expectedIndicators.",
+					steps: [{ name: "probe", method: "GET", url: "http://localhost:8080/" }],
+				},
+			],
+		});
+		expect(omittedIndicators.ok).toBe(true);
+		if (omittedIndicators.ok) {
+			expect(omittedIndicators.value.hypotheses[0]?.expectedIndicators).toEqual([]);
+		}
+
 		expect(parseLLMPlanResponse("{bad json").ok).toBe(false);
 		expect(parseLLMPlanResponse({ hypotheses: [{ title: "" }] }).ok).toBe(false);
 		expect(parseLLMPlanResponse({ wrongKey: [] }).ok).toBe(false);

@@ -72,7 +72,7 @@ export async function runVerifyPipeline(
 		log("Verify", `Running nuclei template ${templatePath.trim()} against ${targetUrl.toString()}`);
 		const res = await runNucleiScan(targetUrl.toString(), {
 			templatePath: templatePath.trim(),
-			timeoutMs: config.timeoutMs,
+			timeoutMs: config.scannerTimeoutMs ?? 120_000,
 			headers: config.headers,
 			cookies: config.cookies,
 			runCmd: deps.runCmd,

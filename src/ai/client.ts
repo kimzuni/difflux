@@ -7,6 +7,7 @@ import {
 	type LLMPlanResponse,
 } from "@/types/index.ts";
 import {
+	buildOpenAiEndpoint,
 	getErrorMessage,
 	parseLLMPlanResponse,
 } from "@/utils/index.ts";
@@ -88,16 +89,9 @@ const ZERO_USAGE: LLMTokenUsage = {
 	totalTokens: 0,
 };
 
-/** Normalizes a base URL into an OpenAI-compatible `/v1/chat/completions` endpoint URL. */
+/** Normalizes a base URL into an OpenAI-compatible `/chat/completions` endpoint URL. */
 export function buildChatCompletionsUrl(baseUrl: string): string {
-	const trimmed = baseUrl.trim().replace(/\/+$/, "");
-	if (trimmed.endsWith("/chat/completions")) {
-		return trimmed;
-	}
-	if (trimmed.endsWith("/v1")) {
-		return `${trimmed}/chat/completions`;
-	}
-	return `${trimmed}/v1/chat/completions`;
+	return buildOpenAiEndpoint(baseUrl, "chat/completions");
 }
 
 function isRetryableStatus(status: number): boolean {

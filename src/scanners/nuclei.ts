@@ -1,4 +1,14 @@
 import {
+	readdir,
+} from "node:fs/promises";
+import {
+	homedir,
+} from "node:os";
+import {
+	join,
+} from "node:path";
+
+import {
 	z,
 } from "zod";
 
@@ -56,6 +66,8 @@ export interface NucleiScanOptions {
 	tags?: string[];
 	/** Optional single template file or directory passed to `-t`. */
 	templatePath?: string;
+	/** Directory checked for cached Nuclei templates before running `nuclei -ut` (default: `~/nuclei-templates`). */
+	templatesDir?: string;
 	/** Custom HTTP headers forwarded via `-H`. */
 	headers?: Record<string, string>;
 	/** Cookies forwarded via `-H "Cookie: ..."`. */
@@ -129,7 +141,34 @@ export function parseNucleiJsonl(jsonl: string): VulnerabilityFinding[] {
 	return findings;
 }
 
-/** Runs `nuclei -jsonl -silent -u <targetUrl>` with dynamically mapped tags and returns parsed findings. */
+async function isTemplatesDirPopulated(dir: string): Promise<boolean> {
+	try {
+		const entries = await readdir(dir);
+		return entries.length > 0;
+	} catch {
+		return false;
+	}
+}
+
+async function ensureNucleiTemplates(
+	templatesDir: string,
+	timeoutMs: number,
+	runCmd: SubprocessRunner,
+): Promise<string[]> {
+	if (await isTemplatesDirPopulated(templatesDir)) {
+		return [];
+	}
+
+	try {
+		const res = await runCmd(["nuclei", "-ut", "-silent"], timeoutMs);
+		const { warnings } = evaluateSubprocessResult("nuclei -ut", templatesDir, res, timeoutMs);
+		return warnings;
+	} catch (error) {
+		return [`nuclei template bootstrap failed: ${getErrorMessage(error)}`];
+	}
+}
+
+/** Runs `nuclei -jsonl -silent -duc -u <targetUrl>` with dynamically mapped tags and returns parsed findings. */
 export async function runNucleiScan(
 	targetUrl: string,
 	options: NucleiScanOptions = {},
@@ -137,8 +176,12 @@ export async function runNucleiScan(
 	const timeoutMs = options.timeoutMs ?? 120_000;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const tags = resolveNucleiTags(options.technologies ?? [], options.services ?? [], options.tags ?? []);
+	const templatesDir = options.templatesDir ?? join(homedir(), "nuclei-templates");
+	const bootstrapWarnings = options.templatePath?.trim()
+		? []
+		: await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd);
 
-	const args = ["nuclei", "-jsonl", "-silent", "-u", targetUrl];
+	const args = ["nuclei", "-jsonl", "-silent", "-duc", "-u", targetUrl];
 	if (options.templatePath?.trim()) {
 		args.push("-t", options.templatePath.trim());
 	} else if (tags.length > 0) {
@@ -149,11 +192,16 @@ export async function runNucleiScan(
 	try {
 		const res = await runCmd(args, timeoutMs);
 		const { warnings, hasUsableOutput } = evaluateSubprocessResult("nuclei", targetUrl, res, timeoutMs);
+		const allWarnings = [...bootstrapWarnings, ...warnings];
 		if (!hasUsableOutput) {
-			return { findings: [], tags, warnings };
+			return { findings: [], tags, warnings: allWarnings };
 		}
-		return { findings: parseNucleiJsonl(res.stdout), tags, warnings };
+		return { findings: parseNucleiJsonl(res.stdout), tags, warnings: allWarnings };
 	} catch (error) {
-		return { findings: [], tags, warnings: [`nuclei execution failed: ${getErrorMessage(error)}`] };
+		return {
+			findings: [],
+			tags,
+			warnings: [...bootstrapWarnings, `nuclei execution failed: ${getErrorMessage(error)}`],
+		};
 	}
 }

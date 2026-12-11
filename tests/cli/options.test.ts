@@ -1,0 +1,58 @@
+import {
+	describe,
+	expect,
+	it,
+} from "bun:test";
+
+import {
+	collectCookies,
+	collectHeaders,
+	createDefaultOptions,
+	parsePortSpec,
+	parsePositiveInt,
+	parseTopPorts,
+	parseWordlistPath,
+	resolveNmapConfig,
+} from "@/cli/index.ts";
+
+
+
+describe("CLI option parsers and normalizers", () => {
+	it("creates default options for a given CLI command", () => {
+		const defaults = createDefaultOptions("scan");
+		expect(defaults.command).toBe("scan");
+		expect(defaults.noAi).toBe(false);
+		expect(defaults.nmap).toEqual({ mode: "top-ports", topPorts: 1000 });
+	});
+
+	it("validates positive integers, top-ports bounds, port specs, and wordlist paths", () => {
+		expect(parsePositiveInt("42")).toBe(42);
+		expect(() => parsePositiveInt("0")).toThrow(/positive integer/i);
+		expect(() => parsePositiveInt("abc")).toThrow(/positive integer/i);
+
+		expect(parseTopPorts("1000")).toBe(1000);
+		expect(() => parseTopPorts("65536")).toThrow("65535");
+
+		expect(parsePortSpec(" 80,443 ")).toBe("80,443");
+		expect(() => parsePortSpec("   ")).toThrow("Invalid --ports");
+		expect(() => parsePortSpec("-p-")).toThrow("Invalid --ports");
+
+		expect(parseWordlistPath(" ./wordlists/common.txt ")).toBe("./wordlists/common.txt");
+		expect(() => parseWordlistPath("   ")).toThrow("Expected non-empty path for --wordlist");
+	});
+
+	it("resolves mutually exclusive nmap modes and collects cookies/headers", () => {
+		expect(resolveNmapConfig({})).toEqual({ mode: "top-ports", topPorts: 1000 });
+		expect(resolveNmapConfig({ topPorts: true })).toEqual({ mode: "top-ports", topPorts: 1000 });
+		expect(resolveNmapConfig({ topPorts: 250 })).toEqual({ mode: "top-ports", topPorts: 250 });
+		expect(resolveNmapConfig({ fullPorts: true })).toEqual({ mode: "full" });
+		expect(resolveNmapConfig({ ports: "80,8080" })).toEqual({ mode: "custom", ports: "80,8080" });
+		expect(resolveNmapConfig({ skipNmap: true })).toEqual({ mode: "skip" });
+		expect(() => resolveNmapConfig({ fullPorts: true, skipNmap: true })).toThrow("mutually exclusive");
+
+		expect(collectCookies("b=2", ["a=1"])).toEqual(["a=1", "b=2"]);
+		expect(collectHeaders("X-Test: val", {})).toEqual({ "X-Test": "val" });
+		expect(() => collectHeaders("NoColon", {})).toThrow("Invalid --header");
+		expect(() => collectHeaders("   : val", {})).toThrow("Invalid --header key");
+	});
+});

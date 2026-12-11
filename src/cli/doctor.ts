@@ -7,7 +7,7 @@ import {
 
 import {
 	DIFFLUX_VERSION,
-} from "./args.ts";
+} from "./options.ts";
 import {
 	fetchLlmModels,
 	formatLlmModelsSection,
@@ -42,10 +42,10 @@ export interface DoctorDependencies {
 
 
 
-const REQUIRED_BINARIES = ["nmap", "katana", "nuclei"] as const;
+const REQUIRED_BINARIES = ["nmap", "ffuf", "katana", "nuclei"] as const;
 
 async function defaultGetBinaryVersion(binary: string, timeoutMs: number): Promise<string | undefined> {
-	const versionFlag = binary === "nmap" ? "--version" : "-version";
+	const versionFlag = binary === "nmap" ? "--version" : binary === "ffuf" ? "-V" : "-version";
 	const res = await runSubprocess([binary, versionFlag], timeoutMs);
 	const combined = res.timedOut ? "" : `${res.stdout}\n${res.stderr}`.trim();
 	const firstLine = combined.split(/\r?\n/).find((line) => line.trim().length > 0);
@@ -53,7 +53,7 @@ async function defaultGetBinaryVersion(binary: string, timeoutMs: number): Promi
 }
 
 /**
- * Probes local `nmap`, `katana`, and `nuclei` binaries plus `LLM_BASE_URL` reachability and models.
+ * Probes local `nmap`, `ffuf`, `katana`, and `nuclei` binaries plus `LLM_BASE_URL` reachability and models.
  * @param timeoutMs Per-check timeout in milliseconds.
  */
 export async function runDoctor(

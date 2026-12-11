@@ -1,0 +1,184 @@
+import {
+	InvalidArgumentError,
+} from "commander";
+
+import {
+	type NmapPortConfig,
+} from "@/types/index.ts";
+
+
+
+/** Current semantic version of the `difflux` CLI. */
+export const DIFFLUX_VERSION = "0.1.0";
+
+/** Default directory path for generated reports and Nuclei YAML templates. */
+export const DEFAULT_OUTPUT_DIR = "./difflux-output";
+
+/** Default maximum number of concurrent outbound HTTP probes. */
+export const DEFAULT_CONCURRENCY = 5;
+
+/** Default timeout in milliseconds for outbound HTTP probes. */
+export const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** Default timeout in milliseconds for external scanner subprocesses (`nmap`, `ffuf`, `katana`, `nuclei`). */
+export const DEFAULT_SCANNER_TIMEOUT_MS = 120_000;
+
+/** Default timeout in milliseconds for LLM `/v1/chat/completions` requests. */
+export const DEFAULT_LLM_TIMEOUT_MS = 120_000;
+
+/** Default number of top TCP ports scanned by `nmap --top-ports` when no port flag is given. */
+export const DEFAULT_TOP_PORTS = 1_000;
+
+
+
+/** Top-level subcommands accepted by the CLI. */
+export type CliCommand = "scan" | "verify" | "doctor" | "models" | "help" | "version";
+
+/** Parsed command and normalized flag values from `process.argv`. */
+export interface ParsedCliOptions {
+	command: CliCommand;
+	target?: string;
+	noAi: boolean;
+	noFuzz?: boolean;
+	wordlistPath?: string;
+	outputDir: string;
+	cookies: string[];
+	headers: Record<string, string>;
+	concurrency: number;
+	/** Timeout in milliseconds for outbound HTTP probes. */
+	timeoutMs: number;
+	/** Timeout in milliseconds for external scanner subprocesses. */
+	scannerTimeoutMs: number;
+	/** Timeout in milliseconds for LLM `/v1/chat/completions` requests. */
+	llmTimeoutMs: number;
+	debug?: boolean;
+	nmap: NmapPortConfig;
+	templatePath?: string;
+	helpText?: string;
+}
+
+/** Raw flag bag populated by Commander before normalization into `ParsedCliOptions`. */
+export interface SharedFlagValues {
+	target?: string;
+	ai?: boolean;
+	fuzz?: boolean;
+	wordlist?: string;
+	output?: string;
+	cookie?: string[];
+	header?: Record<string, string>;
+	concurrency?: number;
+	timeout?: number;
+	scannerTimeout?: number;
+	llmTimeout?: number;
+	debug?: boolean;
+	topPorts?: boolean | number;
+	fullPorts?: boolean;
+	ports?: string;
+	skipNmap?: boolean;
+	template?: string;
+}
+
+
+
+/** Creates a default `ParsedCliOptions` record for `command`. */
+export function createDefaultOptions(command: CliCommand): ParsedCliOptions {
+	return {
+		command,
+		noAi: false,
+		outputDir: DEFAULT_OUTPUT_DIR,
+		cookies: [],
+		headers: {},
+		concurrency: DEFAULT_CONCURRENCY,
+		timeoutMs: DEFAULT_TIMEOUT_MS,
+		scannerTimeoutMs: DEFAULT_SCANNER_TIMEOUT_MS,
+		llmTimeoutMs: DEFAULT_LLM_TIMEOUT_MS,
+		nmap: { mode: "top-ports", topPorts: DEFAULT_TOP_PORTS },
+	};
+}
+
+/** Parses a strictly positive safe integer CLI flag value. */
+export function parsePositiveInt(raw: string): number {
+	if (!/^\d+$/.test(raw)) {
+		throw new InvalidArgumentError(`Expected positive integer, received "${raw}"`);
+	}
+	const parsed = Number.parseInt(raw, 10);
+	if (!Number.isSafeInteger(parsed) || parsed < 1) {
+		throw new InvalidArgumentError(`Expected positive integer, received "${raw}"`);
+	}
+	return parsed;
+}
+
+/** Parses a valid TCP port count (`1..65535`) for `--top-ports`. */
+export function parseTopPorts(raw: string): number {
+	const parsed = parsePositiveInt(raw);
+	if (parsed > 65_535) {
+		throw new InvalidArgumentError(`Expected port count between 1 and 65535, received "${raw}"`);
+	}
+	return parsed;
+}
+
+/** Validates an explicit `--ports` specification and rejects flag-like prefixes. */
+export function parsePortSpec(raw: string): string {
+	const trimmed = raw.trim();
+	if (trimmed.length === 0 || trimmed.startsWith("-")) {
+		throw new InvalidArgumentError(`Invalid --ports specification "${raw}"`);
+	}
+	return trimmed;
+}
+
+/** Validates a non-empty file path for `--wordlist`. */
+export function parseWordlistPath(raw: string): string {
+	const trimmed = raw.trim();
+	if (trimmed.length === 0) {
+		throw new InvalidArgumentError("Expected non-empty path for --wordlist");
+	}
+	return trimmed;
+}
+
+/** Resolves mutually exclusive nmap port-scanning flags into a single `NmapPortConfig`. */
+export function resolveNmapConfig(opts: SharedFlagValues): NmapPortConfig {
+	const activeCount = [
+		opts.topPorts !== undefined,
+		opts.fullPorts === true,
+		opts.ports !== undefined,
+		opts.skipNmap === true,
+	].filter(Boolean).length;
+
+	if (activeCount > 1) {
+		throw new InvalidArgumentError(
+			"Options --top-ports, --full-ports, --ports, and --skip-nmap are mutually exclusive",
+		);
+	}
+	if (opts.skipNmap) {
+		return { mode: "skip" };
+	}
+	if (opts.fullPorts) {
+		return { mode: "full" };
+	}
+	if (opts.ports !== undefined) {
+		return { mode: "custom", ports: opts.ports };
+	}
+	return {
+		mode: "top-ports",
+		topPorts: typeof opts.topPorts === "number" ? opts.topPorts : DEFAULT_TOP_PORTS,
+	};
+}
+
+/** Accumulates repeatable `--cookie` flag values. */
+export function collectCookies(value: string, previous: string[]): string[] {
+	return [...previous, value];
+}
+
+/** Parses and accumulates repeatable `--header "Key: Value"` flag entries. */
+export function collectHeaders(raw: string, previous: Record<string, string>): Record<string, string> {
+	const separatorIndex = raw.indexOf(":");
+	if (separatorIndex <= 0) {
+		throw new InvalidArgumentError(`Invalid --header format "${raw}" (expected "Key: Value")`);
+	}
+	const key = raw.slice(0, separatorIndex).trim();
+	const value = raw.slice(separatorIndex + 1).trim();
+	if (key.length === 0) {
+		throw new InvalidArgumentError(`Invalid --header key in "${raw}"`);
+	}
+	return { ...previous, [key]: value };
+}

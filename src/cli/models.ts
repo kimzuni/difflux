@@ -1,6 +1,7 @@
 import chalk from "chalk";
 
 import {
+	buildOpenAiEndpoint,
 	getErrorMessage,
 } from "@/utils/index.ts";
 
@@ -25,10 +26,9 @@ export interface ModelsCheckDependencies {
 
 
 
-/** Normalizes `LLM_BASE_URL` into an OpenAI-compatible `/v1/models` endpoint URL. */
+/** Normalizes `LLM_BASE_URL` into an OpenAI-compatible `/models` endpoint URL. */
 export function buildModelsEndpoint(baseUrl: string): string {
-	const trimmed = baseUrl.replace(/\/+$/, "");
-	return trimmed.endsWith("/v1") ? `${trimmed}/models` : `${trimmed}/v1/models`;
+	return buildOpenAiEndpoint(baseUrl, "models");
 }
 
 async function parseAvailableModels(response: Response): Promise<string[]> {
