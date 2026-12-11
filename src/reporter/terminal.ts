@@ -26,6 +26,7 @@ import {
 	mapFindingsToEndpoints,
 	mapUnmappedFindingsToServices,
 	serviceLookupKey,
+	summarizeWarnings,
 } from "./finding-map.ts";
 
 
@@ -83,13 +84,19 @@ function formatSeverity(c: ChalkInstance, severity: Severity): string {
 	return c.cyan(tag);
 }
 
-function formatFindingNode(c: ChalkInstance, finding: VulnerabilityFinding): TreeNode {
-	const badge = finding.status === "Confirmed" ? c.red.bold("[CONFIRMED]") : c.yellow("[SUSPECTED]");
-	const sev = formatSeverity(c, finding.severity);
-	const paramNote = finding.parameter ? ` param=${finding.parameter}` : "";
-	const diffNote = formatDiffSummary(finding);
-	const meta = c.dim(`(${finding.category}, ${finding.source}${paramNote}${diffNote})`);
-	return { label: `${badge} ${sev} ${finding.title} ${meta}` };
+function formatFindingNodes(c: ChalkInstance, findings: VulnerabilityFinding[]): TreeNode[] {
+	const counts = new Map<string, number>();
+	for (const finding of findings) {
+		const badge = finding.status === "Confirmed" ? c.red.bold("[CONFIRMED]") : c.yellow("[SUSPECTED]");
+		const sev = formatSeverity(c, finding.severity);
+		const paramNote = finding.parameter ? ` param=${finding.parameter}` : "";
+		const meta = c.dim(`(${finding.category}, ${finding.source}${paramNote}${formatDiffSummary(finding)})`);
+		const label = `${badge} ${sev} ${finding.title} ${meta}`;
+		counts.set(label, (counts.get(label) ?? 0) + 1);
+	}
+	return [...counts.entries()].map(([label, count]) => ({
+		label: count > 1 ? `${label} ${c.dim(`(x${count})`)}` : label,
+	}));
 }
 
 function formatEndpointGroupNode(c: ChalkInstance, group: DisplayEndpointGroup): TreeNode {
@@ -98,7 +105,7 @@ function formatEndpointGroupNode(c: ChalkInstance, group: DisplayEndpointGroup):
 	const statusText = group.statusCode !== undefined ? ` ${c.dim(`[${group.statusCode}]`)}` : "";
 	return {
 		label: `${c.cyan(group.method)} ${group.displayPath} ${sourceText}${paramText}${statusText}`,
-		children: group.findings.map((finding) => formatFindingNode(c, finding)),
+		children: formatFindingNodes(c, group.findings),
 	};
 }
 
@@ -165,7 +172,7 @@ export function renderTerminalTree(
 	const showAll = options?.showAll === true;
 	const { graph } = input;
 	const activeFindings = input.findings.filter((f) => f.status !== "FalsePositive");
-	const warnings = input.warnings ?? [];
+	const warnings = summarizeWarnings(input.warnings ?? []);
 	const { byEndpointId, unmappedFindings: endpointUnmapped } = mapFindingsToEndpoints(graph.endpoints, activeFindings);
 	const { byServiceKey, byHost, unmappedFindings } = mapUnmappedFindingsToServices(graph.services, endpointUnmapped);
 
@@ -179,7 +186,7 @@ export function renderTerminalTree(
 		const serviceFindings = byServiceKey.get(serviceLookupKey(service.host, service.port)) ?? [];
 		const children = [
 			...visible.map((group) => formatEndpointGroupNode(c, group)),
-			...serviceFindings.map((finding) => formatFindingNode(c, finding)),
+			...formatFindingNodes(c, serviceFindings),
 		];
 		if (!showAll && children.length === 0) return null;
 		return { label: formatServiceLabel(c, service), children };
@@ -198,12 +205,7 @@ export function renderTerminalTree(
 		for (const [host, hostServices] of servicesByHost.entries()) {
 			const children = hostServices.map(buildServiceNode).filter((n): n is TreeNode => n !== null);
 			const hostFindings = byHost.get(host.toLowerCase()) ?? [];
-			if (hostFindings.length > 0) {
-				children.push({
-					label: c.bold("Findings"),
-					children: hostFindings.map((finding) => formatFindingNode(c, finding)),
-				});
-			}
+			if (hostFindings.length > 0) children.push({ label: c.bold("Findings"), children: formatFindingNodes(c, hostFindings) });
 			if (children.length > 0) rootChildren.push({ label: c.bold(host), children });
 		}
 	} else {
@@ -218,12 +220,7 @@ export function renderTerminalTree(
 	const visibleUnassigned = showAll ? unassignedGroups : unassignedGroups.filter((group) => group.findings.length > 0);
 	for (const group of visibleUnassigned) rootChildren.push(formatEndpointGroupNode(c, group));
 
-	if (rootUnmapped.length > 0) {
-		rootChildren.push({
-			label: c.bold("Findings"),
-			children: rootUnmapped.map((finding) => formatFindingNode(c, finding)),
-		});
-	}
+	if (rootUnmapped.length > 0) rootChildren.push({ label: c.bold("Findings"), children: formatFindingNodes(c, rootUnmapped) });
 
 	if (warnings.length > 0) {
 		rootChildren.push({

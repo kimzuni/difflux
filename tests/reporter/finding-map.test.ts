@@ -9,6 +9,7 @@ import {
 	mapFindingsToEndpoints,
 	mapUnmappedFindingsToServices,
 	serviceLookupKey,
+	summarizeWarnings,
 } from "@/reporter/index.ts";
 import {
 	type EndpointNode,
@@ -91,5 +92,14 @@ describe("finding-map helpers", () => {
 		expect(classified.byServiceKey.get(serviceLookupKey("::1", 2222))?.map((f) => f.id)).toEqual(["ipv6"]);
 		expect(classified.byHost.get("192.168.56.114")?.map((f) => f.id)).toEqual(["host-port-miss", "host-bare"]);
 		expect(classified.unmappedFindings.map((f) => f.id)).toEqual(["unknown-host", "empty", "invalid"]);
+
+		expect(summarizeWarnings([
+			"Probe heuristic:canary:1 skipped: Host \"vtcsec\" is outside allowed scope",
+			"Probe heuristic:custom:2 skipped: Host \"vtcsec\" is outside allowed scope",
+			"nuclei exited with code 1",
+		])).toEqual([
+			"Probe skipped: Host \"vtcsec\" is outside allowed scope (x2)",
+			"nuclei exited with code 1",
+		]);
 	});
 });

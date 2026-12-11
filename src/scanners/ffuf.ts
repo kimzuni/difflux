@@ -43,6 +43,9 @@ export const DEFAULT_FFUF_THREADS = 20;
 /** Default bounded runtime in seconds passed to `ffuf -maxtime`. */
 export const DEFAULT_FFUF_MAX_TIME_SEC = 30;
 
+/** Default high-signal file extensions appended via `ffuf -e` during web path discovery. */
+export const DEFAULT_FFUF_EXTENSIONS = [".php", ".html", ".txt", ".bak"] as const;
+
 const FfufResultItemSchema = z.object({
 	"url": z.string().min(1),
 	"status": z.number().int().min(100).max(599),
@@ -65,6 +68,8 @@ export interface FfufScanOptions {
 	threads?: number;
 	/** Maximum scan duration in seconds passed to `ffuf -maxtime` (default: `30`). */
 	maxTimeSec?: number;
+	/** File extensions passed to `ffuf -e` (defaults to `DEFAULT_FFUF_EXTENSIONS`; pass `[]` to omit). */
+	extensions?: readonly string[];
 	/** Subprocess hard timeout in milliseconds (default: `(maxTimeSec + 15) * 1000`). */
 	timeoutMs?: number;
 	/** Custom HTTP headers forwarded via `-H`. */
@@ -99,11 +104,12 @@ export function buildFfufArgs(
 	baseUrl: string,
 	wordlistPath: string,
 	outputFile: string,
-	options: Pick<FfufScanOptions, "threads" | "maxTimeSec" | "headers" | "cookies"> = {},
+	options: Pick<FfufScanOptions, "threads" | "maxTimeSec" | "extensions" | "headers" | "cookies"> = {},
 ): string[] {
 	const normalizedBase = baseUrl.trim().replace(/\/+$/, "");
 	const threads = options.threads ?? DEFAULT_FFUF_THREADS;
 	const maxTimeSec = options.maxTimeSec ?? DEFAULT_FFUF_MAX_TIME_SEC;
+	const extensions = (options.extensions ?? DEFAULT_FFUF_EXTENSIONS).map((e) => e.trim()).filter(Boolean);
 
 	const args = [
 		"ffuf",
@@ -122,6 +128,9 @@ export function buildFfufArgs(
 		"-o",
 		outputFile,
 	];
+	if (extensions.length > 0) {
+		args.push("-e", extensions.join(","));
+	}
 	appendHeaderFlags(args, options.headers, options.cookies);
 	return args;
 }

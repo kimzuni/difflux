@@ -6,6 +6,7 @@ import {
 
 import {
 	buildNonHttpTargets,
+	buildNucleiHttpTargets,
 	buildParameterizedDastUrls,
 	inferNucleiCategory,
 	resolveNucleiTags,
@@ -33,7 +34,7 @@ describe("resolveNucleiTags", () => {
 		];
 
 		const tags = resolveNucleiTags(["Express", "nginx", "custom-wordpress-theme", "unknown-stack"], services, ["cve"]);
-		expect(tags).toEqual(["apache", "cve", "express", "misconfig", "nginx", "nodejs", "wordpress", "wp-plugin"]);
+		expect(tags).toEqual(["apache", "cve", "express", "misconfig", "nginx", "nodejs", "wordpress"]);
 	});
 
 	it("infers vulnerability categories from Nuclei tags and extracts deduplicated non-HTTP host:port targets", () => {
@@ -82,6 +83,24 @@ describe("resolveNucleiTags", () => {
 		expect(buildParameterizedDastUrls(endpoints, 2)).toEqual([
 			"http://app.local/search?q=hello",
 			"http://app.local/secret/?s=sample",
+		]);
+
+		expect(buildNucleiHttpTargets(
+			["http://app.local/", "http://tomcat.apache.org/", "ftp://app.local:21"],
+			[
+				mkEp({ id: "a", url: "http://app.local/index.php", path: "/index.php" }),
+				mkEp({ id: "b", url: "http://app.local/secret/wp-login.php?redirect=1", path: "/secret/wp-login.php" }),
+				mkEp({ id: "c", url: "http://app.local/secret/wp-includes/ID3/", path: "/secret/wp-includes/ID3/" }),
+				mkEp({ id: "docs", url: "http://app.local/docs/index.html", path: "/docs/index.html" }),
+				mkEp({ id: "ext", url: "http://www.apache.org/licenses", path: "/licenses" }),
+				mkEp({ id: "d", url: "http://app.local/blog/posts", path: "/blog/posts" }),
+				mkEp({ id: "e", url: "ssh://app.local:22", path: "/" }),
+			],
+			2,
+			{ rawTarget: "http://app.local", allowedHosts: ["app.local"], allowedCidrs: [], allowedPorts: [], allowSubdomains: false },
+		)).toEqual([
+			"http://app.local/",
+			"http://app.local/secret",
 		]);
 	});
 });

@@ -1,16 +1,25 @@
 import {
 	type EndpointNode,
 	type ServiceNode,
+	type TargetScope,
 	type VulnerabilityCategory,
 } from "@/types/index.ts";
 import {
 	isHttpUrl,
 } from "@/utils/index.ts";
+import {
+	assertInScope,
+} from "@/verifier/index.ts";
 
 
 
 /** Default cap on parameterized URLs passed to `nuclei -dast` per scan. */
 export const DEFAULT_MAX_DAST_URLS = 20;
+
+/** Default cap on HTTP(S) app-root target URLs (root + 1st-level sub-app roots) passed to `runNucleiScan`. */
+export const DEFAULT_MAX_NUCLEI_HTTP_URLS = 5;
+
+const NON_APP_ROOT_SEGMENTS = new Set(["docs", "doc", "examples", "example", "assets", "static", "images", "img", "css", "js", "fonts", "media"]);
 
 
 
@@ -25,7 +34,7 @@ const TECH_TAG_MAP: Record<string, string[]> = {
 	"nextjs": ["nextjs", "nodejs"],
 	"php": ["php"],
 	"laravel": ["laravel", "php"],
-	"wordpress": ["wordpress", "wp-plugin"],
+	"wordpress": ["wordpress"],
 	"drupal": ["drupal"],
 	"joomla": ["joomla"],
 	"spring": ["springboot", "java"],
@@ -124,6 +133,56 @@ export function buildNonHttpTargets(services: ServiceNode[]): string[] {
 		targets.add(`${host}:${svc.port}`);
 	}
 	return [...targets];
+}
+
+/**
+ * Combines base HTTP(S) URLs with in-scope 1st-level sub-application root paths (e.g., `/secret`) extracted from
+ * discovered endpoints, stripping query parameters, out-of-scope hosts, and non-app doc/asset directories.
+ */
+export function buildNucleiHttpTargets(
+	baseUrls: string[],
+	endpoints: EndpointNode[],
+	maxUrls = DEFAULT_MAX_NUCLEI_HTTP_URLS,
+	scope?: TargetScope,
+): string[] {
+	const urls: string[] = [];
+	const seen = new Set<string>();
+
+	const isAllowed = (rawUrl: string): boolean => {
+		if (!isHttpUrl(rawUrl)) return false;
+		if (!scope) return true;
+		try {
+			assertInScope(rawUrl, scope);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+
+	const tryAdd = (cleanUrl: string): void => {
+		if (urls.length >= maxUrls || !isAllowed(cleanUrl)) return;
+		const key = cleanUrl.replace(/\/+$/, "").toLowerCase();
+		if (seen.has(key)) return;
+		seen.add(key);
+		urls.push(cleanUrl);
+	};
+
+	for (const base of baseUrls) {
+		if (!isAllowed(base)) continue;
+		const parsed = new URL(base);
+		tryAdd(`${parsed.origin}${parsed.pathname}`);
+	}
+	for (const ep of endpoints) {
+		if (!isAllowed(ep.url)) continue;
+		const parsed = new URL(ep.url);
+		const firstSegment = parsed.pathname.split("/").find(Boolean);
+		if (!firstSegment || /\.[a-z0-9]{1,6}$/i.test(firstSegment) || NON_APP_ROOT_SEGMENTS.has(firstSegment.toLowerCase())) {
+			tryAdd(`${parsed.origin}/`);
+			continue;
+		}
+		tryAdd(`${parsed.origin}/${firstSegment}`);
+	}
+	return urls;
 }
 
 /**

@@ -41,9 +41,11 @@ const SAMPLE_KATANA_JSONL = [
 ].join("\n");
 
 describe("katana JSONL parser and runner", () => {
-	it("identifies static assets accurately", () => {
+	it("identifies static assets and malformed JS fragment URLs accurately", () => {
 		expect(isStaticAssetUrl("http://app.local/static/logo.PNG")).toBe(true);
 		expect(isStaticAssetUrl("http://app.local/fonts/inter.woff2?v=1")).toBe(true);
+		expect(isStaticAssetUrl("http://app.local/secret/wp-includes/js/%27%20+%20foo%20+%20%27")).toBe(true);
+		expect(isStaticAssetUrl("http://app.local/secret/wp-includes/js/%3C")).toBe(true);
 		expect(isStaticAssetUrl("http://app.local/api/users.json")).toBe(false);
 		expect(isStaticAssetUrl("http://app.local/login")).toBe(false);
 		expect(isStaticAssetUrl("not-a-valid-url")).toBe(false);

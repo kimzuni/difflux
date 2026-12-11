@@ -74,10 +74,13 @@ const KatanaLineSchema = z.object({
 	}).optional(),
 });
 
-/** Checks whether `rawUrl` points to a static asset file that should be excluded from attack-surface crawling. */
+const JS_FRAGMENT_PATH_PATTERN = /(?:%27|%22|%3c|%3e|['"<>]|%20\+%20|\s\+\s)/i;
+
+/** Checks whether `rawUrl` points to a static asset or malformed JS string fragment excluded from crawling. */
 export function isStaticAssetUrl(rawUrl: string): boolean {
 	try {
 		const { pathname } = new URL(rawUrl);
+		if (JS_FRAGMENT_PATH_PATTERN.test(pathname)) return true;
 		const lower = pathname.toLowerCase();
 		const lastDot = lower.lastIndexOf(".");
 		if (lastDot < 0) return false;

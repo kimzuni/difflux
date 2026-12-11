@@ -522,5 +522,38 @@ describe("Terminal tree renderer", () => {
 		expect(filteredMulti).toContain("    └── Findings");
 		expect(filteredMulti).toContain("        └── [CONFIRMED] [LOW] Unlisted Port Info");
 		expect(filteredMulti).not.toContain("8080/tcp http");
+
+		const dedupedTree = renderTerminalTree(
+			{
+				graph: multiHostGraph,
+				findings: [
+					{
+						id: "f-dup-1",
+						title: "Apache Tomcat Example Scripts - Detect",
+						severity: "info",
+						status: "Confirmed",
+						category: "misconfig",
+						endpointUrl: "http://192.168.56.115:8080/examples/servlets",
+						description: "Detected",
+						source: "nuclei",
+						detectedAt: "2026-12-11T00:00:00.000Z",
+					},
+					{
+						id: "f-dup-2",
+						title: "Apache Tomcat Example Scripts - Detect",
+						severity: "info",
+						status: "Confirmed",
+						category: "misconfig",
+						endpointUrl: "http://192.168.56.115:8080/examples/jsp",
+						description: "Detected",
+						source: "nuclei",
+						detectedAt: "2026-12-11T00:00:00.000Z",
+					},
+				],
+			},
+			{ noColor: true },
+		);
+		expect(dedupedTree).toContain("[CONFIRMED] [INFO] Apache Tomcat Example Scripts - Detect (misconfig, nuclei) (x2)");
+		expect(dedupedTree.match(/Apache Tomcat Example Scripts - Detect/g)).toHaveLength(1);
 	});
 });

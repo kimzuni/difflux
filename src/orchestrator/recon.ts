@@ -24,6 +24,8 @@ import {
 
 
 const DEFAULT_MAX_KATANA_SEEDS = 50;
+const DEFAULT_MAX_SUBDIR_FUZZ = 3;
+const SUBDIR_FFUF_MAX_TIME_SEC = 15;
 
 
 
@@ -135,6 +137,47 @@ export function buildKatanaSeeds(
 	return seeds;
 }
 
+/** Extracts up to `maxTargets` in-scope subdirectory URLs discovered by the initial `ffuf` pass for 2nd-level fuzzing. */
+export function extractSubdirFuzzTargets(
+	httpBaseUrls: string[],
+	ffufEndpoints: EndpointNode[],
+	scope: TargetScope,
+	maxTargets = DEFAULT_MAX_SUBDIR_FUZZ,
+): string[] {
+	const seen = new Set(httpBaseUrls.map((u) => u.replace(/\/+$/, "").toLowerCase()));
+	const targets: string[] = [];
+
+	const tryAdd = (rawUrl: string): void => {
+		if (targets.length >= maxTargets) return;
+		try {
+			const parsed = assertInScope(rawUrl, scope);
+			if (parsed.pathname === "/" || /\.[a-z0-9]{1,6}$/i.test(parsed.pathname)) return;
+			const normalized = `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}/`;
+			const key = normalized.replace(/\/+$/, "").toLowerCase();
+			if (!seen.has(key)) {
+				seen.add(key);
+				targets.push(normalized);
+			}
+		} catch {
+			// Ignore out-of-scope subdirectory targets.
+		}
+	};
+
+	for (const ep of ffufEndpoints) {
+		const location = ep.headers.location;
+		if (location) {
+			try {
+				const resolved = assertRedirectInScope(ep.url, location, scope);
+				if (resolved.pathname.endsWith("/")) tryAdd(resolved.toString());
+			} catch {
+				// Ignore out-of-scope redirects.
+			}
+		}
+		if (ep.statusCode === 200 || ep.statusCode === 403) tryAdd(ep.url);
+	}
+	return targets;
+}
+
 async function runWebDiscoveryForUrls(
 	httpBaseUrls: string[],
 	config: ScanConfig,
@@ -142,39 +185,51 @@ async function runWebDiscoveryForUrls(
 	deps: ReconDependencies,
 	log: DebugLogger,
 ): Promise<{ endpoints: EndpointNode[]; warnings: string[] }> {
-	if (httpBaseUrls.length === 0) {
-		return { endpoints: [], warnings: [] };
-	}
+	if (httpBaseUrls.length === 0) return { endpoints: [], warnings: [] };
 
 	const warnings: string[] = [];
 	const ffufEndpoints: EndpointNode[] = [];
+	const runFfufTarget = async (baseUrl: string, maxTimeSec?: number): Promise<EndpointNode[]> => {
+		log("Recon", `Running ffuf against ${baseUrl}`);
+		const ffufRes = await runFfufScan(baseUrl, {
+			wordlistPath: config.wordlistPath,
+			maxTimeSec,
+			timeoutMs: scannerTimeoutMs,
+			headers: config.headers,
+			cookies: config.cookies,
+			whichFn: deps.whichFn,
+			fileExistsFn: deps.fileExistsFn,
+			fetchFn: deps.wordlistFetchFn,
+			runCmd: deps.runCmd,
+		});
+		warnings.push(...ffufRes.warnings);
+		ffufEndpoints.push(...ffufRes.endpoints);
+		log("Recon", `ffuf completed for ${baseUrl}: paths=${ffufRes.endpoints.length}, skipped=${ffufRes.skipped}`);
+		return ffufRes.endpoints;
+	};
 
 	if (config.noFuzz) {
 		log("Recon", "Skipping ffuf hidden path discovery (--no-fuzz)");
 	} else {
-		for (const baseUrl of httpBaseUrls) {
-			log("Recon", `Running ffuf against ${baseUrl}`);
-			const ffufRes = await runFfufScan(baseUrl, {
-				wordlistPath: config.wordlistPath,
-				timeoutMs: scannerTimeoutMs,
-				headers: config.headers,
-				cookies: config.cookies,
-				whichFn: deps.whichFn,
-				fileExistsFn: deps.fileExistsFn,
-				fetchFn: deps.wordlistFetchFn,
-				runCmd: deps.runCmd,
-			});
-			warnings.push(...ffufRes.warnings);
-			ffufEndpoints.push(...ffufRes.endpoints);
-			log("Recon", `ffuf completed for ${baseUrl}: paths=${ffufRes.endpoints.length}, skipped=${ffufRes.skipped}`);
-		}
+		const firstPass: EndpointNode[] = [];
+		for (const baseUrl of httpBaseUrls) firstPass.push(...await runFfufTarget(baseUrl));
+		const subdirTargets = extractSubdirFuzzTargets(httpBaseUrls, firstPass, config.scope);
+		for (const subdir of subdirTargets) await runFfufTarget(subdir, SUBDIR_FFUF_MAX_TIME_SEC);
 	}
 
 	const katanaSeeds = buildKatanaSeeds(httpBaseUrls, ffufEndpoints, config.scope);
 	log("Recon", `Running katana with ${katanaSeeds.length} seed(s) (scannerTimeout=${scannerTimeoutMs}ms)`);
 	const katanaRes = await runKatanaScan(katanaSeeds, { timeoutMs: scannerTimeoutMs, headers: config.headers, cookies: config.cookies, runCmd: deps.runCmd });
 	warnings.push(...katanaRes.warnings);
-	return { endpoints: [...ffufEndpoints, ...katanaRes.endpoints], warnings };
+	const inScopeKatana = katanaRes.endpoints.filter((ep) => {
+		try {
+			assertInScope(ep.url, config.scope);
+			return true;
+		} catch {
+			return false;
+		}
+	});
+	return { endpoints: [...ffufEndpoints, ...inScopeKatana], warnings };
 }
 
 /** Executes the chained `nmap -> ffuf -> katana` recon stage for a single `targetUrl`. */

@@ -41,6 +41,7 @@ const VALID_SEVERITIES = new Set<Severity>(["info", "low", "medium", "high", "cr
 const REQUIRED_TEMPLATE_DIRS = ["http", "network", "ssl", "dast"] as const;
 const NETWORK_TEMPLATE_PATHS = ["network/", "ssl/"] as const;
 const EXCLUDED_NETWORK_TAGS = "brute,bruteforce";
+const EXCLUDED_HTTP_TAGS = "wp-plugin,wp-theme,brute,bruteforce,dos,fuzz";
 
 const NucleiLineSchema = z.object({
 	"template-id": z.string().min(1),
@@ -185,25 +186,27 @@ async function executeNucleiCommand(
 	}
 }
 
-/** Runs `nuclei -jsonl -silent -duc -u <targetUrl>` with dynamically mapped tags and returns parsed findings. */
-export async function runNucleiScan(targetUrl: string, options: NucleiScanOptions = {}): Promise<NucleiScanResult> {
+/** Runs `nuclei -jsonl -silent -duc -u <targetUrl>...` with dynamically mapped tags and returns parsed findings. */
+export async function runNucleiScan(targetUrl: string | string[], options: NucleiScanOptions = {}): Promise<NucleiScanResult> {
+	const targets = (Array.isArray(targetUrl) ? targetUrl : [targetUrl]).map((u) => u.trim()).filter(Boolean);
+	const tags = resolveNucleiTags(options.technologies ?? [], options.services ?? [], options.tags ?? []);
+	if (targets.length === 0) return { findings: [], tags, warnings: [] };
+
 	const timeoutMs = options.timeoutMs ?? 120_000;
 	const runCmd = options.runCmd ?? runSubprocess;
-	const tags = resolveNucleiTags(options.technologies ?? [], options.services ?? [], options.tags ?? []);
 	const templatesDir = options.templatesDir ?? join(homedir(), "nuclei-templates");
-	const bootstrapWarnings = options.templatePath?.trim()
-		? []
-		: await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd);
+	const bootstrapWarnings = options.templatePath?.trim() ? [] : await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd);
 
-	const args = ["nuclei", "-jsonl", "-silent", "-duc", "-u", targetUrl];
-	if (options.templatePath?.trim()) {
-		args.push("-t", options.templatePath.trim());
-	} else if (tags.length > 0) {
-		args.push("-tags", tags.join(","));
+	const args = ["nuclei", "-jsonl", "-silent", "-duc"];
+	for (const target of targets) args.push("-u", target);
+	if (options.templatePath?.trim()) args.push("-t", options.templatePath.trim());
+	else {
+		if (tags.length > 0) args.push("-tags", tags.join(","));
+		args.push("-etags", EXCLUDED_HTTP_TAGS, "-timeout", "5", "-retries", "0", "-c", "50", "-mhe", "10");
 	}
 	appendHeaderFlags(args, options.headers, options.cookies);
 
-	return executeNucleiCommand(args, targetUrl, tags, bootstrapWarnings, timeoutMs, runCmd);
+	return executeNucleiCommand(args, targets.join(", "), tags, bootstrapWarnings, timeoutMs, runCmd);
 }
 
 /** Runs `nuclei -t network/ -t ssl/ -duc` (excluding brute-force templates) against discovered non-HTTP `host:port` services. */
@@ -218,15 +221,18 @@ export async function runNucleiNetworkScan(services: ServiceNode[], options: Nuc
 	const bootstrapWarnings = await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd);
 	if (bootstrapWarnings.length > 0) {
 		const entries = await readTemplateDirEntries(templatesDir);
-		if (!NETWORK_TEMPLATE_PATHS.some((p) => entries.has(p.slice(0, -1)))) {
-			return { findings: [], tags, warnings: bootstrapWarnings };
-		}
+		if (!NETWORK_TEMPLATE_PATHS.some((p) => entries.has(p.slice(0, -1)))) return { findings: [], tags, warnings: bootstrapWarnings };
 	}
 
-	const args = ["nuclei", "-jsonl", "-silent", "-duc", "-t", NETWORK_TEMPLATE_PATHS[0], "-t", NETWORK_TEMPLATE_PATHS[1], "-etags", EXCLUDED_NETWORK_TAGS];
-	for (const target of targets) args.push("-u", target);
-
-	return executeNucleiCommand(args, targets.join(", "), tags, bootstrapWarnings, timeoutMs, runCmd);
+	const findings: VulnerabilityFinding[] = [];
+	const warnings: string[] = [...bootstrapWarnings];
+	for (const target of targets) {
+		const args = ["nuclei", "-jsonl", "-silent", "-duc", "-t", NETWORK_TEMPLATE_PATHS[0], "-t", NETWORK_TEMPLATE_PATHS[1], "-etags", EXCLUDED_NETWORK_TAGS, "-timeout", "3", "-retries", "0", "-c", "50", "-mhe", "10", "-u", target];
+		const res = await executeNucleiCommand(args, target, tags, [], timeoutMs, runCmd);
+		findings.push(...res.findings);
+		warnings.push(...res.warnings);
+	}
+	return { findings, tags, warnings };
 }
 
 /** Runs `nuclei -dast -duc` against parameterized HTTP(S) endpoints collected in `AttackSurfaceGraph`. */

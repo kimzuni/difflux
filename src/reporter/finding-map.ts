@@ -135,3 +135,13 @@ export function mapUnmappedFindingsToServices(
 
 	return { byServiceKey, byHost, unmappedFindings };
 }
+
+/** Deduplicates repeated warnings (including per-probe skip messages) into concise `(xN)` entries. */
+export function summarizeWarnings(warnings: string[]): string[] {
+	const counts = new Map<string, number>();
+	for (const raw of warnings) {
+		const key = raw.replace(/^Probe\s+\S+\s+skipped:\s*/i, "Probe skipped: ");
+		counts.set(key, (counts.get(key) ?? 0) + 1);
+	}
+	return [...counts.entries()].map(([msg, count]) => (count > 1 ? `${msg} (x${count})` : msg));
+}

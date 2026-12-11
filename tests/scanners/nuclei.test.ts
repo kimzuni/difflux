@@ -139,6 +139,16 @@ describe("nuclei targeted scanner", () => {
 			"http://app.local:8080",
 			"-tags",
 			"express,misconfig,nginx,nodejs",
+			"-etags",
+			"wp-plugin,wp-theme,brute,bruteforce,dos,fuzz",
+			"-timeout",
+			"5",
+			"-retries",
+			"0",
+			"-c",
+			"50",
+			"-mhe",
+			"10",
 			"-H",
 			"Authorization: Bearer tok",
 			"-H",
@@ -159,7 +169,7 @@ describe("nuclei targeted scanner", () => {
 		});
 		expect(capturedCmds).toEqual([
 			["nuclei", "-ut", "-silent"],
-			["nuclei", "-jsonl", "-silent", "-duc", "-u", "http://app.local:8080"],
+			["nuclei", "-jsonl", "-silent", "-duc", "-u", "http://app.local:8080", "-etags", "wp-plugin,wp-theme,brute,bruteforce,dos,fuzz", "-timeout", "5", "-retries", "0", "-c", "50", "-mhe", "10"],
 		]);
 		expect(res.warnings).toEqual([]);
 
@@ -229,61 +239,48 @@ describe("nuclei targeted scanner", () => {
 		expect(emptyRes.findings).toEqual([]);
 		expect(emptyRes.tags).toEqual(["network", "ssl"]);
 
-		let capturedCmd: string[] = [];
-		const networkJsonl = [
-			JSON.stringify({
-				"template-id": "openssh-detect",
-				"info": {
-					name: "OpenSSH Service Detection",
-					severity: "info",
-					description: "OpenSSH banner detected over TCP.",
-					tags: ["network", "ssh", "exposure"],
-				},
-				"host": "192.168.56.114:22",
-				"matched-at": "192.168.56.114:22",
-				"extracted-results": ["SSH-2.0-OpenSSH_8.9p1"],
-			}),
-			JSON.stringify({
-				"template-id": "deprecated-tls",
-				"info": {
-					name: "Deprecated TLS 1.0 Supported",
-					severity: "medium",
-					tags: ["ssl", "tls", "misconfig"],
-				},
-				"matched-at": "192.168.56.114:21",
-			}),
-		].join("\n");
+		const capturedCmds: string[][] = [];
 		const netRes = await runNucleiNetworkScan(services.slice(0, 3), {
 			templatesDir: populatedDir,
 			runCmd: (cmd) => {
-				capturedCmd = cmd;
-				return Promise.resolve({ exitCode: 0, stdout: networkJsonl, stderr: "", timedOut: false });
+				capturedCmds.push(cmd);
+				const stdout = cmd.includes("192.168.56.114:22")
+					? JSON.stringify({
+							"template-id": "openssh-detect",
+							"info": {
+								name: "OpenSSH Service Detection",
+								severity: "info",
+								description: "OpenSSH banner detected over TCP.",
+								tags: ["network", "ssh", "exposure"],
+							},
+							"host": "192.168.56.114:22",
+							"matched-at": "192.168.56.114:22",
+							"extracted-results": ["SSH-2.0-OpenSSH_8.9p1"],
+						})
+					: JSON.stringify({
+							"template-id": "deprecated-tls",
+							"info": {
+								name: "Deprecated TLS 1.0 Supported",
+								severity: "medium",
+								tags: ["ssl", "tls", "misconfig"],
+							},
+							"matched-at": "192.168.56.114:21",
+						});
+				return Promise.resolve({ exitCode: 0, stdout, stderr: "", timedOut: false });
 			},
 		});
 
-		expect(capturedCmd).toEqual([
-			"nuclei",
-			"-jsonl",
-			"-silent",
-			"-duc",
-			"-t",
-			"network/",
-			"-t",
-			"ssl/",
-			"-etags",
-			"brute,bruteforce",
-			"-u",
-			"192.168.56.114:21",
-			"-u",
-			"192.168.56.114:22",
+		expect(capturedCmds).toEqual([
+			["nuclei", "-jsonl", "-silent", "-duc", "-t", "network/", "-t", "ssl/", "-etags", "brute,bruteforce", "-timeout", "3", "-retries", "0", "-c", "50", "-mhe", "10", "-u", "192.168.56.114:21"],
+			["nuclei", "-jsonl", "-silent", "-duc", "-t", "network/", "-t", "ssl/", "-etags", "brute,bruteforce", "-timeout", "3", "-retries", "0", "-c", "50", "-mhe", "10", "-u", "192.168.56.114:22"],
 		]);
 		expect(netRes.warnings).toEqual([]);
 		expect(netRes.findings).toHaveLength(2);
-		expect(netRes.findings[0]?.endpointUrl).toBe("192.168.56.114:22");
-		expect(netRes.findings[0]?.category).toBe("misconfig");
-		expect(netRes.findings[0]?.source).toBe("nuclei");
-		expect(netRes.findings[1]?.endpointUrl).toBe("192.168.56.114:21");
-		expect(netRes.findings[1]?.severity).toBe("medium");
+		expect(netRes.findings[0]?.endpointUrl).toBe("192.168.56.114:21");
+		expect(netRes.findings[0]?.severity).toBe("medium");
+		expect(netRes.findings[1]?.endpointUrl).toBe("192.168.56.114:22");
+		expect(netRes.findings[1]?.category).toBe("misconfig");
+		expect(netRes.findings[1]?.source).toBe("nuclei");
 
 		const repairCmds: string[][] = [];
 		const offlineNetRes = await runNucleiNetworkScan(services.slice(1, 3), {

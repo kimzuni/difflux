@@ -10,12 +10,14 @@ import {
 } from "@/compiler/index.ts";
 import {
 	buildAttackSurfaceGraph,
+	enrichGraphPageContext,
 	writeAttackSurfaceGraph,
 } from "@/graph/index.ts";
 import {
 	writeScanReports,
 } from "@/reporter/index.ts";
 import {
+	buildNucleiHttpTargets,
 	extractServiceMetadataFindings,
 	runNucleiDastScan,
 	runNucleiNetworkScan,
@@ -146,6 +148,7 @@ export async function runScanPipeline(config: ScanConfig, deps: OrchestratorDepe
 		graph = await runStage("Graph", async () => {
 			const endpoints = recon.endpoints.length > 0 || targetCidr ? recon.endpoints : [buildSeedEndpoint(targetUrl!.toString())];
 			const built = buildAttackSurfaceGraph({ target: displayTarget, services: recon.services, endpoints });
+			await enrichGraphPageContext(built, { scope: config.scope, timeoutMs: Math.min(config.timeoutMs, 5_000), headers: requestHeaders, fetchFn: deps.fetchFn });
 			await writeAttackSurfaceGraph(built, config.outputDir);
 			log("Graph", `Built: services=${built.services.length}, endpoints=${built.endpoints.length}, technologies=[${built.technologies.join(", ")}]`);
 			return built;
@@ -154,20 +157,14 @@ export async function runScanPipeline(config: ScanConfig, deps: OrchestratorDepe
 
 	const nucleiFindings = await runStage("Scan", async () => {
 		const collected: VulnerabilityFinding[] = [];
-		const httpTargets = targetCidr ? discoverHttpBaseUrls(undefined, graph.services, config.scope) : [targetUrl!.toString()];
-		for (const httpTarget of httpTargets) {
-			log("Scan", `Running nuclei against ${httpTarget} (scannerTimeout=${scannerTimeoutMs}ms)`);
-			const res = await runNucleiScan(httpTarget, {
-				timeoutMs: scannerTimeoutMs,
-				technologies: graph.technologies,
-				services: graph.services,
-				headers: config.headers,
-				cookies: config.cookies,
-				runCmd: deps.runCmd,
-			});
+		const baseHttpTargets = targetCidr ? discoverHttpBaseUrls(undefined, graph.services, config.scope) : [targetUrl!.toString()];
+		const httpTargets = buildNucleiHttpTargets(baseHttpTargets, graph.endpoints, undefined, config.scope);
+		if (httpTargets.length > 0) {
+			log("Scan", `Running nuclei against ${httpTargets.length} HTTP target(s) (scannerTimeout=${scannerTimeoutMs}ms)`);
+			const res = await runNucleiScan(httpTargets, { timeoutMs: scannerTimeoutMs, technologies: graph.technologies, services: graph.services, headers: config.headers, cookies: config.cookies, runCmd: deps.runCmd });
 			warnings.push(...res.warnings);
 			collected.push(...res.findings);
-			log("Scan", `Completed HTTP scan for ${httpTarget}: findings=${res.findings.length}, tags=[${res.tags.join(", ")}]`);
+			log("Scan", `Completed HTTP scan: targets=${httpTargets.length}, findings=${res.findings.length}, tags=[${res.tags.join(", ")}]`);
 		}
 		const netRes = await runNucleiNetworkScan(graph.services, { timeoutMs: scannerTimeoutMs, runCmd: deps.runCmd });
 		warnings.push(...netRes.warnings);

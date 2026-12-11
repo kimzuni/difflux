@@ -7,6 +7,7 @@ import {
 import {
 	buildKatanaSeeds,
 	discoverHttpBaseUrls,
+	extractSubdirFuzzTargets,
 	runCidrReconStage,
 	runReconStage,
 } from "@/orchestrator/index.ts";
@@ -115,6 +116,13 @@ describe("recon stage (nmap -> ffuf -> katana)", () => {
 			"http://app.local/",
 			"http://app.local/admin",
 		]);
+
+		expect(extractSubdirFuzzTargets(["http://app.local/"], [
+			{ ...endpoints[0]!, url: "http://app.local/secret", path: "/secret", headers: { location: "/secret/" }, statusCode: 301 },
+			{ ...endpoints[0]!, url: "http://app.local/index.php", path: "/index.php", headers: {}, statusCode: 200 },
+			{ ...endpoints[1]!, statusCode: 301 },
+			{ ...endpoints[2]!, statusCode: 200 },
+		], SCOPE, 2)).toEqual(["http://app.local/secret/"]);
 	});
 
 	it("chains nmap -> ffuf -> katana seeds and merges discovered endpoints", async () => {
@@ -136,21 +144,27 @@ describe("recon stage (nmap -> ffuf -> katana)", () => {
 				}
 				if (cmd[0] === "ffuf") {
 					const outFile = cmd[cmd.indexOf("-o") + 1] ?? "";
-					await Bun.write(outFile, JSON.stringify({
-						results: [
-							{ url: "http://app.local/portal", status: 200, length: 500, redirectlocation: "" },
-						],
-					}));
+					const targetU = cmd[cmd.indexOf("-u") + 1] ?? "";
+					const results = targetU.includes("/portal/")
+						? [{ url: "http://app.local/portal/login.php", status: 200, length: 300, redirectlocation: "" }]
+						: [{ url: "http://app.local/portal", status: 200, length: 500, redirectlocation: "" }];
+					await Bun.write(outFile, JSON.stringify({ results }));
 					return { exitCode: 0, stdout: "", stderr: "", timedOut: false };
 				}
 				if (cmd[0] === "katana") {
 					katanaArgs = cmd;
 					return {
 						exitCode: 0,
-						stdout: JSON.stringify({
-							request: { method: "GET", endpoint: "http://app.local/portal/search?q=1" },
-							response: { status_code: 200 },
-						}),
+						stdout: [
+							JSON.stringify({
+								request: { method: "GET", endpoint: "http://app.local/portal/search?q=1" },
+								response: { status_code: 200 },
+							}),
+							JSON.stringify({
+								request: { method: "GET", endpoint: "http://tomcat.apache.org/" },
+								response: { status_code: 200 },
+							}),
+						].join("\n"),
 						stderr: "",
 						timedOut: false,
 					};
@@ -159,11 +173,12 @@ describe("recon stage (nmap -> ffuf -> katana)", () => {
 			},
 		});
 
-		expect(callOrder).toEqual(["nmap", "ffuf", "katana"]);
+		expect(callOrder).toEqual(["nmap", "ffuf", "ffuf", "katana"]);
 		expect(katanaArgs).toContain("http://app.local/");
 		expect(katanaArgs).toContain("http://app.local/portal");
+		expect(katanaArgs).toContain("http://app.local/portal/login.php");
 		expect(res.services).toHaveLength(1);
-		expect(res.endpoints.map((e) => e.source)).toEqual(["ffuf", "katana"]);
+		expect(res.endpoints.map((e) => e.source)).toEqual(["ffuf", "ffuf", "katana"]);
 	});
 
 	it("skips ffuf cleanly when --no-fuzz is enabled or when ffuf returns zero paths", async () => {

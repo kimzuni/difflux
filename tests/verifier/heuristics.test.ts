@@ -110,5 +110,30 @@ describe("heuristic probe generator", () => {
 		expect(probes[0]?.baselineRequest.method).toBe("POST");
 		expect(probes[0]?.baselineRequest.body).toContain("comment=sample");
 		expect(probes[0]?.probeRequest.body).toContain("comment=difflux_form_1");
+
+		const getWithFormGraph = buildAttackSurfaceGraph({
+			target: "http://app.local:8080",
+			endpoints: [
+				{
+					id: "GET:http://app.local:8080/search",
+					url: "http://app.local:8080/search?s=hi&next=/home",
+					method: "GET",
+					path: "/search",
+					queryParams: ["s", "next"],
+					formFields: ["s"],
+					headers: {},
+					authRequired: false,
+					attackSurfaceScore: 50,
+					tags: [],
+					source: "katana",
+				},
+			],
+		});
+		const mixedProbes = generateHeuristicProbes(getWithFormGraph);
+		const postFormProbe = mixedProbes.find((p) => p.probeRequest.method === "POST");
+		expect(postFormProbe?.baselineRequest.method).toBe("POST");
+		expect(mixedProbes.some((p) => p.parameter === "s" && p.category === "path-traversal")).toBe(true);
+		expect(mixedProbes.some((p) => p.parameter === "s" && p.title.includes("String boolean tautology"))).toBe(true);
+		expect(mixedProbes.some((p) => p.parameter === "next" && p.category === "ssrf")).toBe(true);
 	});
 });

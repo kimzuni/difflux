@@ -122,6 +122,9 @@ export const EndpointNodeSchema: z.ZodType<EndpointNode> = z.object({
 	headers: stringRecord,
 	statusCode: z.number().finite().optional(),
 	contentType: z.string().optional(),
+	pageTitle: z.string().optional(),
+	generator: z.string().optional(),
+	bodySnippet: z.string().optional(),
 	authRequired: z.boolean(),
 	attackSurfaceScore: z.number().finite(),
 	tags: z.array(z.string()),
@@ -207,13 +210,18 @@ const ExploitExtractRuleSchema: z.ZodType<ExploitExtractRule> = z.object({
 	pattern: nonEmptyString,
 });
 
+const stepBodySchema = z.preprocess(
+	(val) => (val === null ? undefined : (typeof val === "object" ? JSON.stringify(val) : val)),
+	z.string().optional(),
+);
+
 /** Zod schema validating `ExploitStep`. */
-export const ExploitStepSchema: z.ZodType<ExploitStep> = z.object({
+export const ExploitStepSchema: z.ZodType<ExploitStep, unknown> = z.object({
 	name: nonEmptyString,
 	method: HttpMethodSchema,
 	url: nonEmptyString,
 	headers: stringRecord.optional(),
-	body: z.string().optional(),
+	body: stepBodySchema,
 	extract: z.array(ExploitExtractRuleSchema).optional(),
 });
 

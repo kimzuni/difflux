@@ -10,6 +10,8 @@ import {
 
 const DEFAULT_MAX_ENDPOINTS = 10;
 const ID_PARAM_PATTERN = /^(?:id|.*_id|userId|accountId|orderId|itemId)$/i;
+const NUMERIC_BOOL_PARAM_PATTERN = /^(?:id|user|item|no|num|page|idx|p|cat|post|uid|pid|order|sort|limit|s|q|search|query)$/i;
+const REDIRECT_PARAM_PATTERN = /(?:url|uri|next|redirect|return|goto|dest|target|callback|continue|link|ref|host)/i;
 
 
 
@@ -63,38 +65,29 @@ export function getDefaultCustomProbeTemplates(): CustomProbeTemplate[] {
 			category: "sqli",
 			severity: "high",
 			value: "'\"",
-			expectedIndicators: [
-				"sql syntax",
-				"syntax error",
-				"unclosed quotation mark",
-				"quoted string not properly terminated",
-				"pg_query",
-				"sqlite3",
-				"mysql_fetch",
-				"ora-",
-			],
+			expectedIndicators: ["sql syntax", "syntax error", "unclosed quotation mark", "quoted string not properly terminated", "pg_query", "sqlite3", "mysql_fetch", "ora-"],
 		},
 		{
-			label: "Boolean tautology differential probe",
+			label: "String boolean tautology differential probe",
+			category: "sqli",
+			severity: "medium",
+			value: "' OR '1'='1",
+			expectedIndicators: [],
+		},
+		{
+			label: "Numeric boolean tautology differential probe",
 			category: "sqli",
 			severity: "medium",
 			value: "1 AND 1=1",
 			expectedIndicators: [],
-			matchParam: (paramName) => /^(id|user|item|no|num|page|idx)$/i.test(paramName),
+			matchParam: (paramName) => NUMERIC_BOOL_PARAM_PATTERN.test(paramName),
 		},
 		{
 			label: "Relative path traversal normalization probe",
 			category: "path-traversal",
 			severity: "high",
 			value: "../../../nonexistent_difflux_probe_path",
-			expectedIndicators: [
-				"no such file or directory",
-				"failed to open stream",
-				"path traversal",
-				"invalid path",
-				"enoent",
-			],
-			matchParam: (paramName) => /(file|path|dir|template|include|doc|page|img|view)/i.test(paramName),
+			expectedIndicators: ["no such file or directory", "failed to open stream", "path traversal", "invalid path", "enoent"],
 		},
 		{
 			label: "Template expression evaluation probe",
@@ -102,6 +95,14 @@ export function getDefaultCustomProbeTemplates(): CustomProbeTemplate[] {
 			severity: "medium",
 			value: "dfx{{7*7}}",
 			expectedIndicators: ["dfx49"],
+		},
+		{
+			label: "URL redirect and SSRF reflection probe",
+			category: "ssrf",
+			severity: "medium",
+			value: "https://difflux-probe.invalid/",
+			expectedIndicators: ["difflux-probe.invalid"],
+			matchParam: (paramName) => REDIRECT_PARAM_PATTERN.test(paramName),
 		},
 	];
 }
@@ -142,29 +143,21 @@ function buildMutatedRequest(
 
 function buildBaselineRequest(
 	endpoint: EndpointNode,
+	isFormParam: boolean,
 	extraHeaders: Record<string, string>,
 ): HttpRequestSpec {
 	const headers = { ...endpoint.headers, ...extraHeaders };
-	if (endpoint.formFields.length > 0 && endpoint.method !== "GET") {
+	if (isFormParam || (endpoint.formFields.length > 0 && endpoint.method !== "GET")) {
 		const params = new URLSearchParams();
-		for (const field of endpoint.formFields) {
-			params.set(field, "sample");
-		}
+		for (const field of endpoint.formFields) params.set(field, "sample");
 		return {
-			method: endpoint.method,
+			method: endpoint.method === "GET" ? "POST" : endpoint.method,
 			url: endpoint.url,
-			headers: {
-				"Content-Type": "application/x-www-form-urlencoded",
-				...headers,
-			},
+			headers: { "Content-Type": "application/x-www-form-urlencoded", ...headers },
 			body: params.toString(),
 		};
 	}
-	return {
-		method: endpoint.method,
-		url: endpoint.url,
-		headers,
-	};
+	return { method: endpoint.method, url: endpoint.url, headers };
 }
 
 /** Generates deterministic, non-destructive diagnostic probes for top-ranked parameterized endpoints. */
@@ -184,7 +177,6 @@ export function generateHeuristicProbes(
 
 	let seq = 1;
 	for (const ep of candidates) {
-		const baselineRequest = buildBaselineRequest(ep, extraHeaders);
 		const urlObj = new URL(ep.url);
 		const allParams: { name: string; isForm: boolean }[] = [
 			...ep.queryParams.map((name) => ({ name, isForm: false })),
@@ -192,6 +184,7 @@ export function generateHeuristicProbes(
 		];
 
 		for (const param of allParams) {
+			const baselineRequest = buildBaselineRequest(ep, param.isForm, extraHeaders);
 			const canary = tokenFactory(seq++);
 			cases.push({
 				id: `heuristic:canary:${cases.length + 1}`,

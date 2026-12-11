@@ -39,6 +39,12 @@ export interface EndpointNode {
 	headers: Record<string, string>;
 	statusCode?: number;
 	contentType?: string;
+	/** Extracted HTML `<title>` text for LLM context enrichment. */
+	pageTitle?: string;
+	/** Extracted `<meta name="generator">` value (e.g., `WordPress 4.7.1`). */
+	generator?: string;
+	/** Compact plain-text preview of the page body for LLM reasoning. */
+	bodySnippet?: string;
 	authRequired: boolean;
 	attackSurfaceScore: number;
 	tags: string[];

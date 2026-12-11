@@ -77,6 +77,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   ├── graph/                # Attack Surface State Graph + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting graph modules
 │   │   ├── builder.ts        # Service/endpoint deduplication & graph builder
+│   │   ├── context.ts        # HTML page context (<title>, generator, forms) & tech enricher
 │   │   ├── io.ts             # graph.json writer and Zod-validated loader
 │   │   ├── scorer.ts         # Attack Surface Score heuristics
 │   │   └── serializer.ts     # Token-efficient AI context serializer

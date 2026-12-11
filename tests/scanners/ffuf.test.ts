@@ -99,6 +99,8 @@ describe("ffuf hidden path scanner", () => {
 			"json",
 			"-o",
 			"/tmp/out.json",
+			"-e",
+			".php,.html,.txt,.bak",
 			"-H",
 			"Authorization: Bearer tok",
 			"-H",

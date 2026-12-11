@@ -65,13 +65,18 @@ describe("JSON sanitizers and parsers", () => {
 					severity: "low",
 					targetEndpoint: "http://localhost:8080/",
 					rationale: "LLM omitted expectedIndicators.",
-					steps: [{ name: "probe", method: "GET", url: "http://localhost:8080/" }],
+					steps: [
+						{ name: "probe", method: "POST", url: "http://localhost:8080/login", body: { user: "admin" } },
+						{ name: "followup", method: "GET", url: "http://localhost:8080/", body: null },
+					],
 				},
 			],
 		});
 		expect(omittedIndicators.ok).toBe(true);
 		if (omittedIndicators.ok) {
 			expect(omittedIndicators.value.hypotheses[0]?.expectedIndicators).toEqual([]);
+			expect(omittedIndicators.value.hypotheses[0]?.steps[0]?.body).toBe("{\"user\":\"admin\"}");
+			expect(omittedIndicators.value.hypotheses[0]?.steps[1]?.body).toBeUndefined();
 		}
 
 		expect(parseLLMPlanResponse("{bad json").ok).toBe(false);
