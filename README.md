@@ -121,6 +121,7 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 | `-v, --verbose`          | Print `[debug][Stage]` logs to stderr and final tree summary       | `false`                |
 | `-q, --quiet`            | Suppress progress and tree; emit only warnings/errors and `[DONE]` | `false`                |
 | `--no-color`             | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`                |
+| `--show-all`             | Show all discovered services and endpoints in terminal tree        | `false`                |
 
 #### `verify`
 
@@ -136,6 +137,7 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 | `-v, --verbose`          | Print `[debug][Stage]` logs to stderr and final tree summary       | `false`  |
 | `-q, --quiet`            | Suppress progress and tree; emit only warnings/errors and `[DONE]` | `false`  |
 | `--no-color`             | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`  |
+| `--show-all`             | Show all discovered services and endpoints in terminal tree        | `false`  |
 
 #### `doctor`
 

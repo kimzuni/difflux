@@ -193,7 +193,7 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 					console.log(
 						renderTerminalTree(
 							{ graph: result.graph, findings: result.findings, warnings: result.warnings },
-							{ useColor },
+							{ useColor, showAll: options.showAll },
 						),
 					);
 				} else {
@@ -224,7 +224,7 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 					console.log(
 						renderTerminalTree(
 							{ graph: result.graph, findings: result.findings, warnings: result.warnings },
-							{ useColor },
+							{ useColor, showAll: options.showAll },
 						),
 					);
 				} else {

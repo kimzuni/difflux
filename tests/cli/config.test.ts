@@ -105,6 +105,7 @@ describe("CLI config builders", () => {
 			llmTimeoutMs: 120000,
 			outputMode: "default",
 			noColor: false,
+			showAll: false,
 			nmap: { mode: "top-ports", topPorts: 1000 },
 		})).toThrow("Target is required");
 	});

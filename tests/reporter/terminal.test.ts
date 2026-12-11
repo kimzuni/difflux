@@ -243,7 +243,7 @@ describe("Terminal tree renderer", () => {
 					"Hypothesis \"SQLi\" skipped: The operation timed out.",
 				],
 			},
-			{ noColor: true },
+			{ noColor: true, showAll: true },
 		);
 
 		expect(plain).toBe(Bun.stripANSI(plain));
@@ -262,6 +262,17 @@ describe("Terminal tree renderer", () => {
 		expect(plain).toContain("[CONFIRMED] [INFO] Server Banner Disclosure (nuclei, nuclei)");
 		expect(plain).toContain("└── Warnings (1)");
 		expect(plain).toContain("    └── ⚠ Hypothesis \"SQLi\" skipped: The operation timed out.");
+
+		const findingsOnly = renderTerminalTree({ graph, findings }, { noColor: true });
+		expect(findingsOnly).toContain("80/tcp http (Apache)");
+		expect(findingsOnly).toContain("GET /secret [ffuf]");
+		expect(findingsOnly).toContain("Server Banner Disclosure");
+		expect(findingsOnly).not.toContain("22/tcp ssh");
+		expect(findingsOnly).not.toContain("443/tcp https");
+		expect(findingsOnly).not.toContain("POST /admin");
+
+		const noFindingsHint = renderTerminalTree({ graph, findings: [] }, { noColor: true });
+		expect(noFindingsHint).toContain("--show-all");
 
 		const colored = renderTerminalTree({ graph, findings }, { useColor: true });
 		expect(colored).not.toBe(Bun.stripANSI(colored));
@@ -368,7 +379,7 @@ describe("Terminal tree renderer", () => {
 			},
 		];
 
-		const output = renderTerminalTree({ graph, findings }, { noColor: true });
+		const output = renderTerminalTree({ graph, findings }, { noColor: true, showAll: true });
 		expect(output).toContain("├── GET /secret(/) [ffuf, katana] (params: s) [200]");
 		expect(output.match(/Unencoded Parameter Reflection \(s\)/g)).toHaveLength(1);
 		expect(output).toContain("├── GET /login [ffuf] [301]");
@@ -441,7 +452,7 @@ describe("Terminal tree renderer", () => {
 			],
 		});
 
-		const tree = renderTerminalTree({ graph: multiHostGraph, findings: [] }, { noColor: true });
+		const tree = renderTerminalTree({ graph: multiHostGraph, findings: [] }, { noColor: true, showAll: true });
 		expect(tree).toContain("192.168.56.0/24 [apache, nginx, openssh]");
 		expect(tree).toContain("├── 192.168.56.114");
 		expect(tree).toContain("│   ├── 22/tcp ssh (OpenSSH)");
@@ -449,5 +460,29 @@ describe("Terminal tree renderer", () => {
 		expect(tree).toContain("│       └── GET /secret [ffuf] (params: s) [200]");
 		expect(tree).toContain("└── 192.168.56.115");
 		expect(tree).toContain("    └── 8080/tcp http (nginx)");
+
+		const filteredMulti = renderTerminalTree(
+			{
+				graph: multiHostGraph,
+				findings: [
+					{
+						id: "f-host1",
+						title: "XSS on /secret",
+						severity: "high",
+						status: "Confirmed",
+						category: "xss",
+						endpointUrl: "http://192.168.56.114/secret",
+						description: "Reflected",
+						source: "heuristic",
+						detectedAt: "2026-12-11T00:00:00.000Z",
+					},
+				],
+			},
+			{ noColor: true },
+		);
+		expect(filteredMulti).toContain("192.168.56.114");
+		expect(filteredMulti).toContain("80/tcp http (Apache)");
+		expect(filteredMulti).not.toContain("22/tcp ssh");
+		expect(filteredMulti).not.toContain("192.168.56.115");
 	});
 });

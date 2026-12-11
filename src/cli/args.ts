@@ -37,7 +37,8 @@ function attachRequestOptions(cmd: Command): Command {
 		.option("--scanner-timeout <ms>", "External scanner subprocess timeout in ms", parsePositiveInt, DEFAULT_SCANNER_TIMEOUT_MS)
 		.option("-v, --verbose", "Print detailed [debug][Stage] logs and final tree summary")
 		.option("-q, --quiet", "Suppress progress and tree output; emit only warnings/errors and [DONE]")
-		.option("--no-color", "Disable ANSI color output");
+		.option("--no-color", "Disable ANSI color output")
+		.option("--show-all", "Show all discovered services and endpoints in terminal tree");
 }
 
 function buildProgram(
@@ -71,6 +72,7 @@ function buildProgram(
 		llmTimeoutMs: opts.llmTimeout ?? DEFAULT_LLM_TIMEOUT_MS,
 		outputMode: resolveOutputMode(opts),
 		noColor: opts.color === false,
+		showAll: opts.showAll === true,
 		nmap: resolveNmapConfig(opts),
 		templatePath: opts.template,
 	});

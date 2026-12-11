@@ -61,6 +61,7 @@ export interface ParsedCliOptions {
 	llmTimeoutMs: number;
 	outputMode: OutputMode;
 	noColor: boolean;
+	showAll: boolean;
 	nmap: NmapPortConfig;
 	templatePath?: string;
 	helpText?: string;
@@ -82,6 +83,7 @@ export interface SharedFlagValues {
 	verbose?: boolean;
 	quiet?: boolean;
 	color?: boolean;
+	showAll?: boolean;
 	topPorts?: boolean | number;
 	fullPorts?: boolean;
 	ports?: string;
@@ -105,6 +107,7 @@ export function createDefaultOptions(command: CliCommand): ParsedCliOptions {
 		llmTimeoutMs: DEFAULT_LLM_TIMEOUT_MS,
 		outputMode: "default",
 		noColor: false,
+		showAll: false,
 		nmap: { mode: "top-ports", topPorts: DEFAULT_TOP_PORTS },
 	};
 }

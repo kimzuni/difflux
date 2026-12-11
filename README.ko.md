@@ -119,6 +119,7 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 | `-v, --verbose`          | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력 | `false`                |
 | `-q, --quiet`            | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력         | `false`                |
 | `--no-color`             | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)  | `false`                |
+| `--show-all`             | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력   | `false`                |
 
 #### `verify`
 
@@ -134,6 +135,7 @@ bun run dev -- verify --target localhost:8080 --template ./difflux-output/templa
 | `-v, --verbose`          | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력 | `false`  |
 | `-q, --quiet`            | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력         | `false`  |
 | `--no-color`             | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)  | `false`  |
+| `--show-all`             | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력   | `false`  |
 
 #### `doctor`
 

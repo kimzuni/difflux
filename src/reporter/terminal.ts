@@ -31,10 +31,12 @@ export const SPINNER_FRAMES = ["-", "\\", "|", "/"] as const;
 
 
 
-/** Formatting options controlling ANSI color rendering for terminal output. */
+/** Formatting options controlling ANSI color rendering and filtering for terminal output. */
 export interface TerminalRenderOptions {
 	useColor?: boolean;
 	noColor?: boolean;
+	/** Show all discovered services and endpoints even when they have no findings (default: `false`). */
+	showAll?: boolean;
 }
 
 /** Input bundle rendered by `renderTerminalTree`. */
@@ -160,6 +162,7 @@ export function renderTerminalTree(
 	options?: TerminalRenderOptions,
 ): string {
 	const c = createChalk(resolveUseColor(options));
+	const showAll = options?.showAll === true;
 	const { graph } = input;
 	const activeFindings = input.findings.filter((f) => f.status !== "FalsePositive");
 	const warnings = input.warnings ?? [];
@@ -167,15 +170,19 @@ export function renderTerminalTree(
 
 	const assignedEndpoints = new Set<string>();
 	const rootChildren: TreeNode[] = [];
-	const buildServiceNode = (service: ServiceNode): TreeNode => {
+	const buildServiceNode = (service: ServiceNode): TreeNode | null => {
 		const serviceEndpoints = graph.endpoints.filter((ep) => matchesService(service, ep));
 		for (const ep of serviceEndpoints) {
 			assignedEndpoints.add(ep.id);
 		}
 		const grouped = groupEndpointsForDisplay(serviceEndpoints, byEndpointId);
+		const visible = showAll ? grouped : grouped.filter((group) => group.findings.length > 0);
+		if (!showAll && visible.length === 0) {
+			return null;
+		}
 		return {
 			label: formatServiceLabel(c, service),
-			children: grouped.map((group) => formatEndpointGroupNode(c, group)),
+			children: visible.map((group) => formatEndpointGroupNode(c, group)),
 		};
 	};
 
@@ -189,19 +196,24 @@ export function renderTerminalTree(
 
 	if (groupByHost) {
 		for (const [host, hostServices] of servicesByHost.entries()) {
-			rootChildren.push({
-				label: c.bold(host),
-				children: hostServices.map(buildServiceNode),
-			});
+			const children = hostServices.map(buildServiceNode).filter((n): n is TreeNode => n !== null);
+			if (children.length > 0) {
+				rootChildren.push({ label: c.bold(host), children });
+			}
 		}
 	} else {
 		for (const service of graph.services) {
-			rootChildren.push(buildServiceNode(service));
+			const node = buildServiceNode(service);
+			if (node) {
+				rootChildren.push(node);
+			}
 		}
 	}
 
 	const unassignedEndpoints = graph.endpoints.filter((ep) => !assignedEndpoints.has(ep.id));
-	for (const group of groupEndpointsForDisplay(unassignedEndpoints, byEndpointId)) {
+	const unassignedGroups = groupEndpointsForDisplay(unassignedEndpoints, byEndpointId);
+	const visibleUnassigned = showAll ? unassignedGroups : unassignedGroups.filter((group) => group.findings.length > 0);
+	for (const group of visibleUnassigned) {
 		rootChildren.push(formatEndpointGroupNode(c, group));
 	}
 
@@ -220,7 +232,10 @@ export function renderTerminalTree(
 	}
 
 	if (rootChildren.length === 0) {
-		rootChildren.push({ label: c.dim("(no services or endpoints discovered)") });
+		const emptyLabel = !showAll && (graph.services.length > 0 || graph.endpoints.length > 0)
+			? "(no findings; pass --show-all to display all discovered items)"
+			: "(no services or endpoints discovered)";
+		rootChildren.push({ label: c.dim(emptyLabel) });
 	}
 
 	const techText = graph.technologies.length > 0

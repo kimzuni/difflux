@@ -39,6 +39,7 @@ describe("CLI argument parsing", () => {
 			"240000",
 			"--verbose",
 			"--no-color",
+			"--show-all",
 		]);
 
 		expect(parsed.command).toBe("scan");
@@ -58,6 +59,7 @@ describe("CLI argument parsing", () => {
 		expect(parsed.llmTimeoutMs).toBe(240000);
 		expect(parsed.outputMode).toBe("verbose");
 		expect(parsed.noColor).toBe(true);
+		expect(parsed.showAll).toBe(true);
 		expect(parsed.nmap).toEqual({ mode: "top-ports", topPorts: 1000 });
 	});
 

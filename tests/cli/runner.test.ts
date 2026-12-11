@@ -153,9 +153,19 @@ describe("CLI runner", () => {
 			expect(writes.some((w) => w.startsWith("\r\x1b[2K") && /^✔ Hosts {3}192\.168\.56\.100, 192\.168\.56\.114 \(2 alive\) \(\d+(?:\.\d)?m?s\)\n$/.test(w.slice(5)))).toBe(true);
 			expect(writes).toContain("- Recon   running...");
 			expect(writes.some((w) => w.startsWith("\r\x1b[2K") && /^✔ Recon {3}hosts=1 \(skipped=1\), services=1, endpoints=0 \(\d+(?:\.\d)?m?s\)\n$/.test(w.slice(5)))).toBe(true);
-			expect(logs.some((l) => l.includes("8080/tcp http"))).toBe(true);
+			expect(logs.some((l) => l.includes("8080/tcp http"))).toBe(false);
+			expect(logs.some((l) => l.includes("sample warning"))).toBe(true);
 			expect(logs.some((l) => l.includes("[DONE]"))).toBe(true);
 			expect(logs.every((l) => l === Bun.stripANSI(l))).toBe(true);
+
+			logs.length = 0;
+			const scanShowAll = await runCli(["scan", "--target", "http://127.0.0.1:8080", "--no-ai", "--no-color", "--show-all"], {
+				isTTY: false,
+				writeOut: () => undefined,
+				runScanFn: () => Promise.resolve(createMockScanResult()),
+			});
+			expect(scanShowAll).toBe(0);
+			expect(logs.some((l) => l.includes("8080/tcp http"))).toBe(true);
 
 			writes.length = 0;
 			const scanTtyFail = await runCli(["scan", "--target", "http://127.0.0.1:8080", "--no-ai", "--no-color"], {
