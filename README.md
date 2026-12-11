@@ -5,8 +5,8 @@
 Differential black-box web pentest CLI that verifies findings against a live HTTP baseline and compiles confirmed
 issues into reusable [Nuclei](https://github.com/projectdiscovery/nuclei) v3 YAML templates.
 
-`difflux` runs `nmap`, `katana`, and `nuclei` into a deduplicated attack surface graph, checks every probe against
-a recorded baseline response, and turns confirmed findings into deterministic YAML templates you can re-run in
+`difflux` chains `nmap`, `ffuf`, `katana`, and `nuclei` into a deduplicated attack surface graph, checks every probe
+against a recorded baseline response, and turns confirmed findings into deterministic YAML templates you can re-run in
 milliseconds.
 
 > [!CAUTION]
@@ -30,21 +30,25 @@ bun dist/index.js scan --target example.com --no-ai
 ## How It Works
 
 ```text
-nmap + katana  -->  Attack Surface Graph  -->  targeted nuclei (-tags)
-                                                      |
-report.md / json  <--  Nuclei YAML compiler  <--  Differential HTTP Verifier
-                                                  (heuristics + optional LLM)
+nmap (host/port/safe NSE) -> ffuf -> katana  -->  Attack Surface Graph
+                                                          |
+report.md / json  <--  Nuclei YAML compiler  <--  nuclei (-tags / network / -dast)
+                                                  + Differential HTTP Verifier
+                                                    (heuristics + optional LLM)
 ```
 
-1. **Recon & Graph**: Merges `nmap` services and `katana` endpoints, drops static assets, and ranks endpoints by
-   parameters, HTTP method, and auth/admin keywords.
-2. **Differential Verification**: Records a baseline response (status, body length, latency, normalized HTML/JSON
-   structure hash) before sending probes. Findings are marked `Confirmed` only when a measurable delta appears
-   (reflection token, error indicator, latency jump, or status/structure transition).
+1. **Recon & Graph**: Runs `nmap` (with allowlisted non-destructive NSE scripts and `/24`–`/32` CIDR host discovery),
+   chains `ffuf` hidden path discovery into `katana`, drops static assets, and ranks endpoints by parameters, HTTP
+   method, and auth/admin keywords.
+2. **Hybrid Scanning & Differential Verification**: Combines stack-mapped `nuclei (-tags)`, non-HTTP `network/`·`ssl/`
+   checks, and parameterized `nuclei -dast` fuzzing with a baseline-compared HTTP verifier. Findings are promoted to
+   `Confirmed` conservatively (unencoded HTML-context reflection, prefixed SSTI evaluation, explicit error indicators,
+   or latency jump), while escaped/alphanumeric reflections and generic `500` transitions stay `Suspected`.
 3. **Closed-Loop Compilation**: Serializes `Confirmed` findings (including multi-step token/cookie chains) into
    Nuclei v3 templates under `templates/difflux-*.yaml` and checks syntax with `nuclei -validate -duc`.
-4. **Hardcoded Guardrails**: Every outbound request and redirect passes `assertInScope` (host, subdomain, CIDR, port,
-   IP-obfuscation checks), `assertNonDestructivePayload`, and a bounded concurrency limiter.
+4. **Hardcoded Guardrails**: Every outbound request and redirect passes `assertInScope` (host, subdomain, `/24`–`/32`
+   CIDR, port, IP-obfuscation checks), `assertNonDestructivePayload`, HTTP-only LLM boundaries, and a bounded
+   concurrency limiter.
 
 ## Usage
 
@@ -61,6 +65,18 @@ To inspect a single local service port without running `nmap`, pass `--skip-nmap
 ```bash
 bun run dev -- scan --target localhost:8080 --skip-nmap --no-ai
 ```
+
+### Subnet scan (IPv4 CIDR `/24`–`/32`)
+
+Pass an authorized `/24`–`/32` IPv4 CIDR to enumerate alive hosts first (`nmap -sn`), automatically exclude local
+interfaces and portless hosts, and merge all active hosts into a single report and terminal tree:
+
+```bash
+bun run dev -- scan --target 192.168.56.0/24 --no-ai
+```
+
+By default, the terminal tree shows only items with `Confirmed` or `Suspected` findings; pass `--show-all` to list
+every discovered host, service, and endpoint.
 
 ### Hybrid mode (Ollama / OpenAI-compatible API)
 

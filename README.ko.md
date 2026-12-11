@@ -5,8 +5,8 @@
 실제 HTTP Baseline 응답과 차분(Differential)을 비교해 오탐을 걸러내고, 확정된 취약점을 재사용 가능한
 [Nuclei](https://github.com/projectdiscovery/nuclei) v3 YAML 템플릿으로 컴파일하는 블랙박스 웹 보안 진단 CLI입니다.
 
-`difflux`는 `nmap`, `katana`, `nuclei` 결과를 하나의 공격 표면 그래프로 정리한 뒤, 정상 응답과 실제 프로브
-응답의 차이를 확인해 확정된 건만 리포트와 Nuclei YAML 템플릿으로 남깁니다.
+`difflux`는 `nmap`, `ffuf`, `katana`, `nuclei` 결과를 하나의 공격 표면 그래프로 정리한 뒤, 정상 응답과 실제
+프로브 응답의 차이를 확인해 확정된 건만 리포트와 Nuclei YAML 템플릿으로 남깁니다.
 
 > [!CAUTION]
 > 본인이 소유하거나 서면으로 사전 허가를 받은 대상에만 `difflux`를 실행하세요.
@@ -29,21 +29,24 @@ bun dist/index.js scan --target example.com --no-ai
 ## 동작 방식
 
 ```text
-nmap + katana  -->  Attack Surface Graph  -->  targeted nuclei (-tags)
-                                                      |
-report.md / json  <--  Nuclei YAML compiler  <--  Differential HTTP Verifier
-                                                  (heuristics + optional LLM)
+nmap (host/port/safe NSE) -> ffuf -> katana  -->  Attack Surface Graph
+                                                          |
+report.md / json  <--  Nuclei YAML compiler  <--  nuclei (-tags / network / -dast)
+                                                  + Differential HTTP Verifier
+                                                    (heuristics + optional LLM)
 ```
 
-1. **정찰 및 그래프 구성**: `nmap` 서비스 정보와 `katana` 크롤링 결과를 합쳐 중복과 정적 파일을 제거하고,
-   파라미터·HTTP 메서드·관리자/인증 키워드 기준으로 점검 우선순위를 매깁니다.
-2. **차분 HTTP 검증**: 프로브를 보내기 전에 정상 응답(상태 코드, 본문 길이, 지연 시간, HTML/JSON 구조 해시)을
-   먼저 기록합니다. 반사 토큰, 오류 지표, 응답 지연, 상태·구조 변화 같은 명확한 차이가 확인된 경우에만
-   `Confirmed`로 분류합니다.
+1. **정찰 및 그래프 구성**: `nmap`(허용된 비파괴적 NSE 스크립트 및 `/24`–`/32` CIDR 호스트 탐색) 결과에 `ffuf`
+   숨은 경로 탐색과 `katana` 크롤링을 연계해 중복과 정적 파일을 제거하고, 파라미터·HTTP 메서드·관리자/인증 키워드
+   기준으로 점검 우선순위를 매깁니다.
+2. **하이브리드 스캔 및 차분 HTTP 검증**: 기술 스택 기반 `nuclei (-tags)`, 비-HTTP `network/`·`ssl/` 스캔, 파라미터
+   엔드포인트 대상 `nuclei -dast`를 차분 HTTP 검증기와 병행합니다. 비인코딩 HTML 특수문자 반사, 접두사 기반 SSTI,
+   명시적 오류 지표, 응답 지연이 확인된 경우에만 보수적으로 `Confirmed`로 승격하며, 이스케이프/영숫자 반사나 오류
+   지표 없는 단순 `500` 전이는 `Suspected`로 분류합니다.
 3. **Nuclei YAML 컴파일**: 확정된 단일 요청이나 다단계 토큰·쿠키 체인을 `templates/difflux-*.yaml`로 저장하고,
    `nuclei -validate -duc`로 문법까지 확인합니다.
-4. **코드 레벨 가드레일**: 모든 아웃바운드 요청과 리다이렉트는 `assertInScope`(호스트, 서브도메인, CIDR, 포트,
-   IP 우회 차단), `assertNonDestructivePayload`, 동시성 제한을 거칩니다.
+4. **코드 레벨 가드레일**: 모든 아웃바운드 요청과 리다이렉트는 `assertInScope`(호스트, 서브도메인, `/24`–`/32`
+   CIDR, 포트, IP 우회 차단), `assertNonDestructivePayload`, HTTP 전용 LLM 경계, 동시성 제한을 거칩니다.
 
 ## 사용법
 
@@ -60,6 +63,18 @@ bun run dev -- scan --target example.com --no-ai
 ```bash
 bun run dev -- scan --target localhost:8080 --skip-nmap --no-ai
 ```
+
+### 서브넷 스캔 (IPv4 CIDR `/24`–`/32`)
+
+인가된 `/24`–`/32` IPv4 CIDR을 지정하면 `nmap -sn`으로 활성 호스트를 먼저 탐색하고, 로컬 인터페이스 IP와 열린
+포트가 없는 호스트를 자동 제외한 뒤 통합 리포트와 호스트별 터미널 트리로 출력합니다.
+
+```bash
+bun run dev -- scan --target 192.168.56.0/24 --no-ai
+```
+
+기본 터미널 트리는 `Confirmed`·`Suspected` 결과가 있는 항목만 표시하며, 탐지된 모든 호스트·서비스·엔드포인트를
+보려면 `--show-all`을 함께 지정합니다.
 
 ### 하이브리드 모드 (Ollama / OpenAI 호환 API)
 
