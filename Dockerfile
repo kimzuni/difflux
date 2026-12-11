@@ -53,5 +53,8 @@ ENV DIFFLUX_BUNDLED_WORDLIST=/usr/local/share/difflux/wordlists/common.txt
 USER bun
 WORKDIR /app
 
+ARG PRELOAD_NUCLEI_TEMPLATES=false
+RUN if [ "$PRELOAD_NUCLEI_TEMPLATES" = "true" ]; then nuclei -ut -silent; fi
+
 ENTRYPOINT ["bun", "/app/dist/index.js"]
 CMD ["--help"]

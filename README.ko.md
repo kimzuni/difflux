@@ -190,6 +190,9 @@ docker run --rm --network host \
 
 하이브리드 AI 모드를 쓰려면 `--env-file .env` 옵션을 함께 전달합니다.
 
+오프라인 환경 등에서 Nuclei 템플릿을 이미지에 미리 포함해 빌드하려면 (기본값은 이미지 용량을 줄이기 위해 비활성화)
+`docker build` 시 `--build-arg PRELOAD_NUCLEI_TEMPLATES=true`를 지정하세요.
+
 > [!NOTE]
 > `docker-compose.yml`은 기본적으로 `host.docker.internal`을 지원합니다. Linux에서 호스트의 `localhost`나 로컬
 > VM에 직접 접근하려면 `network_mode: host` 주석을 해제(`extra_hosts` 제거)하거나 `docker run --network host`를

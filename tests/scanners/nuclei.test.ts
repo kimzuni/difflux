@@ -1,4 +1,5 @@
 import {
+	mkdir,
 	mkdtemp,
 	rm,
 } from "node:fs/promises";
@@ -63,16 +64,26 @@ const SAMPLE_NUCLEI_JSONL = [
 
 describe("nuclei targeted scanner", () => {
 	let populatedDir = "";
+	let partialDir = "";
 	let emptyDir = "";
 
 	beforeAll(async () => {
 		populatedDir = await mkdtemp(join(tmpdir(), "difflux-nuclei-pop-"));
+		partialDir = await mkdtemp(join(tmpdir(), "difflux-nuclei-partial-"));
 		emptyDir = await mkdtemp(join(tmpdir(), "difflux-nuclei-empty-"));
-		await Bun.write(join(populatedDir, "sample.yaml"), "id: sample\n");
+		await Promise.all([
+			mkdir(join(populatedDir, "http")),
+			mkdir(join(populatedDir, "network")),
+			mkdir(join(populatedDir, "ssl")),
+			mkdir(join(populatedDir, "dast")),
+			mkdir(join(partialDir, "http")),
+			mkdir(join(partialDir, "dast")),
+		]);
 	});
 
 	afterAll(async () => {
 		await rm(populatedDir, { recursive: true, force: true });
+		await rm(partialDir, { recursive: true, force: true });
 		await rm(emptyDir, { recursive: true, force: true });
 	});
 	it("parses Nuclei JSONL lines into VulnerabilityFinding entries and skips malformed lines", () => {
@@ -259,7 +270,7 @@ describe("nuclei targeted scanner", () => {
 			"network/",
 			"-t",
 			"ssl/",
-			"-et",
+			"-etags",
 			"brute,bruteforce",
 			"-u",
 			"192.168.56.114:21",
@@ -273,6 +284,18 @@ describe("nuclei targeted scanner", () => {
 		expect(netRes.findings[0]?.source).toBe("nuclei");
 		expect(netRes.findings[1]?.endpointUrl).toBe("192.168.56.114:21");
 		expect(netRes.findings[1]?.severity).toBe("medium");
+
+		const repairCmds: string[][] = [];
+		const offlineNetRes = await runNucleiNetworkScan(services.slice(1, 3), {
+			templatesDir: partialDir,
+			runCmd: (cmd) => {
+				repairCmds.push(cmd);
+				return Promise.reject(new Error("offline"));
+			},
+		});
+		expect(repairCmds).toEqual([["nuclei", "-ut", "-silent"]]);
+		expect(offlineNetRes.findings).toEqual([]);
+		expect(offlineNetRes.warnings).toEqual(["nuclei template bootstrap failed: offline"]);
 	});
 
 	it("runs nuclei -dast against parameterized endpoints and skips when no parameters exist", async () => {

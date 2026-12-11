@@ -194,6 +194,9 @@ docker run --rm --network host \
 
 Add `--env-file .env` to enable hybrid AI mode.
 
+To bake Nuclei templates into a custom image for offline environments (disabled by default to keep the image small),
+pass `--build-arg PRELOAD_NUCLEI_TEMPLATES=true` when running `docker build`.
+
 > [!NOTE]
 > `docker-compose.yml` enables `host.docker.internal` by default. To reach host `localhost` services or local VMs
 > directly on Linux, uncomment `network_mode: host` (and remove `extra_hosts`) or pass `--network host` to `docker run`.

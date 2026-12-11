@@ -38,6 +38,7 @@ import {
 
 
 const VALID_SEVERITIES = new Set<Severity>(["info", "low", "medium", "high", "critical"]);
+const REQUIRED_TEMPLATE_DIRS = ["http", "network", "ssl", "dast"] as const;
 const NETWORK_TEMPLATE_PATHS = ["network/", "ssl/"] as const;
 const EXCLUDED_NETWORK_TAGS = "brute,bruteforce";
 
@@ -142,11 +143,11 @@ export function parseNucleiJsonl(jsonl: string): VulnerabilityFinding[] {
 	return findings;
 }
 
-async function isTemplatesDirPopulated(dir: string): Promise<boolean> {
+async function readTemplateDirEntries(dir: string): Promise<Set<string>> {
 	try {
-		return (await readdir(dir)).length > 0;
+		return new Set(await readdir(dir));
 	} catch {
-		return false;
+		return new Set();
 	}
 }
 
@@ -155,7 +156,8 @@ async function ensureNucleiTemplates(
 	timeoutMs: number,
 	runCmd: SubprocessRunner,
 ): Promise<string[]> {
-	if (await isTemplatesDirPopulated(templatesDir)) return [];
+	const entries = await readTemplateDirEntries(templatesDir);
+	if (REQUIRED_TEMPLATE_DIRS.every((dir) => entries.has(dir))) return [];
 	try {
 		const res = await runCmd(["nuclei", "-ut", "-silent"], timeoutMs);
 		return evaluateSubprocessResult("nuclei -ut", templatesDir, res, timeoutMs).warnings;
@@ -214,8 +216,14 @@ export async function runNucleiNetworkScan(services: ServiceNode[], options: Nuc
 	const runCmd = options.runCmd ?? runSubprocess;
 	const templatesDir = options.templatesDir ?? join(homedir(), "nuclei-templates");
 	const bootstrapWarnings = await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd);
+	if (bootstrapWarnings.length > 0) {
+		const entries = await readTemplateDirEntries(templatesDir);
+		if (!NETWORK_TEMPLATE_PATHS.some((p) => entries.has(p.slice(0, -1)))) {
+			return { findings: [], tags, warnings: bootstrapWarnings };
+		}
+	}
 
-	const args = ["nuclei", "-jsonl", "-silent", "-duc", "-t", NETWORK_TEMPLATE_PATHS[0], "-t", NETWORK_TEMPLATE_PATHS[1], "-et", EXCLUDED_NETWORK_TAGS];
+	const args = ["nuclei", "-jsonl", "-silent", "-duc", "-t", NETWORK_TEMPLATE_PATHS[0], "-t", NETWORK_TEMPLATE_PATHS[1], "-etags", EXCLUDED_NETWORK_TAGS];
 	for (const target of targets) args.push("-u", target);
 
 	return executeNucleiCommand(args, targets.join(", "), tags, bootstrapWarnings, timeoutMs, runCmd);
