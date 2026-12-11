@@ -1,5 +1,7 @@
 import {
+	type ServiceNode,
 	type ServiceScriptMetadata,
+	type VulnerabilityFinding,
 } from "@/types/index.ts";
 
 
@@ -164,4 +166,67 @@ export function parseNmapPortScripts(scripts?: RawNmapScript[]): ServiceScriptMe
 		...(sshWeakAlgorithms ? { sshWeakAlgorithms } : {}),
 		...(ftpAnonymousAllowed !== undefined ? { ftpAnonymousAllowed } : {}),
 	};
+}
+
+function formatServiceEndpoint(host: string, port: number): string {
+	return host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
+}
+
+/** Converts non-destructive Nmap NSE script findings (`ServiceNode.metadata`) into `VulnerabilityFinding` entries. */
+export function extractServiceMetadataFindings(services: ServiceNode[]): VulnerabilityFinding[] {
+	const findings: VulnerabilityFinding[] = [];
+	const detectedAt = new Date().toISOString();
+
+	for (const service of services) {
+		const meta = service.metadata;
+		if (!meta) continue;
+		const endpointUrl = formatServiceEndpoint(service.host, service.port);
+
+		if (meta.sshWeakAlgorithms && meta.sshWeakAlgorithms.length > 0) {
+			findings.push({
+				id: `nmap:ssh-weak-algos:${endpointUrl}`,
+				title: "Weak SSH Algorithms Supported",
+				severity: "medium",
+				status: "Confirmed",
+				category: "misconfig",
+				endpointUrl,
+				description: `SSH service advertises deprecated or weak algorithms: ${meta.sshWeakAlgorithms.join(", ")}.`,
+				remediation: "Disable legacy CBC, SHA-1, MD5, arcfour, and 1024-bit DH algorithms in sshd_config.",
+				source: "nmap",
+				detectedAt,
+			});
+		}
+
+		if (meta.sshAuthMethods?.some((m) => m === "password" || m === "keyboard-interactive")) {
+			findings.push({
+				id: `nmap:ssh-password-auth:${endpointUrl}`,
+				title: "SSH Password Authentication Enabled",
+				severity: "low",
+				status: "Confirmed",
+				category: "auth",
+				endpointUrl,
+				description: `SSH service permits password-based authentication (methods: ${meta.sshAuthMethods.join(", ")}).`,
+				remediation: "Set PasswordAuthentication no in sshd_config and enforce SSH key-based authentication.",
+				source: "nmap",
+				detectedAt,
+			});
+		}
+
+		if (meta.ftpAnonymousAllowed) {
+			findings.push({
+				id: `nmap:ftp-anon:${endpointUrl}`,
+				title: "Anonymous FTP Login Allowed",
+				severity: "high",
+				status: "Confirmed",
+				category: "auth",
+				endpointUrl,
+				description: "FTP service permits unauthenticated anonymous login (confirmed by Nmap ftp-anon).",
+				remediation: "Disable anonymous FTP login in server configuration and migrate to authenticated SFTP/FTPS.",
+				source: "nmap",
+				detectedAt,
+			});
+		}
+	}
+
+	return findings;
 }

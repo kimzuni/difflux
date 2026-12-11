@@ -30,7 +30,7 @@ const stringRecord = z.record(z.string(), z.string());
 const HttpMethodSchema = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const SeveritySchema = z.enum(["info", "low", "medium", "high", "critical"]);
 const FindingStatusSchema = z.enum(["Confirmed", "Suspected", "FalsePositive"]);
-const FindingSourceSchema = z.enum(["nuclei", "heuristic", "ai-chain"]);
+const FindingSourceSchema = z.enum(["nmap", "nuclei", "heuristic", "ai-chain"]);
 const VulnerabilityCategorySchema = z.enum([
 	"sqli",
 	"xss",

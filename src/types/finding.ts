@@ -11,7 +11,7 @@ export type Severity = "info" | "low" | "medium" | "high" | "critical";
 export type FindingStatus = "Confirmed" | "Suspected" | "FalsePositive";
 
 /** Component that originally surfaced a finding. */
-export type FindingSource = "nuclei" | "heuristic" | "ai-chain";
+export type FindingSource = "nmap" | "nuclei" | "heuristic" | "ai-chain";
 
 /** High-level vulnerability class used for reporting and template tagging. */
 export type VulnerabilityCategory =

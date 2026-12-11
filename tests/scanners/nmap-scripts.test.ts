@@ -5,10 +5,14 @@ import {
 } from "bun:test";
 
 import {
+	extractServiceMetadataFindings,
 	parseNmapPortScripts,
 	resolveSafeNmapScripts,
 	SAFE_NMAP_SCRIPTS,
 } from "@/scanners/index.ts";
+import {
+	type ServiceNode,
+} from "@/types/index.ts";
 
 
 
@@ -114,5 +118,47 @@ describe("Nmap safe NSE script whitelist and parser", () => {
 		]);
 		expect(ftpDenied?.ftpAnonymousAllowed).toBeUndefined();
 		expect(ftpDenied?.sshWeakAlgorithms).toBeUndefined();
+	});
+
+	it("promotes Nmap NSE service metadata into Confirmed VulnerabilityFindings", () => {
+		const services: ServiceNode[] = [
+			{ host: "192.168.56.114", port: 80, protocol: "tcp", service: "http", isHttp: true, scheme: "http", technologies: [] },
+			{
+				host: "192.168.56.114",
+				port: 22,
+				protocol: "tcp",
+				service: "ssh",
+				isHttp: false,
+				technologies: ["openssh"],
+				metadata: {
+					sshAuthMethods: ["publickey", "password"],
+					sshWeakAlgorithms: ["diffie-hellman-group1-sha1", "hmac-sha1"],
+				},
+			},
+			{
+				host: "::1",
+				port: 21,
+				protocol: "tcp",
+				service: "ftp",
+				isHttp: false,
+				technologies: ["proftpd"],
+				metadata: {
+					ftpAnonymousAllowed: true,
+				},
+			},
+		];
+
+		const findings = extractServiceMetadataFindings(services);
+		expect(findings).toHaveLength(3);
+		expect(findings[0]?.title).toBe("Weak SSH Algorithms Supported");
+		expect(findings[0]?.severity).toBe("medium");
+		expect(findings[0]?.endpointUrl).toBe("192.168.56.114:22");
+		expect(findings[0]?.source).toBe("nmap");
+		expect(findings[1]?.title).toBe("SSH Password Authentication Enabled");
+		expect(findings[1]?.severity).toBe("low");
+		expect(findings[1]?.category).toBe("auth");
+		expect(findings[2]?.title).toBe("Anonymous FTP Login Allowed");
+		expect(findings[2]?.severity).toBe("high");
+		expect(findings[2]?.endpointUrl).toBe("[::1]:21");
 	});
 });

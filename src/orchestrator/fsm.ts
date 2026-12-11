@@ -16,6 +16,7 @@ import {
 	writeScanReports,
 } from "@/reporter/index.ts";
 import {
+	extractServiceMetadataFindings,
 	runNucleiDastScan,
 	runNucleiNetworkScan,
 	runNucleiScan,
@@ -174,7 +175,7 @@ export async function runScanPipeline(config: ScanConfig, deps: OrchestratorDepe
 		const dastRes = await runNucleiDastScan(graph.endpoints, { timeoutMs: scannerTimeoutMs, headers: config.headers, cookies: config.cookies, runCmd: deps.runCmd });
 		warnings.push(...dastRes.warnings);
 		if (dastRes.findings.length > 0) log("Scan", `Completed DAST parameter scan: findings=${dastRes.findings.length}`);
-		return deduplicateFindings([...collected, ...netRes.findings, ...dastRes.findings]);
+		return deduplicateFindings([...collected, ...netRes.findings, ...dastRes.findings, ...extractServiceMetadataFindings(graph.services)]);
 	}, (findings) => `findings=${findings.length}`);
 
 	const allFindings = await runStage("Verify", async () => {
@@ -238,9 +239,8 @@ export async function runScanPipeline(config: ScanConfig, deps: OrchestratorDepe
 	const metrics = collector.finalize(allFindings, compiledTemplates.length);
 	const reportPaths: string[] = [];
 	const metricsPath = await writeMetricsJson(metrics, config.outputDir);
-	if (deps.onReport) {
-		reportPaths.push(...await deps.onReport({ config, graph, findings: allFindings, metrics }));
-	} else {
+	if (deps.onReport) reportPaths.push(...await deps.onReport({ config, graph, findings: allFindings, metrics }));
+	else {
 		const written = await writeScanReports({ graph, findings: allFindings, metrics, warnings }, config.outputDir);
 		reportPaths.push(written.markdownPath, written.jsonPath);
 	}
