@@ -301,6 +301,6 @@ describe("recon stage (nmap -> ffuf -> katana)", () => {
 		expect(res.skippedHosts).toEqual(["192.168.56.100"]);
 		expect(res.services).toHaveLength(2);
 		expect(katanaTargets).toEqual(["http://192.168.56.114/"]);
-		expect(logs.some((l) => l.includes("Skipping 192.168.56.100: 0 open ports discovered"))).toBe(true);
+		expect(logs.some((l) => l.includes("skipped host 192.168.56.100 (0 open ports)"))).toBe(true);
 	});
 });

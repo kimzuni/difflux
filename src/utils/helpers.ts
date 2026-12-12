@@ -157,6 +157,7 @@ export function createDebugLogger(
 	}
 	const c = createChalk(useColor);
 	return (stage: string, message: string) => {
-		write(`${c.dim(`[debug][${stage}]`)} ${message}`);
+		const body = /^skipped\b/i.test(message) ? c.dim(message) : message;
+		write(`${c.dim(`[debug][${stage}]`)} ${body}`);
 	};
 }

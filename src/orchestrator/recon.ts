@@ -64,9 +64,13 @@ function resolveReconLogger(config: ScanConfig, deps: ReconDependencies): DebugL
 	);
 }
 
-function runReconNmap(targetHost: string, config: ScanConfig, scannerTimeoutMs: number, deps: ReconDependencies) {
+function runReconNmap(targetHost: string, config: ScanConfig, scannerTimeoutMs: number, deps: ReconDependencies, log: DebugLogger) {
 	const nmap = config.nmap;
-	if (nmap?.mode === "skip") return Promise.resolve({ services: [], warnings: [] });
+	if (nmap?.mode === "skip") {
+		log("Recon", `skipped nmap for ${targetHost} (--skip-nmap)`);
+		return Promise.resolve({ services: [], warnings: [] });
+	}
+	log("Recon", `Running nmap (mode=${nmap?.mode ?? "top-ports"}) against ${targetHost} (scannerTimeout=${scannerTimeoutMs}ms)`);
 	if (nmap?.mode === "full") return runNmapScan(targetHost, { timeoutMs: scannerTimeoutMs, ports: "-", runCmd: deps.runCmd });
 	if (nmap?.mode === "custom") return runNmapScan(targetHost, { timeoutMs: scannerTimeoutMs, ports: nmap.ports, runCmd: deps.runCmd });
 	return runNmapScan(targetHost, { timeoutMs: scannerTimeoutMs, topPorts: nmap?.topPorts ?? 1_000, runCmd: deps.runCmd });
@@ -204,12 +208,12 @@ async function runWebDiscoveryForUrls(
 		});
 		warnings.push(...ffufRes.warnings);
 		ffufEndpoints.push(...ffufRes.endpoints);
-		log("Recon", `ffuf completed for ${baseUrl}: paths=${ffufRes.endpoints.length}, skipped=${ffufRes.skipped}`);
+		log("Recon", ffufRes.skipped ? `skipped ffuf for ${baseUrl}` : `ffuf completed for ${baseUrl}: paths=${ffufRes.endpoints.length}`);
 		return ffufRes.endpoints;
 	};
 
 	if (config.noFuzz) {
-		log("Recon", "Skipping ffuf hidden path discovery (--no-fuzz)");
+		log("Recon", "skipped ffuf hidden path discovery (--no-fuzz)");
 	} else {
 		const firstPass: EndpointNode[] = [];
 		for (const baseUrl of httpBaseUrls) firstPass.push(...await runFfufTarget(baseUrl));
@@ -237,8 +241,7 @@ export async function runReconStage(targetUrl: URL, config: ScanConfig, scannerT
 	const log = resolveReconLogger(config, deps);
 	const warnings: string[] = [];
 
-	log("Recon", `Running nmap (mode=${config.nmap?.mode ?? "top-ports"}) against ${targetUrl.hostname} (scannerTimeout=${scannerTimeoutMs}ms)`);
-	const nmapRes = await runReconNmap(targetUrl.hostname, config, scannerTimeoutMs, deps);
+	const nmapRes = await runReconNmap(targetUrl.hostname, config, scannerTimeoutMs, deps, log);
 	warnings.push(...nmapRes.warnings);
 
 	const httpBaseUrls = discoverHttpBaseUrls(targetUrl, nmapRes.services, config.scope);
@@ -268,13 +271,12 @@ export async function runCidrReconStage(cidr: string, config: ScanConfig, scanne
 	const skippedHosts: string[] = [];
 
 	for (const hostIp of discovery.hosts) {
-		log("Recon", `Running nmap (mode=${config.nmap?.mode ?? "top-ports"}) against alive host ${hostIp}`);
-		const nmapRes = await runReconNmap(hostIp, config, scannerTimeoutMs, deps);
+		const nmapRes = await runReconNmap(hostIp, config, scannerTimeoutMs, deps, log);
 		warnings.push(...nmapRes.warnings);
 
 		if (nmapRes.services.length === 0) {
 			skippedHosts.push(hostIp);
-			log("Recon", `Skipping ${hostIp}: 0 open ports discovered`);
+			log("Recon", `skipped host ${hostIp} (0 open ports)`);
 			continue;
 		}
 

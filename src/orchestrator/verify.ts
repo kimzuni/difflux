@@ -140,6 +140,8 @@ export async function runVerifyStageChecks(
 		collector?.addLlmUsage(aiRes.usage);
 		warnings.push(...aiRes.warnings);
 		findings.push(...aiRes.findings);
+	} else {
+		log("Verify", `skipped LLM planner (${config.noAi ? "--no-ai" : "no LLM configured"})`);
 	}
 
 	const filtered = await filterVerificationFindings(findings, { scope: config.scope, timeoutMs: config.timeoutMs, fetchFn: deps.fetchFn });
@@ -162,12 +164,16 @@ async function runGraphVerifyPipeline(
 	const warnings: string[] = [];
 	const requestHeaders = buildHeadersWithCookies(config);
 	let graph = initialGraph;
+	const graphSkip = `skipped (cached: services=${graph.services.length}, endpoints=${graph.endpoints.length}, tech=${graph.technologies.length})`;
 	collector.recordStage("Recon", 0, "skipped");
 	deps.onStageComplete?.("Recon", "skipped (cached)");
+	log("Recon", "skipped (cached)");
 	collector.recordStage("Graph", 0, "skipped");
-	deps.onStageComplete?.("Graph", `skipped (cached: services=${graph.services.length}, endpoints=${graph.endpoints.length}, tech=${graph.technologies.length})`);
+	deps.onStageComplete?.("Graph", graphSkip);
+	log("Graph", graphSkip);
 	collector.recordStage("Scan", 0, "skipped");
 	deps.onStageComplete?.("Scan", "skipped (verify --graph)");
+	log("Scan", "skipped (verify --graph)");
 
 	const findings = await collector.timeStage("Verify", async () => {
 		deps.onStageStart?.("Verify");

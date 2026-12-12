@@ -125,11 +125,15 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 	let graph: AttackSurfaceGraph;
 	if (deps.preloadedGraph) {
 		graph = deps.preloadedGraph;
+		const graphSkip = `skipped (cached: services=${graph.services.length}, endpoints=${graph.endpoints.length}, tech=${graph.technologies.length})`;
 		collector.recordStage("Recon", 0, "skipped");
 		deps.onStageComplete?.("Recon", "skipped (cached)");
+		log("Recon", "skipped nmap (cached)");
+		log("Recon", "skipped ffuf (cached)");
+		log("Recon", "skipped katana (cached)");
 		collector.recordStage("Graph", 0, "skipped");
-		deps.onStageComplete?.("Graph", `skipped (cached: services=${graph.services.length}, endpoints=${graph.endpoints.length}, tech=${graph.technologies.length})`);
-		log("Graph", `Reusing preloaded graph: services=${graph.services.length}, endpoints=${graph.endpoints.length}, technologies=[${graph.technologies.join(", ")}]`);
+		deps.onStageComplete?.("Graph", graphSkip);
+		log("Graph", graphSkip);
 	} else {
 		const recon = await runStage("Recon", async () => {
 			const res = targetCidr
@@ -153,6 +157,7 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 			const baseHttp = targetCidr ? discoverHttpBaseUrls(undefined, built.services, config.scope) : [targetUrl!.toString()];
 			const httpxRes = await runHttpxScan(buildNucleiHttpTargets(baseHttp, built.endpoints, undefined, config.scope), { scope: config.scope, timeoutMs: scannerTimeoutMs, headers: config.headers, cookies: config.cookies, whichFn: deps.whichFn, runCmd: deps.runCmd });
 			warnings.push(...httpxRes.warnings);
+			if (httpxRes.skipped) log("Graph", "skipped httpx (binary not found)");
 			mergeHttpxIntoGraph(built, httpxRes.results);
 			await enrichGraphPageContext(built, { scope: config.scope, timeoutMs: Math.min(config.timeoutMs, 5_000), headers: requestHeaders, fetchFn: deps.fetchFn });
 			await writeAttackSurfaceGraph(built, config.outputDir);
@@ -182,7 +187,10 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 	}, (findings) => `findings=${findings.length}`);
 
 	const allFindings = await runStage("Verify", async () => {
-		if (graph.endpoints.length === 0) return deduplicateFindings(nucleiFindings);
+		if (graph.endpoints.length === 0) {
+			log("Verify", "skipped (0 endpoints)");
+			return deduplicateFindings(nucleiFindings);
+		}
 		const checked = await runVerifyStageChecks(config, graph, requestHeaders, deps, log, collector, nucleiFindings);
 		graph = checked.graph;
 		warnings.push(...checked.warnings);
