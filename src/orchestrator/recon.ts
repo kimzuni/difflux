@@ -13,8 +13,10 @@ import {
 import {
 	createDebugLogger,
 	type DebugLogger,
+	runSubprocess,
 	shouldUseColor,
 	type SubprocessRunner,
+	withCommandLogging,
 } from "@/utils/index.ts";
 import {
 	assertInScope,
@@ -64,13 +66,16 @@ function resolveReconLogger(config: ScanConfig, deps: ReconDependencies): DebugL
 	);
 }
 
+function withReconCommandLogging(deps: ReconDependencies, log: DebugLogger): ReconDependencies {
+	return { ...deps, runCmd: withCommandLogging(deps.runCmd ?? runSubprocess, log, "Recon") };
+}
+
 function runReconNmap(targetHost: string, config: ScanConfig, scannerTimeoutMs: number, deps: ReconDependencies, log: DebugLogger) {
 	const nmap = config.nmap;
 	if (nmap?.mode === "skip") {
 		log("Recon", `skipped nmap for ${targetHost} (--skip-nmap)`);
 		return Promise.resolve({ services: [], warnings: [] });
 	}
-	log("Recon", `Running nmap (mode=${nmap?.mode ?? "top-ports"}) against ${targetHost} (scannerTimeout=${scannerTimeoutMs}ms)`);
 	if (nmap?.mode === "full") return runNmapScan(targetHost, { timeoutMs: scannerTimeoutMs, ports: "-", runCmd: deps.runCmd });
 	if (nmap?.mode === "custom") return runNmapScan(targetHost, { timeoutMs: scannerTimeoutMs, ports: nmap.ports, runCmd: deps.runCmd });
 	return runNmapScan(targetHost, { timeoutMs: scannerTimeoutMs, topPorts: nmap?.topPorts ?? 1_000, runCmd: deps.runCmd });
@@ -194,7 +199,7 @@ async function runWebDiscoveryForUrls(
 	const warnings: string[] = [];
 	const ffufEndpoints: EndpointNode[] = [];
 	const runFfufTarget = async (baseUrl: string, maxTimeSec?: number): Promise<EndpointNode[]> => {
-		log("Recon", `Running ffuf against ${baseUrl}`);
+		const startMs = performance.now();
 		const ffufRes = await runFfufScan(baseUrl, {
 			wordlistPath: config.wordlistPath,
 			maxTimeSec,
@@ -208,7 +213,8 @@ async function runWebDiscoveryForUrls(
 		});
 		warnings.push(...ffufRes.warnings);
 		ffufEndpoints.push(...ffufRes.endpoints);
-		log("Recon", ffufRes.skipped ? `skipped ffuf for ${baseUrl}` : `ffuf completed for ${baseUrl}: paths=${ffufRes.endpoints.length}`);
+		if (ffufRes.skipped) log("Recon", `skipped ffuf for ${baseUrl}`);
+		else log("Recon", `ffuf completed for ${baseUrl}: paths=${ffufRes.endpoints.length}`, performance.now() - startMs);
 		return ffufRes.endpoints;
 	};
 
@@ -222,7 +228,7 @@ async function runWebDiscoveryForUrls(
 	}
 
 	const katanaSeeds = buildKatanaSeeds(httpBaseUrls, ffufEndpoints, config.scope);
-	log("Recon", `Running katana with ${katanaSeeds.length} seed(s) (scannerTimeout=${scannerTimeoutMs}ms)`);
+	const katanaStartMs = performance.now();
 	const katanaRes = await runKatanaScan(katanaSeeds, { timeoutMs: scannerTimeoutMs, headers: config.headers, cookies: config.cookies, runCmd: deps.runCmd });
 	warnings.push(...katanaRes.warnings);
 	const inScopeKatana = katanaRes.endpoints.filter((ep) => {
@@ -233,35 +239,40 @@ async function runWebDiscoveryForUrls(
 			return false;
 		}
 	});
+	log("Recon", `katana completed for ${katanaSeeds.length} seed(s): endpoints=${inScopeKatana.length}, outOfScopeDropped=${katanaRes.endpoints.length - inScopeKatana.length}`, performance.now() - katanaStartMs);
 	return { endpoints: [...ffufEndpoints, ...inScopeKatana], warnings };
 }
 
 /** Executes the chained `nmap -> ffuf -> katana` recon stage for a single `targetUrl`. */
-export async function runReconStage(targetUrl: URL, config: ScanConfig, scannerTimeoutMs: number, deps: ReconDependencies = {}): Promise<ReconStageResult> {
-	const log = resolveReconLogger(config, deps);
+export async function runReconStage(targetUrl: URL, config: ScanConfig, scannerTimeoutMs: number, rawDeps: ReconDependencies = {}): Promise<ReconStageResult> {
+	const log = resolveReconLogger(config, rawDeps);
+	const deps = withReconCommandLogging(rawDeps, log);
 	const warnings: string[] = [];
+	const startMs = performance.now();
 
 	const nmapRes = await runReconNmap(targetUrl.hostname, config, scannerTimeoutMs, deps, log);
+	if (config.nmap?.mode !== "skip") log("Recon", `nmap completed for ${targetUrl.hostname}: services=${nmapRes.services.length}`, performance.now() - startMs);
 	warnings.push(...nmapRes.warnings);
 
 	const httpBaseUrls = discoverHttpBaseUrls(targetUrl, nmapRes.services, config.scope);
 	const webRes = await runWebDiscoveryForUrls(httpBaseUrls, config, scannerTimeoutMs, deps, log);
 	warnings.push(...webRes.warnings);
-	log("Recon", `Completed: services=${nmapRes.services.length}, endpoints=${webRes.endpoints.length}`);
+	log("Recon", `Completed: services=${nmapRes.services.length}, endpoints=${webRes.endpoints.length}`, performance.now() - startMs);
 	return { services: nmapRes.services, endpoints: webRes.endpoints, warnings };
 }
 
 /** Discovers alive hosts within `cidr` (`nmap -sn`), skips portless hosts, and runs `ffuf -> katana` on HTTP services. */
-export async function runCidrReconStage(cidr: string, config: ScanConfig, scannerTimeoutMs: number, deps: ReconDependencies = {}): Promise<ReconStageResult> {
-	const log = resolveReconLogger(config, deps);
+export async function runCidrReconStage(cidr: string, config: ScanConfig, scannerTimeoutMs: number, rawDeps: ReconDependencies = {}): Promise<ReconStageResult> {
+	const log = resolveReconLogger(config, rawDeps);
+	const deps = withReconCommandLogging(rawDeps, log);
 	const warnings: string[] = [];
+	const startMs = performance.now();
 
-	log("Recon", `Discovering alive hosts in ${cidr} (scannerTimeout=${scannerTimeoutMs}ms)`);
 	deps.onHostsStart?.();
 	const discovery = await discoverAliveHosts(cidr, { timeoutMs: scannerTimeoutMs, localIps: deps.localIps, runCmd: deps.runCmd });
 	warnings.push(...discovery.warnings);
 	const hostListText = discovery.hosts.length > 0 ? `: ${discovery.hosts.join(", ")}` : "";
-	log("Recon", `Discovered ${discovery.hosts.length} alive host(s) in ${discovery.cidr}${hostListText} (excluded local=${discovery.excludedLocalHosts.length})`);
+	log("Recon", `nmap host discovery completed for ${discovery.cidr}: alive=${discovery.hosts.length}${hostListText}, excludedLocal=${discovery.excludedLocalHosts.length}`, performance.now() - startMs);
 	deps.onHostsDiscovered?.(discovery.hosts);
 	deps.onReconStart?.();
 
@@ -271,8 +282,10 @@ export async function runCidrReconStage(cidr: string, config: ScanConfig, scanne
 	const skippedHosts: string[] = [];
 
 	for (const hostIp of discovery.hosts) {
+		const hostStartMs = performance.now();
 		const nmapRes = await runReconNmap(hostIp, config, scannerTimeoutMs, deps, log);
 		warnings.push(...nmapRes.warnings);
+		if (config.nmap?.mode !== "skip") log("Recon", `nmap completed for ${hostIp}: services=${nmapRes.services.length}`, performance.now() - hostStartMs);
 
 		if (nmapRes.services.length === 0) {
 			skippedHosts.push(hostIp);
@@ -288,6 +301,6 @@ export async function runCidrReconStage(cidr: string, config: ScanConfig, scanne
 		endpoints.push(...webRes.endpoints);
 	}
 
-	log("Recon", `CIDR recon completed: activeHosts=${activeHosts.length}, skippedHosts=${skippedHosts.length}, services=${services.length}, endpoints=${endpoints.length}`);
+	log("Recon", `CIDR recon completed: activeHosts=${activeHosts.length}, skippedHosts=${skippedHosts.length}, services=${services.length}, endpoints=${endpoints.length}`, performance.now() - startMs);
 	return { services, endpoints, activeHosts, skippedHosts, warnings };
 }

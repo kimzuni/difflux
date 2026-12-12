@@ -1,3 +1,10 @@
+import {
+	type DebugLogger,
+	shellArg,
+} from "./helpers.ts";
+
+
+
 /** Captured output and exit status from a bounded external scanner subprocess. */
 export interface SubprocessResult {
 	exitCode: number;
@@ -57,4 +64,12 @@ export function evaluateSubprocessResult(
 		return { warnings, hasUsableOutput: false };
 	}
 	return { warnings, hasUsableOutput: true };
+}
+
+/** Wraps `runCmd` so each subprocess logs its exact command line on start; callers log the detailed `completed for` result. */
+export function withCommandLogging(runCmd: SubprocessRunner, log: DebugLogger, stage: string): SubprocessRunner {
+	return (cmd, timeoutMs) => {
+		log(stage, `Running ${cmd[0] ?? "command"}: ${cmd.map(shellArg).join(" ")}`);
+		return runCmd(cmd, timeoutMs);
+	};
 }

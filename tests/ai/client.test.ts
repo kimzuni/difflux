@@ -55,12 +55,14 @@ describe("OpenAI-compatible LLM client", () => {
 
 	it("retries transient 500 responses and returns validated plan with token usage", async () => {
 		let attempts = 0;
+		const logged: string[] = [];
 		const result = await requestValidatedPlan(
 			TEST_CONFIG,
 			[{ role: "user", content: "plan" }],
 			{
 				maxRetries: 2,
 				retryDelayMs: 5,
+				log: (message) => logged.push(message),
 				fetchFn: (url, init) => {
 					attempts++;
 					expect(url).toBe("http://localhost:11434/v1/chat/completions");
@@ -87,6 +89,11 @@ describe("OpenAI-compatible LLM client", () => {
 		expect(result.fallbackUsed).toBe(false);
 		expect(result.plan.hypotheses).toHaveLength(1);
 		expect(result.usage.totalTokens).toBe(165);
+		expect(logged[0]).toStartWith("LLM request (1/2) -> POST http://localhost:11434/v1/chat/completions (model=");
+		expect(logged[1]).toBe("LLM request (1/2) failed: LLM HTTP 503: temporary overload (retrying)");
+		expect(logged[2]).toStartWith("LLM request (2/2) -> POST ");
+		expect(logged[3]).toMatch(/^LLM request \(2\/2\) <- HTTP 200 \(model=.+, inputTokens=120, outputTokens=45, rate=[\d.]+ tokens\/s\)$/);
+		expect(logged[4]).toBe("LLM plan parsed: hypotheses=1");
 	});
 
 	it("does not retry non-transient 401 errors", async () => {

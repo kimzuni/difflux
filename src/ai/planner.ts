@@ -48,6 +48,8 @@ export interface AiPlannerOptions {
 	fetchFn?: FetchLike;
 	/** Optional `fetch` override for LLM API requests. */
 	llmFetchFn?: FetchLike;
+	/** Optional per-request LLM progress logger forwarded to the chat completion client. */
+	log?: (message: string, durationMs?: number) => void;
 }
 
 /** Aggregated output from `runAiPlanner`, including updated graph auth contexts and token usage. */
@@ -135,6 +137,7 @@ export async function runAiPlanner(
 	const planResult = await requestValidatedPlan(options.llm, messages, {
 		timeoutMs: options.llmTimeoutMs ?? options.timeoutMs,
 		fetchFn: options.llmFetchFn,
+		log: options.log,
 	});
 
 	const warnings: string[] = [];

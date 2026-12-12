@@ -27,6 +27,7 @@ import {
 	MAX_ENDPOINT_REQUESTS,
 	MAX_PARAMETER_REQUESTS,
 	MIN_PROBE_INTERVAL_MS,
+	onProbeBlocked,
 	runHeuristicVerification,
 	sendScopedRequest,
 	verifyDifferentialProbe,
@@ -90,7 +91,11 @@ describe("probe dispatch gate", () => {
 		const scope = createScope();
 		const fetchFn = mock(() => Promise.resolve(new Response("ok")));
 		for (let index = 0; index < MAX_PARAMETER_REQUESTS; index++) await sendScopedRequest(request, { scope, fetchFn });
+		const blocked: string[] = [];
+		onProbeBlocked(scope, (message) => blocked.push(message));
 		for (let index = 0; index < 3; index++) await rejects(sendScopedRequest(request, { scope, fetchFn }), /parameter request cap/);
+		expect(blocked).toHaveLength(3);
+		expect(blocked[0]).toBe(`Policy gate blocked GET ${target}/search?q=normal: Probe policy blocked request: parameter request cap (5) for "q"`);
 		const remaining = MAX_ENDPOINT_REQUESTS - MAX_PARAMETER_REQUESTS;
 		for (let index = 0; index < remaining; index++) await sendScopedRequest({ ...request, url: `${target}/search?p${index}=1` }, { scope, fetchFn });
 		await rejects(sendScopedRequest({ ...request, url: `${target}/search?fresh=1` }, { scope, fetchFn }), /endpoint request cap \(20\)/);
@@ -168,8 +173,10 @@ describe("probe dispatch gate", () => {
 		const verified = await verifyDifferentialProbe({ scope, baselineRequest: request, probeRequest, expectedIndicators: ["Welcome"], fetchFn: (url) => Promise.resolve(new Response(url.includes("/docs/") ? "Welcome" : "Ready")) });
 		const finding: VulnerabilityFinding = { id: "ai", title: "Document exposure", status: verified.status, category: "misconfig", severity: "low", endpointUrl: probeRequest.url, description: verified.reason, source: "ai-chain", evidence: verified.evidence, detectedAt: new Date().toISOString() };
 		const fetchFn = mock(() => Promise.resolve(new Response("unrelated control")));
-		const rejected = await filterVerificationFindings([{ ...finding, evidence: undefined }, { ...finding, evidence: structuredClone(verified.evidence) }], { scope, fetchFn });
+		const logged: string[] = [];
+		const rejected = await filterVerificationFindings([{ ...finding, evidence: undefined }, { ...finding, evidence: structuredClone(verified.evidence) }], { scope, fetchFn }, (message) => logged.push(message));
 		expect(rejected.findings).toEqual([]);
+		expect(logged).toEqual(Array.from({ length: 2 }, () => "Hallucination gate rejected ai: missing or modified executed HTTP evidence"));
 		expect(rejected.warnings).toHaveLength(2);
 		expect(fetchFn).not.toHaveBeenCalled();
 		expect((await filterVerificationFindings([finding], { scope: createScope(), fetchFn })).findings).toEqual([]);
@@ -184,8 +191,11 @@ describe("probe dispatch gate", () => {
 		const fetchFn = (url: string) => Promise.resolve(new Response(url.includes("/docs/") ? "Welcome" : "Ready"));
 		const verified = await verifyDifferentialProbe({ scope, baselineRequest: request, probeRequest, expectedIndicators: ["Welcome"], fetchFn });
 		const finding: VulnerabilityFinding = { id: "path", title: "Document exposure", status: verified.status, category: "misconfig", severity: "low", endpointUrl: probeRequest.url, description: verified.reason, source: "ai-chain", evidence: verified.evidence, detectedAt: new Date().toISOString() };
-		const filtered = await filterVerificationFindings([finding], { scope, fetchFn });
+		const logged: string[] = [];
+		const filtered = await filterVerificationFindings([finding], { scope, fetchFn }, (message) => logged.push(message));
 		expect(filtered.findings[0]?.status).toBe("FalsePositive");
+		expect(logged).toHaveLength(1);
+		expect(logged[0]).toStartWith("Filtered path as FalsePositive (Soft 404: captured response matches missing-path control ");
 		expect(filtered.findings[0]?.evidence?.verdict?.reason).toContain("Soft 404");
 		expect((await filterVerificationFindings(filtered.findings, { scope, fetchFn })).findings).toEqual(filtered.findings);
 		expect(finding.status).toBe("Confirmed");

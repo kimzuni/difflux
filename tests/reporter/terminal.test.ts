@@ -64,7 +64,7 @@ describe("Terminal tree renderer", () => {
 			{ graph: createBaseGraph(), findings: [] },
 			{ noColor: true },
 		);
-		expect(emptyTree).toContain("http://192.168.56.114");
+		expect(emptyTree).toMatch(/^192\.168\.56\.114\n/);
 		expect(emptyTree).toContain("└── (no services or endpoints discovered)");
 	});
 
@@ -259,7 +259,7 @@ describe("Terminal tree renderer", () => {
 		);
 
 		expect(plain).toBe(Bun.stripANSI(plain));
-		expect(plain).toContain("http://192.168.56.114 [apache, openssh]");
+		expect(plain).toContain("192.168.56.114 [apache, openssh]");
 		expect(plain).toContain("├── 22/tcp ssh (OpenSSH 8.9p1)");
 		expect(plain).toContain("├── 80/tcp http (Apache)");
 		expect(plain).toContain("│   ├── GET /secret [ffuf] (params: s, token) [200]");
@@ -397,6 +397,16 @@ describe("Terminal tree renderer", () => {
 		expect(output.match(/Unencoded Parameter Reflection \(s\)/g)).toHaveLength(1);
 		expect(output).toContain("├── GET /login [ffuf] [301]");
 		expect(output).toContain("└── GET /login/ [katana] (params: user) [200]");
+	});
+
+	it("renders only the host part of URL targets as the tree root, keeping CIDR ranges intact", () => {
+		const rootOf = (target: string) => renderTerminalTree({ graph: createBaseGraph({ target, technologies: [] }), findings: [] }, { noColor: true }).split("\n")[0];
+		expect(rootOf("https://app.example.com:8443/login?x=1")).toBe("app.example.com");
+		expect(rootOf("http://192.168.56.114:8080/")).toBe("192.168.56.114");
+		expect(rootOf("http://[::1]:8080/")).toBe("[::1]");
+		expect(rootOf("app.example.com:8080")).toBe("app.example.com");
+		expect(rootOf("192.168.56.0/24")).toBe("192.168.56.0/24");
+		expect(rootOf("bad host")).toBe("bad host");
 	});
 
 	it("groups services under per-host branches for CIDR or multi-host attack surface graphs", () => {

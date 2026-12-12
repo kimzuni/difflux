@@ -135,15 +135,13 @@ describe("shared utility helpers", () => {
 		const logger = createDebugLogger(true, (line) => verboseLines.push(line), false);
 		logger("Recon", "found 2 services");
 		logger("Recon", "skipped (cached)");
-		expect(verboseLines).toEqual([
-			"[debug][Recon] found 2 services",
-			"[debug][Recon] skipped (cached)",
-		]);
+		expect(verboseLines[0]).toMatch(/\[[0-9: -]+\]\[Recon\] found 2 services$/);
+		expect(verboseLines[1]).toMatch(/\[[0-9: -]+\]\[Recon\] skipped \(cached\)$/);
 
 		const coloredLines: string[] = [];
 		const colorLogger = createDebugLogger(true, (line) => coloredLines.push(line), true);
 		colorLogger("Recon", "skipped (cached)");
 		expect(coloredLines[0]).toContain("\x1b[2mskipped (cached)\x1b[22m");
-		expect(Bun.stripANSI(coloredLines[0]!)).toBe("[debug][Recon] skipped (cached)");
+		expect(Bun.stripANSI(coloredLines[0]!)).toMatch(/\[[0-9: -]+\]\[Recon\] skipped \(cached\)$/);
 	});
 });

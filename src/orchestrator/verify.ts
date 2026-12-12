@@ -28,8 +28,10 @@ import {
 	type DebugLogger,
 	getErrorMessage,
 	hasHeaderCaseInsensitive,
+	runSubprocess,
 	shouldUseColor,
 	type SubprocessRunner,
+	withCommandLogging,
 } from "@/utils/index.ts";
 import {
 	assertInScope,
@@ -37,6 +39,7 @@ import {
 	type FetchLike,
 	filterVerificationFindings,
 	isCidrTargetInput,
+	onProbeBlocked,
 	runHeuristicVerification,
 } from "@/verifier/index.ts";
 
@@ -122,8 +125,12 @@ export async function runVerifyStageChecks(
 	const warnings: string[] = [];
 	let probesExecuted = 0;
 
+	const verifyLog = log.bind(undefined, "Verify");
+	onProbeBlocked(config.scope, verifyLog);
 	log("Verify", `Running deterministic heuristics across ${graph.endpoints.length} endpoint(s)`);
+	const heuristicStartMs = performance.now();
 	const heuristicRes = await runHeuristicVerification(graph, { scope: config.scope, concurrency: config.concurrency, timeoutMs: config.timeoutMs, headers: requestHeaders, fetchFn: deps.fetchFn });
+	log("Verify", `Heuristics completed: probes=${heuristicRes.probesExecuted}, findings=${heuristicRes.findings.length}`, performance.now() - heuristicStartMs);
 	probesExecuted += heuristicRes.probesExecuted;
 	collector?.addProbes(heuristicRes.probesExecuted);
 	warnings.push(...heuristicRes.warnings);
@@ -132,7 +139,9 @@ export async function runVerifyStageChecks(
 	if (!config.noAi && config.llm) {
 		const llmTimeoutMs = config.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
 		log("Verify", `Requesting LLM plan (model=${config.llm.model}, baseUrl=${config.llm.baseUrl}, llmTimeout=${llmTimeoutMs}ms)`);
-		const aiRes = await runAiPlanner(graph, { scope: config.scope, llm: config.llm, timeoutMs: config.timeoutMs, llmTimeoutMs, headers: requestHeaders, fetchFn: deps.fetchFn, llmFetchFn: deps.llmFetchFn });
+		const aiStartMs = performance.now();
+		const aiRes = await runAiPlanner(graph, { scope: config.scope, llm: config.llm, timeoutMs: config.timeoutMs, llmTimeoutMs, headers: requestHeaders, fetchFn: deps.fetchFn, llmFetchFn: deps.llmFetchFn, log: verifyLog });
+		log("Verify", `LLM planner completed: hypotheses=${aiRes.hypothesesProposed}, probes=${aiRes.probesExecuted}, findings=${aiRes.findings.length}, totalTokens=${aiRes.usage.totalTokens}`, performance.now() - aiStartMs);
 		graph = aiRes.updatedGraph;
 		probesExecuted += aiRes.probesExecuted;
 		collector?.addHypothesesProposed(aiRes.hypothesesProposed);
@@ -144,8 +153,11 @@ export async function runVerifyStageChecks(
 		log("Verify", `skipped LLM planner (${config.noAi ? "--no-ai" : "no LLM configured"})`);
 	}
 
-	const filtered = await filterVerificationFindings(findings, { scope: config.scope, timeoutMs: config.timeoutMs, fetchFn: deps.fetchFn });
+	const filterStartMs = performance.now();
+	const filtered = await filterVerificationFindings(findings, { scope: config.scope, timeoutMs: config.timeoutMs, fetchFn: deps.fetchFn }, verifyLog);
 	warnings.push(...filtered.warnings);
+	const softFiltered = filtered.findings.filter((f) => f.status === "FalsePositive").length - findings.filter((f) => f.status === "FalsePositive").length;
+	log("Verify", `Post-filter completed: checked=${findings.length}, rejected=${findings.length - filtered.findings.length}, soft404=${softFiltered}`, performance.now() - filterStartMs);
 	return { graph, findings: filtered.findings, warnings, probesExecuted };
 }
 
@@ -188,13 +200,16 @@ async function runGraphVerifyPipeline(
 	const compiledTemplates = await collector.timeStage("Compile", async () => {
 		deps.onStageStart?.("Compile");
 		const compiled: string[] = [];
+		const compileCmd = withCommandLogging(deps.runCmd ?? runSubprocess, log, "Compile");
 		for (const finding of findings) {
 			if (finding.status !== "Confirmed" || !finding.evidence) continue;
 			try {
-				const written = await writeAndValidateNucleiTemplate(finding, templatesDir, { timeoutMs: config.timeoutMs, runCmd: deps.runCmd });
+				const compileStartMs = performance.now();
+				const written = await writeAndValidateNucleiTemplate(finding, templatesDir, { timeoutMs: config.timeoutMs, runCmd: compileCmd });
 				finding.nucleiTemplatePath = written.filePath;
 				compiled.push(written.filePath);
 				warnings.push(...written.validation.warnings);
+				log("Compile", `nuclei -validate completed for ${written.filePath}: valid=${written.validation.valid}, warnings=${written.validation.warnings.length}`, performance.now() - compileStartMs);
 			} catch (error) {
 				warnings.push(`Template compilation failed for ${finding.id}: ${getErrorMessage(error)}`);
 			}
@@ -228,17 +243,16 @@ export async function runVerifyPipeline(
 
 	if (templatePath?.trim()) {
 		deps.onStageStart?.("Verify");
-		log("Verify", `Running nuclei template ${templatePath.trim()} against ${targetUrl.toString()}`);
-		const res = await runNucleiScan(targetUrl.toString(), { templatePath: templatePath.trim(), timeoutMs: config.scannerTimeoutMs ?? 120_000, headers: config.headers, cookies: config.cookies, runCmd: deps.runCmd });
-		const filtered = await filterVerificationFindings(res.findings, { scope: config.scope, timeoutMs: config.timeoutMs, fetchFn: deps.fetchFn });
-		log("Verify", `Nuclei template completed: findings=${res.findings.length}`);
+		const res = await runNucleiScan(targetUrl.toString(), { templatePath: templatePath.trim(), timeoutMs: config.scannerTimeoutMs ?? 120_000, headers: config.headers, cookies: config.cookies, runCmd: withCommandLogging(deps.runCmd ?? runSubprocess, log, "Verify"), log: log.bind(undefined, "Verify") });
+		const filtered = await filterVerificationFindings(res.findings, { scope: config.scope, timeoutMs: config.timeoutMs, fetchFn: deps.fetchFn }, log.bind(undefined, "Verify"));
 		deps.onStageComplete?.("Verify", `findings=${res.findings.length}`);
 		return { graph, findings: filtered.findings, warnings: [...res.warnings, ...filtered.warnings] };
 	}
 
 	deps.onStageStart?.("Verify");
+	const startMs = performance.now();
 	const checked = await runVerifyStageChecks(config, graph, buildHeadersWithCookies(config), deps, log);
-	log("Verify", `Verification completed: probes=${checked.probesExecuted}, findings=${checked.findings.length}`);
+	log("Verify", `Verification completed: probes=${checked.probesExecuted}, findings=${checked.findings.length}`, performance.now() - startMs);
 	deps.onStageComplete?.("Verify", `probes=${checked.probesExecuted}, findings=${checked.findings.length}`);
 	return { graph: checked.graph, findings: checked.findings, warnings: checked.warnings };
 }

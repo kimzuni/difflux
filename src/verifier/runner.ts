@@ -32,6 +32,7 @@ import {
 export const MIN_PROBE_INTERVAL_MS = 200;
 
 const budgets = new WeakMap<TargetScope, ProbeBudget>();
+const blockListeners = new WeakMap<TargetScope, (message: string) => void>();
 const executedEvidence = new WeakMap<VerificationEvidence, { scope: TargetScope; snapshot: string }>();
 const EXPOSURE_TITLE = /\b(?:expos(?:ed|ure)|disclosure|directory listing|debug|backup|admin panel|dashboard|config(?:uration)? file)\b/i;
 
@@ -51,11 +52,12 @@ export interface FindingFilterResult {
 
 
 
-/**
- * Reserves a non-refundable request permit and serializes admission to enforce the scope-wide rate limit.
- * Caps apply per `(normalized endpoint + parameter)` and per endpoint; query values and methods cannot reset them.
- */
-export async function waitForProbePermit(request: HttpRequestSpec, scope: TargetScope, parameter?: string): Promise<void> {
+/** Registers a listener notified immediately whenever the policy gate blocks a request within `scope`. */
+export function onProbeBlocked(scope: TargetScope, listener: (message: string) => void): void {
+	blockListeners.set(scope, listener);
+}
+
+function reservePermit(request: HttpRequestSpec, scope: TargetScope, parameter?: string): ProbeBudget {
 	const url = assertProbePolicy(request, scope);
 	let budget = budgets.get(scope);
 	if (!budget) {
@@ -74,7 +76,21 @@ export async function waitForProbePermit(request: HttpRequestSpec, scope: Target
 	}
 	budget.counts.set(capKey.endpoint, endpointCount + 1);
 	budget.counts.set(parameterKey, parameterCount + 1);
-	const state = budget;
+	return budget;
+}
+
+/**
+ * Reserves a non-refundable request permit and serializes admission to enforce the scope-wide rate limit.
+ * Caps apply per `(normalized endpoint + parameter)` and per endpoint; query values and methods cannot reset them.
+ */
+export async function waitForProbePermit(request: HttpRequestSpec, scope: TargetScope, parameter?: string): Promise<void> {
+	let state: ProbeBudget;
+	try {
+		state = reservePermit(request, scope, parameter);
+	} catch (error) {
+		blockListeners.get(scope)?.(`Policy gate blocked ${request.method} ${request.url}: ${getErrorMessage(error)}`);
+		throw error;
+	}
 	await state.limiter.run(async () => {
 		const delay = state.nextStart - performance.now();
 		if (delay > 0) await Bun.sleep(delay);
@@ -99,7 +115,11 @@ function isPathExposure(finding: VulnerabilityFinding): boolean {
 }
 
 /** Rejects unexecuted AI evidence and suppresses captured path exposures matching a missing-path control. */
-export async function filterVerificationFindings(findings: VulnerabilityFinding[], options: ScopedHttpOptions): Promise<FindingFilterResult> {
+export async function filterVerificationFindings(
+	findings: VulnerabilityFinding[],
+	options: ScopedHttpOptions,
+	log: (message: string) => void = () => undefined,
+): Promise<FindingFilterResult> {
 	const retained: VulnerabilityFinding[] = [];
 	const warnings: string[] = [];
 	for (const finding of findings) {
@@ -107,6 +127,7 @@ export async function filterVerificationFindings(findings: VulnerabilityFinding[
 		const captured = evidence ? executedEvidence.get(evidence) : undefined;
 		if (finding.source === "ai-chain" && finding.status !== "FalsePositive" && (!evidence || captured?.scope !== options.scope || captured.snapshot !== JSON.stringify(evidence) || evidence.verdict?.status !== finding.status)) {
 			warnings.push(`Finding ${finding.id} rejected: missing or modified executed HTTP evidence`);
+			log(`Hallucination gate rejected ${finding.id}: missing or modified executed HTTP evidence`);
 			continue;
 		}
 		try {
@@ -114,6 +135,7 @@ export async function filterVerificationFindings(findings: VulnerabilityFinding[
 				const baseline = await recordMissingPathBaseline(evidence.probeRequest, options);
 				if (matchesMissingPathBaseline(evidence.probeRequest, evidence.probeResponse, baseline)) {
 					const reason = `Soft 404: captured response matches missing-path control ${baseline.request.url}`;
+					log(`Filtered ${finding.id} as FalsePositive (${reason})`);
 					retained.push({ ...finding, status: "FalsePositive", description: `${finding.description} (${reason})`, evidence: { ...evidence, verdict: { status: "FalsePositive", reason } } });
 					continue;
 				}

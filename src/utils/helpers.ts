@@ -14,8 +14,8 @@ const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
 
 
-/** Callback emitting stage-scoped debug messages when `--verbose` is enabled. */
-export type DebugLogger = (stage: string, message: string) => void;
+/** Callback emitting stage-scoped debug messages when `--verbose` is enabled; `durationMs` appends elapsed time. */
+export type DebugLogger = (stage: string, message: string, durationMs?: number) => void;
 
 /** Inputs used to determine whether ANSI terminal colors should be enabled. */
 export interface ColorSupportOptions {
@@ -146,18 +146,36 @@ export function createChalk(useColor: boolean): ChalkInstance {
 	return new Chalk({ level: useColor ? 3 : 0 });
 }
 
+/** Formats an elapsed duration in milliseconds into a compact human-readable string (`ms`, `s`, or `m s`). */
+export function formatDurationMs(durationMs: number): string {
+	const safe = Math.max(0, durationMs);
+	if (safe < 1_000) return `${Math.round(safe)}ms`;
+	const seconds = safe / 1_000;
+	if (seconds < 60) return `${seconds.toFixed(1)}s`;
+	const minutes = Math.floor(seconds / 60);
+	return `${minutes}m ${(seconds % 60).toFixed(1)}s`;
+}
+
 /** Creates a stage-scoped stderr debug logger, returning a no-op when `enabled` is false. */
 export function createDebugLogger(
 	enabled = false,
 	write: (line: string) => void = console.error,
 	useColor = shouldUseColor(),
+	date?: number | Date | Intl.FormattableTemporalObject,
 ): DebugLogger {
 	if (!enabled) {
 		return () => undefined;
 	}
 	const c = createChalk(useColor);
-	return (stage: string, message: string) => {
+	return (stage: string, message: string, durationMs?: number) => {
 		const body = /^skipped\b/i.test(message) ? c.dim(message) : message;
-		write(`${c.dim(`[debug][${stage}]`)} ${body}`);
+		const elapsed = durationMs !== undefined ? ` ${c.dim(`(${formatDurationMs(durationMs)})`)}` : "";
+
+		const formatted = new Intl.DateTimeFormat("sv-SE", {
+			dateStyle: "short",
+			timeStyle: "medium",
+		}).format(date ?? new Date());
+
+		write(`${c.dim(`[${formatted}][${stage}]`)} ${body}${elapsed}`);
 	};
 }

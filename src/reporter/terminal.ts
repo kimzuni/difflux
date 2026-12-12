@@ -11,6 +11,7 @@ import {
 } from "@/types/index.ts";
 import {
 	createChalk,
+	formatDurationMs,
 	shouldUseColor,
 } from "@/utils/index.ts";
 import {
@@ -30,6 +31,10 @@ import {
 } from "./finding-map.ts";
 
 
+
+export {
+	formatDurationMs,
+};
 
 /** ASCII spinner frames rotated during active pipeline stages. */
 export const SPINNER_FRAMES = ["-", "\\", "|", "/"] as const;
@@ -109,6 +114,20 @@ function formatEndpointGroupNode(c: ChalkInstance, group: DisplayEndpointGroup):
 	};
 }
 
+function formatTargetLabel(target: string): string {
+	const trimmed = target.trim();
+	if (isCidrTargetInput(trimmed)) return trimmed;
+	for (const candidate of [trimmed, `http://${trimmed}`]) {
+		try {
+			const { hostname } = new URL(candidate);
+			if (hostname) return hostname;
+		} catch {
+			// Try the scheme-less form next.
+		}
+	}
+	return trimmed;
+}
+
 function formatServiceLabel(c: ChalkInstance, service: ServiceNode): string {
 	const detail = [service.product, service.version].filter(Boolean).join(" ");
 	const detailText = detail ? ` ${c.dim(`(${detail})`)}` : "";
@@ -136,16 +155,6 @@ export function renderStageStart(
 ): string {
 	const c = createChalk(resolveUseColor(options));
 	return `${c.cyan(frame)} ${c.bold(stage.padEnd(7))} ${c.dim("running...")}`;
-}
-
-/** Formats an elapsed duration in milliseconds into a compact human-readable string (`ms`, `s`, or `m s`). */
-export function formatDurationMs(durationMs: number): string {
-	const safe = Math.max(0, durationMs);
-	if (safe < 1_000) return `${Math.round(safe)}ms`;
-	const seconds = safe / 1_000;
-	if (seconds < 60) return `${seconds.toFixed(1)}s`;
-	const minutes = Math.floor(seconds / 60);
-	return `${minutes}m ${(seconds % 60).toFixed(1)}s`;
 }
 
 /** Renders a concise single-line completion summary for a pipeline stage with optional elapsed duration. */
@@ -240,7 +249,7 @@ export function renderTerminalTree(
 	const techText = graph.technologies.length > 0
 		? ` ${c.dim(`[${graph.technologies.join(", ")}]`)}`
 		: "";
-	const lines: string[] = [`${c.bold(graph.target)}${techText}`];
+	const lines: string[] = [`${c.bold(formatTargetLabel(graph.target))}${techText}`];
 	renderTreeNodes(rootChildren, "", lines);
 	return lines.join("\n");
 }

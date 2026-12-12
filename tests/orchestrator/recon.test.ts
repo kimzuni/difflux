@@ -302,5 +302,10 @@ describe("recon stage (nmap -> ffuf -> katana)", () => {
 		expect(res.services).toHaveLength(2);
 		expect(katanaTargets).toEqual(["http://192.168.56.114/"]);
 		expect(logs.some((l) => l.includes("skipped host 192.168.56.100 (0 open ports)"))).toBe(true);
+		expect(logs).toContain("[Recon] Running nmap: nmap -sn -oX - 192.168.56.0/24");
+		expect(logs.some((l) => l.startsWith("[Recon] nmap host discovery completed for 192.168.56.0/24: alive=3: 192.168.56.100, 192.168.56.114, 192.168.56.115, excludedLocal=1"))).toBe(true);
+		expect(logs).toContain("[Recon] nmap completed for 192.168.56.114: services=1");
+		expect(logs.some((l) => l.startsWith("[Recon] Running katana: katana -jsonl -silent -u "))).toBe(true);
+		expect(logs.some((l) => l.startsWith("[Recon] katana completed for "))).toBe(true);
 	});
 });

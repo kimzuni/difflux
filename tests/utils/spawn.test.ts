@@ -7,6 +7,7 @@ import {
 import {
 	evaluateSubprocessResult,
 	runSubprocess,
+	withCommandLogging,
 } from "@/utils/index.ts";
 
 
@@ -66,5 +67,18 @@ describe("evaluateSubprocessResult", () => {
 		);
 		expect(noStderr.hasUsableOutput).toBe(false);
 		expect(noStderr.warnings[0]).toContain("no output");
+	});
+});
+
+describe("withCommandLogging", () => {
+	it("logs the exact quoted command on start and delegates to the wrapped runner", async () => {
+		const lines: [string, string, number | undefined][] = [];
+		const log = (stage: string, message: string, durationMs?: number) => lines.push([stage, message, durationMs]);
+		const runner = withCommandLogging(() => Promise.resolve({ exitCode: 3, stdout: "out", stderr: "", timedOut: false }), log, "Recon");
+		const res = await runner(["nmap", "-sV", "-H", "X-Test: a b", "127.0.0.1"], 1_000);
+		expect(res.exitCode).toBe(3);
+		expect(lines).toEqual([["Recon", "Running nmap: nmap -sV -H 'X-Test: a b' 127.0.0.1", undefined]]);
+		expect(withCommandLogging(() => Promise.resolve(res), log, "Scan")([], 1_000)).resolves.toBe(res);
+		expect(lines[1]).toEqual(["Scan", "Running command: ", undefined]);
 	});
 });

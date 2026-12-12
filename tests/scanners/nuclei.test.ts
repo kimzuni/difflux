@@ -134,8 +134,11 @@ describe("nuclei targeted scanner", () => {
 
 	it("bootstraps templates via nuclei -ut when templatesDir is empty or missing", async () => {
 		const capturedCmds: string[][] = [];
+		const logged: string[] = [];
+		const log = (message: string, durationMs?: number) => logged.push(`${message}${durationMs === undefined ? "" : " (timed)"}`);
 		const res = await runNucleiScan("http://app.local:8080", {
 			templatesDir: emptyDir,
+			log,
 			runCmd: (cmd) => {
 				capturedCmds.push(cmd);
 				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
@@ -146,9 +149,14 @@ describe("nuclei targeted scanner", () => {
 			["nuclei", "-jsonl", "-silent", "-duc", "-u", "http://app.local:8080", "-etags", "wp-plugin,wp-theme,brute,bruteforce,dos,fuzz", "-timeout", "5", "-retries", "0", "-c", "50", "-mhe", "10"],
 		]);
 		expect(res.warnings).toEqual([]);
+		expect(logged).toEqual([
+			`nuclei template update completed for ${emptyDir}: exit=0, warnings=0 (timed)`,
+			"nuclei HTTP scan completed for http://app.local:8080: exit=0, findings=0, tags=[], warnings=0 (timed)",
+		]);
 
-		const missingRes = await runNucleiScan("http://app.local:8080", {
+		const missingRes = await runNucleiScan(["http://app.local:8080", "http://app.local:8081"], {
 			templatesDir: join(emptyDir, "non-existent"),
+			log,
 			runCmd: (cmd) => {
 				if (cmd[1] === "-ut") {
 					return Promise.reject(new Error("offline"));
@@ -157,6 +165,10 @@ describe("nuclei targeted scanner", () => {
 			},
 		});
 		expect(missingRes.warnings[0]).toContain("nuclei template bootstrap failed: offline");
+		expect(logged.slice(2)).toEqual([
+			`nuclei template update failed for ${join(emptyDir, "non-existent")}: offline (timed)`,
+			"nuclei HTTP scan completed for 2 targets: exit=0, findings=0, tags=[], warnings=0 (timed)",
+		]);
 	});
 
 	it("supports explicit templatePath (-t) and handles execution errors gracefully", async () => {
@@ -171,10 +183,13 @@ describe("nuclei targeted scanner", () => {
 		expect(capturedCmd).toEqual(["nuclei", "-jsonl", "-silent", "-duc", "-u", "http://app.local:8080", "-t", "./templates/difflux-poc.yaml"]);
 		expect(okRes.findings).toEqual([]);
 
+		const logged: string[] = [];
 		const errRes = await runNucleiScan("http://app.local:8080", {
 			templatesDir: populatedDir,
 			runCmd: () => Promise.reject(new Error("spawn ENOENT")),
+			log: (message) => logged.push(message),
 		});
+		expect(logged).toEqual(["nuclei HTTP scan failed for http://app.local:8080: spawn ENOENT"]);
 		expect(errRes.findings).toEqual([]);
 		expect(errRes.warnings[0]).toContain("spawn ENOENT");
 
@@ -284,8 +299,10 @@ describe("nuclei targeted scanner", () => {
 			source: "nmap",
 		};
 		let skippedCalled = false;
+		const skipLogs: string[] = [];
 		const emptyRes = await runNucleiDastScan([bareEp], {
 			templatesDir: populatedDir,
+			log: (message) => skipLogs.push(message),
 			runCmd: () => {
 				skippedCalled = true;
 				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
@@ -294,6 +311,9 @@ describe("nuclei targeted scanner", () => {
 		expect(skippedCalled).toBe(false);
 		expect(emptyRes.findings).toEqual([]);
 		expect(emptyRes.tags).toEqual(["dast"]);
+		expect(skipLogs).toEqual(["skipped nuclei DAST scan (0 parameterized URLs)"]);
+		expect((await runNucleiNetworkScan([], { log: (message) => skipLogs.push(message) })).findings).toEqual([]);
+		expect(skipLogs[1]).toBe("skipped nuclei network/ssl scan (0 non-HTTP services)");
 
 		const paramEp: EndpointNode = {
 			...bareEp,

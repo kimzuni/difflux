@@ -142,6 +142,7 @@ describe("verify pipeline and helpers", () => {
 
 	it("runs LLM planner in default verify mode when configured and captures verification evidence", async () => {
 		const probePayload = "dfx<b>canary</b>";
+		const debugLines: string[] = [];
 		const res = await runVerifyPipeline(
 			{
 				...baseConfig,
@@ -174,8 +175,16 @@ describe("verify pipeline and helpers", () => {
 					}],
 					usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 },
 				}), { status: 200, headers: { "content-type": "application/json" } })),
+				debugLog: (stage, message, durationMs) => debugLines.push(`[${stage}] ${message}${durationMs === undefined ? "" : " (timed)"}`),
 			},
 		);
+
+		expect(debugLines.some((l) => l.startsWith("[Verify] Heuristics completed: probes=") && l.endsWith("(timed)"))).toBe(true);
+		expect(debugLines).toContain("[Verify] LLM request (1/2) -> POST http://mock-llm.local/v1/chat/completions (model=test-model, messages=2, timeout=120000ms)");
+		expect(debugLines.some((l) => /^\[Verify\] LLM request \(1\/2\) <- HTTP 200 \(model=test-model, inputTokens=20, outputTokens=10, rate=[\d.]+ tokens\/s\) \(timed\)$/.test(l))).toBe(true);
+		expect(debugLines).toContain("[Verify] LLM plan parsed: hypotheses=1");
+		expect(debugLines.some((l) => l.startsWith("[Verify] LLM planner completed: hypotheses=1, probes=1") && l.endsWith("(timed)"))).toBe(true);
+		expect(debugLines.some((l) => l.startsWith("[Verify] Post-filter completed: checked="))).toBe(true);
 
 		const aiFinding = res.findings.find((f) => f.source === "ai-chain");
 		expect(aiFinding).toBeDefined();

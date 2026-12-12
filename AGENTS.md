@@ -58,7 +58,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── guards.ts         # Type guard wrappers & ScanConfig validator
 │   │   ├── helpers.ts        # Shared error, string/slug, shell-quoting, snippet, header & CLI-flag helpers
 │   │   ├── json.ts           # Markdown fence stripper, JSONL & LLM JSON parsers
-│   │   └── spawn.ts          # Timeout-bounded Bun.spawn runner & warning evaluator
+│   │   └── spawn.ts          # Timeout-bounded Bun.spawn runner, verbose command logger & warning evaluator
 │   ├── orchestrator/         # FSM pipeline & scan metrics collector + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting orchestrator modules
 │   │   ├── fsm.ts            # Recon->Graph->Scan->Verify->Compile->Report FSM runner

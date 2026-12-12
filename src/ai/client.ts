@@ -64,6 +64,8 @@ export interface LLMClientOptions {
 	temperature?: number;
 	/** Optional `fetch` override for deterministic unit tests. */
 	fetchFn?: FetchLike;
+	/** Optional per-request progress logger; `durationMs` is the elapsed time of the logged request. */
+	log?: (message: string, durationMs?: number) => void;
 }
 
 /** Raw text and token usage returned by `requestChatCompletion`. */
@@ -129,8 +131,12 @@ export async function requestChatCompletion(
 	});
 
 	const retries = Math.max(0, maxRetries);
+	const log = options.log ?? (() => undefined);
 
 	for (let attempt = 0; ; attempt++) {
+		const label = `LLM request (${attempt + 1}/${retries})`;
+		const startMs = performance.now();
+		log(`${label} -> POST ${endpoint} (model=${config.model}, messages=${messages.length}, timeout=${timeoutMs}ms)`);
 		try {
 			const response = await fetchFn(endpoint, {
 				method: "POST",
@@ -143,6 +149,7 @@ export async function requestChatCompletion(
 				const errText = (await response.text()).slice(0, 200);
 				const httpError = new Error(`LLM HTTP ${response.status}: ${errText || response.statusText}`);
 				if (isRetryableStatus(response.status) && attempt < retries) {
+					log(`${label} failed: ${httpError.message} (retrying)`, performance.now() - startMs);
 					await Bun.sleep(retryDelayMs * (attempt + 1));
 					continue;
 				}
@@ -160,6 +167,9 @@ export async function requestChatCompletion(
 			const completionTokens = parsed.data.usage?.completion_tokens ?? 0;
 			const totalTokens = parsed.data.usage?.total_tokens ?? (promptTokens + completionTokens);
 
+			const elapsedMs = performance.now() - startMs;
+			const rate = (completionTokens / (Math.max(elapsedMs, 1) / 1_000)).toFixed(1);
+			log(`${label} <- HTTP ${response.status} (model=${config.model}, inputTokens=${promptTokens}, outputTokens=${completionTokens}, rate=${rate} tokens/s)`, elapsedMs);
 			return {
 				content,
 				usage: { promptTokens, completionTokens, totalTokens },
@@ -167,7 +177,9 @@ export async function requestChatCompletion(
 		} catch (error) {
 			const err = error instanceof Error ? error : new Error(String(error));
 			const isClientHttpError = /^LLM HTTP 4\d\d:/.test(err.message) && !err.message.startsWith("LLM HTTP 429:");
-			if (isClientHttpError || attempt >= retries) {
+			const willRetry = !isClientHttpError && attempt < retries;
+			log(`${label} failed: ${err.message}${willRetry ? " (retrying)" : ""}`, performance.now() - startMs);
+			if (!willRetry) {
 				throw err;
 			}
 			await Bun.sleep(retryDelayMs * (attempt + 1));
@@ -197,6 +209,7 @@ export async function requestValidatedPlan(
 	try {
 		const completion = await requestChatCompletion(config, messages, options);
 		const validated = parseLLMPlanResponse(completion.content);
+		options.log?.(validated.ok ? `LLM plan parsed: hypotheses=${validated.value.hypotheses.length}` : `LLM plan rejected: ${validated.error}`);
 		if (!validated.ok) {
 			return {
 				ok: false,

@@ -39,6 +39,9 @@ const EXCLUDED_HTTP_TAGS = "wp-plugin,wp-theme,brute,bruteforce,dos,fuzz";
 
 
 
+/** Verbose progress callback; `durationMs` is the elapsed time of the logged subprocess. */
+export type NucleiLog = (message: string, durationMs?: number) => void;
+
 /** Shared subprocess and template directory options for Nuclei runners. */
 export interface NucleiBaseOptions {
 	/** Subprocess timeout in milliseconds (default: `120000`). */
@@ -47,6 +50,8 @@ export interface NucleiBaseOptions {
 	templatesDir?: string;
 	/** Optional subprocess runner override for unit testing. */
 	runCmd?: SubprocessRunner;
+	/** Optional verbose logger receiving one detailed `completed for` line per subprocess with elapsed milliseconds. */
+	log?: NucleiLog;
 }
 
 /** Options controlling `runNucleiScan` execution, tag targeting, and test mocking. */
@@ -91,15 +96,24 @@ async function ensureNucleiTemplates(
 	templatesDir: string,
 	timeoutMs: number,
 	runCmd: SubprocessRunner,
+	log: NucleiLog = () => undefined,
 ): Promise<string[]> {
 	const entries = await readTemplateDirEntries(templatesDir);
 	if (REQUIRED_TEMPLATE_DIRS.every((dir) => entries.has(dir))) return [];
+	const startMs = performance.now();
 	try {
 		const res = await runCmd(["nuclei", "-ut", "-silent"], timeoutMs);
-		return evaluateSubprocessResult("nuclei -ut", templatesDir, res, timeoutMs).warnings;
+		const warnings = evaluateSubprocessResult("nuclei -ut", templatesDir, res, timeoutMs).warnings;
+		log(`nuclei template update completed for ${templatesDir}: exit=${res.exitCode}${res.timedOut ? ", timed out" : ""}, warnings=${warnings.length}`, performance.now() - startMs);
+		return warnings;
 	} catch (error) {
+		log(`nuclei template update failed for ${templatesDir}: ${getErrorMessage(error)}`, performance.now() - startMs);
 		return [`nuclei template bootstrap failed: ${getErrorMessage(error)}`];
 	}
+}
+
+function describeTargets(targets: string[]): string {
+	return targets.length === 1 ? targets[0]! : `${targets.length} targets`;
 }
 
 async function executeNucleiCommand(
@@ -109,14 +123,19 @@ async function executeNucleiCommand(
 	bootstrapWarnings: string[],
 	timeoutMs: number,
 	runCmd: SubprocessRunner,
+	report: { kind: string; target: string; log?: NucleiLog },
 ): Promise<NucleiScanResult> {
+	const startMs = performance.now();
+	const prefix = `nuclei ${report.kind} scan`;
 	try {
 		const res = await runCmd(args, timeoutMs);
 		const { warnings, hasUsableOutput } = evaluateSubprocessResult("nuclei", label, res, timeoutMs);
 		const allWarnings = [...bootstrapWarnings, ...warnings];
-		if (!hasUsableOutput) return { findings: [], tags, warnings: allWarnings };
-		return { findings: parseNucleiJsonl(res.stdout), tags, warnings: allWarnings };
+		const findings = hasUsableOutput ? parseNucleiJsonl(res.stdout) : [];
+		report.log?.(`${prefix} completed for ${report.target}: exit=${res.exitCode}${res.timedOut ? ", timed out" : ""}, findings=${findings.length}, tags=[${tags.join(", ")}], warnings=${warnings.length}`, performance.now() - startMs);
+		return { findings, tags, warnings: allWarnings };
 	} catch (error) {
+		report.log?.(`${prefix} failed for ${report.target}: ${getErrorMessage(error)}`, performance.now() - startMs);
 		return { findings: [], tags, warnings: [...bootstrapWarnings, `nuclei execution failed: ${getErrorMessage(error)}`] };
 	}
 }
@@ -130,7 +149,7 @@ export async function runNucleiScan(targetUrl: string | string[], options: Nucle
 	const timeoutMs = options.timeoutMs ?? 120_000;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const templatesDir = options.templatesDir ?? join(homedir(), "nuclei-templates");
-	const bootstrapWarnings = options.templatePath?.trim() ? [] : await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd);
+	const bootstrapWarnings = options.templatePath?.trim() ? [] : await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd, options.log);
 
 	const args = ["nuclei", "-jsonl", "-silent", "-duc"];
 	for (const target of targets) args.push("-u", target);
@@ -141,19 +160,23 @@ export async function runNucleiScan(targetUrl: string | string[], options: Nucle
 	}
 	appendHeaderFlags(args, options.headers, options.cookies);
 
-	return executeNucleiCommand(args, targets.join(", "), tags, bootstrapWarnings, timeoutMs, runCmd);
+	const kind = options.templatePath?.trim() ? "template" : "HTTP";
+	return executeNucleiCommand(args, targets.join(", "), tags, bootstrapWarnings, timeoutMs, runCmd, { kind, target: describeTargets(targets), log: options.log });
 }
 
 /** Runs service-targeted `nuclei -nh` network/SSL scans (excluding brute-force) per non-HTTP `host:port` service. */
 export async function runNucleiNetworkScan(services: ServiceNode[], options: NucleiNetworkScanOptions = {}): Promise<NucleiScanResult> {
 	const plans = buildNonHttpTargetPlans(services);
 	const tags = ["network", "ssl"];
-	if (plans.length === 0) return { findings: [], tags, warnings: [] };
+	if (plans.length === 0) {
+		options.log?.("skipped nuclei network/ssl scan (0 non-HTTP services)");
+		return { findings: [], tags, warnings: [] };
+	}
 
 	const timeoutMs = options.timeoutMs ?? 120_000;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const templatesDir = options.templatesDir ?? join(homedir(), "nuclei-templates");
-	const bootstrapWarnings = await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd);
+	const bootstrapWarnings = await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd, options.log);
 	if (bootstrapWarnings.length > 0) {
 		const entries = await readTemplateDirEntries(templatesDir);
 		if (!NETWORK_TEMPLATE_PATHS.some((p) => entries.has(p.slice(0, -1)))) return { findings: [], tags, warnings: bootstrapWarnings };
@@ -166,7 +189,7 @@ export async function runNucleiNetworkScan(services: ServiceNode[], options: Nuc
 		for (const tplPath of plan.templatePaths) args.push("-t", tplPath);
 		if (plan.tags.length > 0) args.push("-tags", plan.tags.join(","));
 		args.push("-etags", EXCLUDED_NETWORK_TAGS, "-timeout", "3", "-retries", "0", "-c", "50", "-mhe", "10", "-u", plan.target);
-		const res = await executeNucleiCommand(args, plan.target, tags, [], timeoutMs, runCmd);
+		const res = await executeNucleiCommand(args, plan.target, tags, [], timeoutMs, runCmd, { kind: "network/ssl", target: plan.target, log: options.log });
 		findings.push(...res.findings);
 		warnings.push(...res.warnings);
 	}
@@ -177,16 +200,19 @@ export async function runNucleiNetworkScan(services: ServiceNode[], options: Nuc
 export async function runNucleiDastScan(endpoints: EndpointNode[], options: NucleiDastScanOptions = {}): Promise<NucleiScanResult> {
 	const targets = buildParameterizedDastUrls(endpoints, options.maxUrls);
 	const tags = ["dast"];
-	if (targets.length === 0) return { findings: [], tags, warnings: [] };
+	if (targets.length === 0) {
+		options.log?.("skipped nuclei DAST scan (0 parameterized URLs)");
+		return { findings: [], tags, warnings: [] };
+	}
 
 	const timeoutMs = options.timeoutMs ?? 120_000;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const templatesDir = options.templatesDir ?? join(homedir(), "nuclei-templates");
-	const bootstrapWarnings = await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd);
+	const bootstrapWarnings = await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd, options.log);
 
 	const args = ["nuclei", "-jsonl", "-silent", "-duc", "-dast"];
 	for (const target of targets) args.push("-u", target);
 	appendHeaderFlags(args, options.headers, options.cookies);
 
-	return executeNucleiCommand(args, targets.join(", "), tags, bootstrapWarnings, timeoutMs, runCmd);
+	return executeNucleiCommand(args, targets.join(", "), tags, bootstrapWarnings, timeoutMs, runCmd, { kind: "DAST", target: describeTargets(targets), log: options.log });
 }

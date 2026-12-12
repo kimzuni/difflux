@@ -30,7 +30,9 @@ import {
 import {
 	createDebugLogger,
 	getErrorMessage,
+	runSubprocess,
 	shouldUseColor,
+	withCommandLogging,
 } from "@/utils/index.ts";
 import {
 	assertInScope,
@@ -114,6 +116,7 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 	const collector = new MetricsCollector(config.target, mode);
 	const warnings: string[] = [];
 	const requestHeaders = buildHeadersWithCookies(config);
+	const loggedCmd = (stage: PipelineStage) => withCommandLogging(deps.runCmd ?? runSubprocess, log, stage);
 
 	const runStage = async <T>(stage: PipelineStage, fn: () => Promise<T>, summarize: (v: T) => string, skipStart = false): Promise<T> => {
 		if (!skipStart) deps.onStageStart?.(stage);
@@ -152,37 +155,41 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 			: `services=${res.services.length}, endpoints=${res.endpoints.length}`), isSubnetRange);
 
 		graph = await runStage("Graph", async () => {
+			const graphStartMs = performance.now();
 			const endpoints = recon.endpoints.length > 0 || targetCidr ? recon.endpoints : [buildSeedEndpoint(targetUrl!.toString())];
 			const built = buildAttackSurfaceGraph({ target: displayTarget, services: recon.services, endpoints });
 			const baseHttp = targetCidr ? discoverHttpBaseUrls(undefined, built.services, config.scope) : [targetUrl!.toString()];
-			const httpxRes = await runHttpxScan(buildNucleiHttpTargets(baseHttp, built.endpoints, undefined, config.scope), { scope: config.scope, timeoutMs: scannerTimeoutMs, headers: config.headers, cookies: config.cookies, whichFn: deps.whichFn, runCmd: deps.runCmd });
+			const httpxTargets = buildNucleiHttpTargets(baseHttp, built.endpoints, undefined, config.scope);
+			const httpxStartMs = performance.now();
+			const httpxRes = await runHttpxScan(httpxTargets, { scope: config.scope, timeoutMs: scannerTimeoutMs, headers: config.headers, cookies: config.cookies, whichFn: deps.whichFn, runCmd: loggedCmd("Graph") });
 			warnings.push(...httpxRes.warnings);
 			if (httpxRes.skipped) log("Graph", "skipped httpx (binary not found)");
+			else log("Graph", `httpx completed for ${httpxTargets.length} target(s): results=${httpxRes.results.length}, technologies=[${httpxRes.technologies.join(", ")}], warnings=${httpxRes.warnings.length}`, performance.now() - httpxStartMs);
 			mergeHttpxIntoGraph(built, httpxRes.results);
 			await enrichGraphPageContext(built, { scope: config.scope, timeoutMs: Math.min(config.timeoutMs, 5_000), headers: requestHeaders, fetchFn: deps.fetchFn });
 			await writeAttackSurfaceGraph(built, config.outputDir);
-			log("Graph", `Built: services=${built.services.length}, endpoints=${built.endpoints.length}, technologies=[${built.technologies.join(", ")}]`);
+			log("Graph", `Built: services=${built.services.length}, endpoints=${built.endpoints.length}, technologies=[${built.technologies.join(", ")}]`, performance.now() - graphStartMs);
 			return built;
 		}, (built) => `services=${built.services.length}, endpoints=${built.endpoints.length}, tech=${built.technologies.length}`);
 	}
 
 	const nucleiFindings = await runStage("Scan", async () => {
+		const scanCmd = loggedCmd("Scan");
+		const scanLog = log.bind(undefined, "Scan");
 		const collected: VulnerabilityFinding[] = [];
 		const baseHttpTargets = targetCidr ? discoverHttpBaseUrls(undefined, graph.services, config.scope) : [targetUrl!.toString()];
 		const httpTargets = buildNucleiHttpTargets(baseHttpTargets, graph.endpoints, undefined, config.scope);
 		if (httpTargets.length > 0) {
-			log("Scan", `Running nuclei against ${httpTargets.length} HTTP target(s) (scannerTimeout=${scannerTimeoutMs}ms)`);
-			const res = await runNucleiScan(httpTargets, { timeoutMs: scannerTimeoutMs, technologies: graph.technologies, services: graph.services, headers: config.headers, cookies: config.cookies, runCmd: deps.runCmd });
+			const res = await runNucleiScan(httpTargets, { timeoutMs: scannerTimeoutMs, technologies: graph.technologies, services: graph.services, headers: config.headers, cookies: config.cookies, runCmd: scanCmd, log: scanLog });
 			warnings.push(...res.warnings);
 			collected.push(...res.findings);
-			log("Scan", `Completed HTTP scan: targets=${httpTargets.length}, findings=${res.findings.length}, tags=[${res.tags.join(", ")}]`);
+		} else {
+			log("Scan", "skipped nuclei HTTP scan (0 HTTP targets)");
 		}
-		const netRes = await runNucleiNetworkScan(graph.services, { timeoutMs: scannerTimeoutMs, runCmd: deps.runCmd });
+		const netRes = await runNucleiNetworkScan(graph.services, { timeoutMs: scannerTimeoutMs, runCmd: scanCmd, log: scanLog });
 		warnings.push(...netRes.warnings);
-		if (netRes.findings.length > 0) log("Scan", `Completed network/ssl scan: findings=${netRes.findings.length}`);
-		const dastRes = await runNucleiDastScan(graph.endpoints, { timeoutMs: scannerTimeoutMs, headers: config.headers, cookies: config.cookies, runCmd: deps.runCmd });
+		const dastRes = await runNucleiDastScan(graph.endpoints, { timeoutMs: scannerTimeoutMs, headers: config.headers, cookies: config.cookies, runCmd: scanCmd, log: scanLog });
 		warnings.push(...dastRes.warnings);
-		if (dastRes.findings.length > 0) log("Scan", `Completed DAST parameter scan: findings=${dastRes.findings.length}`);
 		return deduplicateFindings([...collected, ...netRes.findings, ...dastRes.findings, ...extractServiceMetadataFindings(graph.services)]);
 	}, (findings) => `findings=${findings.length}`);
 
@@ -200,14 +207,16 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 	const templatesDir = join(config.outputDir, "templates");
 	const compiledTemplates = await runStage("Compile", async () => {
 		const compiled: string[] = [];
+		const compileCmd = loggedCmd("Compile");
 		for (const finding of allFindings) {
 			if (finding.status !== "Confirmed" || !finding.evidence) continue;
 			try {
-				const written = await writeAndValidateNucleiTemplate(finding, templatesDir, { timeoutMs: config.timeoutMs, runCmd: deps.runCmd });
+				const compileStartMs = performance.now();
+				const written = await writeAndValidateNucleiTemplate(finding, templatesDir, { timeoutMs: config.timeoutMs, runCmd: compileCmd });
 				finding.nucleiTemplatePath = written.filePath;
 				compiled.push(written.filePath);
 				warnings.push(...written.validation.warnings);
-				log("Compile", `Compiled ${written.filePath} (valid=${written.validation.valid})`);
+				log("Compile", `nuclei -validate completed for ${written.filePath}: valid=${written.validation.valid}, warnings=${written.validation.warnings.length}`, performance.now() - compileStartMs);
 			} catch (error) {
 				warnings.push(`Template compilation failed for ${finding.id}: ${getErrorMessage(error)}`);
 			}
@@ -226,6 +235,6 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 		const w = await writeScanReports({ graph, findings: allFindings, metrics, warnings }, config.outputDir);
 		reportPaths.push(w.markdownPath, w.jsonPath);
 	}
-	log("Report", `Wrote ${[...reportPaths, metricsPath].join(", ")}`);
+	log("Report", `Wrote ${[...reportPaths, metricsPath].join(", ")}`, performance.now() - reportStartMs);
 	return { graph, findings: allFindings, compiledTemplates, reportPaths, metrics, metricsPath, warnings };
 }
