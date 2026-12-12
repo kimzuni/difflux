@@ -15,8 +15,8 @@
 
 ```bash
 bun install
-bun run dev:doctor
-bun run dev -- scan --target example.com --no-ai
+bun run dev doctor
+bun run dev scan --target example.com --no-ai
 ```
 
 단일 번들로 빌드해서 실행할 수도 있습니다.
@@ -28,12 +28,34 @@ bun dist/index.js scan --target example.com --no-ai
 
 ## 동작 방식
 
-```text
-nmap (host/port/safe NSE) -> ffuf -> katana  -->  Attack Surface Graph (+ httpx & HTML context)
-                                                           |
-report.md / json / history  <--  Nuclei YAML compiler  <--  nuclei (-tags / network / -dast)
-                                                            + Differential HTTP Verifier
-                                                              (heuristics + optional LLM)
+```mermaid
+flowchart TD
+	target(["스캔 대상<br/>URL · host:port · CIDR /24–/32"])
+
+	subgraph recon ["1 · 정찰"]
+		direction LR
+		nmap["nmap<br/>활성 호스트(CIDR) · 포트 스캔"] --> ffuf["ffuf<br/>경로 탐색"] --> katana["katana<br/>링크 · 폼 · JS"]
+	end
+
+	asg[("2 · 공격 표면 그래프<br/>중복 제거 엔드포인트 · 파라미터 · 기술 스택")]
+	scan["3 · 스캔<br/>nuclei: 기술 태그 · network/ssl · DAST"]
+
+	subgraph verify ["4 · 검증"]
+		direction LR
+		heur["휴리스틱 프로브"] --> diff{"기준 응답 vs 프로브<br/>비교"}
+		llm["LLM 플래너<br/>(선택 옵션)"] -.-> diff
+	end
+
+	compile["5 · 컴파일<br/>확정 → Nuclei YAML"]
+	report["6 · 리포트<br/>report.md · report.json"]
+	dropped["오탐<br/>제외"]
+	recheck["0 · verify<br/>패치 후 재확인"]
+
+	target --> recon --> asg --> scan --> verify
+	diff -- "확정 (Confirmed)" --> compile --> report
+	diff -- "의심 (Suspected)" --> report
+	diff -.-> dropped
+	compile -.-> recheck
 ```
 
 1. **정찰 및 그래프 구성**: `nmap`(허용된 비파괴적 NSE 스크립트 및 `/24`–`/32` CIDR 호스트 탐색) 결과에 `ffuf`
@@ -56,13 +78,13 @@ report.md / json / history  <--  Nuclei YAML compiler  <--  nuclei (-tags / netw
 LLM 없이 `nmap`, `ffuf`, `katana`, `httpx`, 기술 스택 기반 `nuclei`, 기본 차분 프로브만으로 실행합니다.
 
 ```bash
-bun run dev -- scan --target example.com --no-ai
+bun run dev scan --target example.com --no-ai
 ```
 
 `nmap` 포트 스캔 없이 특정 포트 하나만 빠르게 점검할 때는 `--skip-nmap`을 함께 지정합니다.
 
 ```bash
-bun run dev -- scan --target localhost:8080 --skip-nmap --no-ai
+bun run dev scan --target localhost:8080 --skip-nmap --no-ai
 ```
 
 ### 서브넷 스캔 (IPv4 CIDR `/24`–`/32`)
@@ -71,7 +93,7 @@ bun run dev -- scan --target localhost:8080 --skip-nmap --no-ai
 포트가 없는 호스트를 자동 제외한 뒤 통합 리포트와 호스트별 터미널 트리로 출력합니다.
 
 ```bash
-bun run dev -- scan --target 192.168.56.0/24 --no-ai
+bun run dev scan --target 192.168.56.0/24 --no-ai
 ```
 
 기본 터미널 트리는 `Confirmed`·`Suspected` 결과가 있는 항목만 표시하며, 탐지된 모든 호스트·서비스·엔드포인트를
@@ -86,7 +108,7 @@ export LLM_BASE_URL="http://localhost:11434"
 export LLM_MODEL="qwen2.5:14b"
 export LLM_API_KEY="sk-..." # 로컬 Ollama 사용 시 생략 가능
 
-bun run dev -- scan --target example.com
+bun run dev scan --target example.com
 ```
 
 > [!NOTE]
@@ -99,19 +121,19 @@ bun run dev -- scan --target example.com
 
 ```bash
 # 컴파일된 Nuclei 템플릿으로 재검증
-bun run dev -- verify --target localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
+bun run dev verify --target localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
 
 # 재스캔: Recon/nuclei/프로브/LLM 결과를 캐시(<output>/cache, TTL 1시간)에서 재사용, --no-cache 지정 시 전부 새로 수행
-bun run dev -- scan --target localhost:8080
-bun run dev -- scan --target 10.0.0.5 --target 192.168.56.0/24 --cache-ttl 600000
+bun run dev scan --target localhost:8080
+bun run dev scan --target 10.0.0.5 --target 192.168.56.0/24 --cache-ttl 600000
 
 # Recon과 Nuclei 모두 생략 후 Verify(휴리스틱·LLM) -> Compile -> Report만 단독 실행
-bun run dev -- verify --graph ./difflux-output/graph.json
+bun run dev verify --graph ./difflux-output/graph.json
 
 # 스캔 없이 저장된 graph.json + report.json으로 최종 터미널 트리 재출력 / 이력 조회 / 비교
-bun run dev -- report --show-all
-bun run dev -- report --list
-bun run dev -- report --diff <이전-run-id>
+bun run dev report --show-all
+bun run dev report --list
+bun run dev report --diff <이전-run-id>
 ```
 
 - **캐시**: 대상 호스트별 해시 이름 디렉터리에 저장됩니다. Recon은 실행·옵션 단위로, nuclei 대상·서비스, 검증 프로브,
@@ -259,7 +281,7 @@ difflux-output/
   + `httpx` (선택, 기술 스택 핑거프린팅 및 Nuclei 태그 라우팅)
   + `nuclei`
 
-`bun run dev:doctor`로 바이너리 설치 여부와 `LLM_BASE_URL` 연결 상태를 확인할 수 있고, `bun run dev -- models`로
+`bun run dev doctor`로 바이너리 설치 여부와 `LLM_BASE_URL` 연결 상태를 확인할 수 있고, `bun run dev models`로
 연결된 서버의 모델 목록만 출력할 수 있습니다.
 
 ## 개발 명령어

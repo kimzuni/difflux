@@ -348,9 +348,8 @@ export function runScan(options: ScanOptions): void {
 
 Always prefer the scripts defined in `package.json`:
 
-- **Run CLI with custom args**: `bun run dev -- <subcommand> [options]`
-- **Run sample scan**: `bun run dev:scan` (or `bun run dev:scan:no-ai` for deterministic mode)
-- **Check environment**: `bun run dev:doctor`
+- **Run CLI with custom args**: `bun run dev <subcommand> [options]`
+- **Check environment**: `bun run dev doctor`
 - **Typecheck**: `bun run typecheck` (executes `bun check`)
 - **Run tests**: `bun run test`
 - **Run all checks**: `bun run check` (runs `typecheck` and `test`)

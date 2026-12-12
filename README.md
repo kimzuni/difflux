@@ -16,8 +16,8 @@ re-run in milliseconds.
 
 ```bash
 bun install
-bun run dev:doctor
-bun run dev -- scan --target example.com --no-ai
+bun run dev doctor
+bun run dev scan --target example.com --no-ai
 ```
 
 Or build the standalone bundle:
@@ -29,12 +29,34 @@ bun dist/index.js scan --target example.com --no-ai
 
 ## How It Works
 
-```text
-nmap (host/port/safe NSE) -> ffuf -> katana  -->  Attack Surface Graph (+ httpx & HTML context)
-                                                           |
-report.md / json / history  <--  Nuclei YAML compiler  <--  nuclei (-tags / network / -dast)
-                                                            + Differential HTTP Verifier
-                                                              (heuristics + optional LLM)
+```mermaid
+flowchart TD
+	target(["Target<br/>URL · host:port · CIDR /24–/32"])
+
+	subgraph recon ["1 · Recon"]
+		direction LR
+		nmap["nmap<br/>alive hosts(CIDR) · ports scan"] --> ffuf["ffuf<br/>Pathfinding"] --> katana["katana<br/>links · forms · JS"]
+	end
+
+	asg[("2 · Attack Surface Graph<br/>deduped endpoints · params · tech stack")]
+	scan["3 · Scan<br/>nuclei: tech-tagged · network/ssl · DAST"]
+
+	subgraph verify ["4 · Verify"]
+		direction LR
+		heur["Heuristic probes"] --> diff{"Baseline vs probe<br/>diff"}
+		llm["LLM planner<br/>(optional)"] -.-> diff
+	end
+
+	compile["5 · Compile<br/>Confirmed → Nuclei YAML"]
+	report["6 · Report<br/>report.md · report.json"]
+	dropped["False positives<br/>filtered out"]
+	recheck["0 · verify<br/>re-check after patching"]
+
+	target --> recon --> asg --> scan --> verify
+	diff -- Confirmed --> compile --> report
+	diff -- Suspected --> report
+	diff -.-> dropped
+	compile -.-> recheck
 ```
 
 1. **Recon & Graph**: Runs `nmap` (with allowlisted non-destructive NSE scripts and `/24`–`/32` CIDR host discovery),
@@ -58,13 +80,13 @@ report.md / json / history  <--  Nuclei YAML compiler  <--  nuclei (-tags / netw
 No external LLM calls. Uses `nmap`, `ffuf`, `katana`, `httpx`, stack-mapped `nuclei`, and deterministic probes:
 
 ```bash
-bun run dev -- scan --target example.com --no-ai
+bun run dev scan --target example.com --no-ai
 ```
 
 To inspect a single local service port without running `nmap`, pass `--skip-nmap`:
 
 ```bash
-bun run dev -- scan --target localhost:8080 --skip-nmap --no-ai
+bun run dev scan --target localhost:8080 --skip-nmap --no-ai
 ```
 
 ### Subnet scan (IPv4 CIDR `/24`–`/32`)
@@ -73,7 +95,7 @@ Pass an authorized `/24`–`/32` IPv4 CIDR to enumerate alive hosts first (`nmap
 interfaces and portless hosts, and merge all active hosts into a single report and terminal tree:
 
 ```bash
-bun run dev -- scan --target 192.168.56.0/24 --no-ai
+bun run dev scan --target 192.168.56.0/24 --no-ai
 ```
 
 By default, the terminal tree shows only items with `Confirmed` or `Suspected` findings; pass `--show-all` to list
@@ -88,7 +110,7 @@ export LLM_BASE_URL="http://localhost:11434"
 export LLM_MODEL="qwen2.5:14b"
 export LLM_API_KEY="sk-..." # optional for local Ollama
 
-bun run dev -- scan --target example.com
+bun run dev scan --target example.com
 ```
 
 > [!NOTE]
@@ -102,19 +124,19 @@ Re-run a compiled template after patching, or skip `nmap`/`ffuf`/`katana`/`httpx
 
 ```bash
 # Re-verify with a compiled Nuclei template
-bun run dev -- verify --target localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
+bun run dev verify --target localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
 
 # Re-scan: cached Recon/nuclei/probe/LLM results are reused (<output>/cache, 1h TTL); --no-cache rescans everything
-bun run dev -- scan --target localhost:8080
-bun run dev -- scan --target 10.0.0.5 --target 192.168.56.0/24 --cache-ttl 600000
+bun run dev scan --target localhost:8080
+bun run dev scan --target 10.0.0.5 --target 192.168.56.0/24 --cache-ttl 600000
 
 # Skip Recon and Nuclei; re-run Verify (heuristics + LLM) -> Compile -> Report only
-bun run dev -- verify --graph ./difflux-output/graph.json
+bun run dev verify --graph ./difflux-output/graph.json
 
 # Re-render the terminal tree from saved graph.json + report.json without scanning
-bun run dev -- report --show-all
-bun run dev -- report --list
-bun run dev -- report --diff <prev-run-id>
+bun run dev report --show-all
+bun run dev report --list
+bun run dev report --diff <prev-run-id>
 ```
 
 - **Cache**: one hash-named directory per target host. Recon is cached per run and option set; nuclei targets/services,
@@ -262,7 +284,7 @@ difflux-output/
   + `httpx` (optional; technology fingerprinting for Nuclei tag routing)
   + `nuclei`
 
-Run `bun run dev:doctor` to check installed binaries and `LLM_BASE_URL` connectivity, or `bun run dev -- models` to
+Run `bun run dev doctor` to check installed binaries and `LLM_BASE_URL` connectivity, or `bun run dev models` to
 list models served by the configured LLM endpoint.
 
 ## Development
