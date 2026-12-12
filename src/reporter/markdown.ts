@@ -41,6 +41,21 @@ const DEFAULT_REMEDIATIONS: Record<VulnerabilityCategory, string> = {
 
 
 
+const FINDING_GROUPS = [
+	{
+		heading: "## Differential Verified Findings",
+		intro: "Confirmed or suspected by executed baseline-vs-probe HTTP requests with captured differential evidence.",
+		empty: "No differentially verified findings were detected.",
+	},
+	{
+		heading: "## Scanner & Service Matches",
+		intro: "Reported by Nmap/Nuclei matches without a differential baseline; re-check them with the reproduction commands.",
+		empty: "No scanner or service matches were detected.",
+	},
+] as const;
+
+
+
 function sortFindings(findings: VulnerabilityFinding[]): VulnerabilityFinding[] {
 	return [...findings].sort((a, b) => {
 		const statusRank = (s: VulnerabilityFinding["status"]) => (s === "Confirmed" ? 0 : s === "Suspected" ? 1 : 2);
@@ -50,7 +65,11 @@ function sortFindings(findings: VulnerabilityFinding[]): VulnerabilityFinding[] 
 	});
 }
 
-function renderSummarySection(input: ReportInput): string[] {
+function isDifferentialFinding(finding: VulnerabilityFinding): boolean {
+	return finding.evidence !== undefined;
+}
+
+function renderSummarySection(input: ReportInput, differentialCount: number, scannerCount: number): string[] {
 	const { graph, metrics } = input;
 	return [
 		"## Summary",
@@ -64,6 +83,8 @@ function renderSummarySection(input: ReportInput): string[] {
 		`| Discovered Endpoints | ${graph.endpoints.length} |`,
 		`| Confirmed Findings | ${metrics.counts.confirmed} |`,
 		`| Suspected Findings | ${metrics.counts.suspected} |`,
+		`| Differential Verified Findings | ${differentialCount} |`,
+		`| Scanner & Service Matches | ${scannerCount} |`,
 		`| False Positives Filtered | ${metrics.counts.falsePositivesFiltered} |`,
 		`| Compiled Nuclei Templates | ${metrics.counts.compiledTemplates} |`,
 		`| LLM Tokens Used | ${metrics.llmUsage.totalTokens} |`,
@@ -133,28 +154,24 @@ function renderDiscoveredHosts(graph: AttackSurfaceGraph): string[] {
 /** Renders a structured Markdown security scan report (`report.md`) from pipeline results. */
 export function renderMarkdownReport(input: ReportInput): string {
 	const sorted = sortFindings(input.findings.filter((f) => f.status !== "FalsePositive"));
+	const differential = sorted.filter(isDifferentialFinding);
+	const scanner = sorted.filter((f) => !isDifferentialFinding(f));
 	const lines: string[] = [
 		"# difflux Scan Report",
 		"",
 		`Generated at: \`${input.metrics.finishedAt}\``,
 		"",
-		...renderSummarySection(input),
+		...renderSummarySection(input, differential.length, scanner.length),
 		...renderDiscoveredHosts(input.graph),
 		...renderTechOverview(input.graph),
-		"## Findings",
-		"",
 	];
 
-	if (sorted.length === 0) {
-		lines.push("No confirmed or suspected findings were detected.", "");
-	} else {
-		for (let i = 0; i < sorted.length; i++) {
-			const finding = sorted[i];
-			if (finding) {
-				lines.push(...renderFindingBlock(finding, i));
-			}
-		}
-	}
+	FINDING_GROUPS.forEach((group, groupIndex) => {
+		const findings = groupIndex === 0 ? differential : scanner;
+		lines.push(group.heading, "", group.intro, "");
+		if (findings.length === 0) lines.push(group.empty, "");
+		findings.forEach((finding, i) => lines.push(...renderFindingBlock(finding, i)));
+	});
 
 	if (input.warnings && input.warnings.length > 0) {
 		lines.push("## Warnings", "");

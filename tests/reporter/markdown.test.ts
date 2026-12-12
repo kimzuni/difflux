@@ -117,6 +117,14 @@ describe("renderMarkdownReport", () => {
 		expect(md).toContain("parameterized queries");
 		expect(md).toContain("## Warnings");
 		expect(md.indexOf("[HIGH]")).toBeLessThan(md.indexOf("[LOW]"));
+		expect(md).toContain("| Differential Verified Findings | 1 |");
+		expect(md).toContain("| Scanner & Service Matches | 1 |");
+		expect(md).not.toContain("## Findings");
+		const differential = md.indexOf("## Differential Verified Findings");
+		const scanner = md.indexOf("## Scanner & Service Matches");
+		expect(differential).toBeGreaterThan(-1);
+		expect(md.slice(differential, scanner)).toContain("### 1. [HIGH] SQL Syntax Error Disclosure");
+		expect(md.slice(scanner)).toContain("### 1. [LOW] Server Header Disclosure");
 	});
 
 	it("renders all three evidence blocks for scanner findings and omits FalsePositives from report.md", () => {
@@ -152,7 +160,10 @@ describe("renderMarkdownReport", () => {
 	it("renders empty-findings placeholder when no findings exist", () => {
 		const graph = buildAttackSurfaceGraph({ target: "http://app.local:8080" });
 		const md = renderMarkdownReport({ graph, findings: [], metrics: SAMPLE_METRICS });
-		expect(md).toContain("No confirmed or suspected findings were detected.");
+		expect(md).toContain("## Differential Verified Findings");
+		expect(md).toContain("No differentially verified findings were detected.");
+		expect(md).toContain("## Scanner & Service Matches");
+		expect(md).toContain("No scanner or service matches were detected.");
 	});
 
 	it("renders per-host service overview for CIDR or multi-host scans", () => {
