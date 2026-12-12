@@ -125,9 +125,11 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │       ├── terminal.ts       # Pure Unicode tree & stage progress renderer
 │       └── writer.ts         # report.md & report.json disk writer, saved-run loader & report.md re-renderer
 ├── tests/                    # Unit & integration tests mirroring src/ 1:1 (<module>/<file>.test.ts)
+│   └── preload.ts            # Test preload (bunfig.toml): disables the real probe interval for mocked fetches
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .dockerignore
+├── bunfig.toml
 ├── package.json
 ├── tsconfig.json
 ├── eslint.config.mjs

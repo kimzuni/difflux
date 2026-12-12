@@ -30,6 +30,7 @@ import {
 	onProbeBlocked,
 	runHeuristicVerification,
 	sendScopedRequest,
+	setProbeIntervalForTesting,
 	verifyDifferentialProbe,
 } from "@/verifier/index.ts";
 
@@ -110,10 +111,15 @@ describe("probe dispatch gate", () => {
 			starts.push(performance.now());
 			return Promise.resolve(new Response("stable"));
 		};
-		const result = await verifyDifferentialProbe({ scope, baselineRequest: request, probeRequest: request, fetchFn, timeDelayThresholdMs: 100 });
-		expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(MIN_PROBE_INTERVAL_MS - 5);
-		expect(result.status).toBe("FalsePositive");
-		expect(result.evidence.probeResponse.latencyMs).toBeLessThan(100);
+		setProbeIntervalForTesting(MIN_PROBE_INTERVAL_MS);
+		try {
+			const result = await verifyDifferentialProbe({ scope, baselineRequest: request, probeRequest: request, fetchFn, timeDelayThresholdMs: 100 });
+			expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(MIN_PROBE_INTERVAL_MS - 5);
+			expect(result.status).toBe("FalsePositive");
+			expect(result.evidence.probeResponse.latencyMs).toBeLessThan(100);
+		} finally {
+			setProbeIntervalForTesting(0);
+		}
 	});
 
 	it("rejects unsafe requests before fetch and checks each redirect hop", async () => {

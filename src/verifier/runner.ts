@@ -31,6 +31,8 @@ import {
 /** Minimum interval in milliseconds between outbound request starts within one scope. */
 export const MIN_PROBE_INTERVAL_MS = 200;
 
+let probeIntervalMs = MIN_PROBE_INTERVAL_MS;
+
 const budgets = new WeakMap<TargetScope, ProbeBudget>();
 const blockListeners = new WeakMap<TargetScope, (message: string) => void>();
 const executedEvidence = new WeakMap<VerificationEvidence, { scope: TargetScope; snapshot: string }>();
@@ -51,6 +53,11 @@ export interface FindingFilterResult {
 }
 
 
+
+/** Overrides the probe start interval for test runs only; the CLI never calls this, so scans keep `MIN_PROBE_INTERVAL_MS`. */
+export function setProbeIntervalForTesting(intervalMs: number): void {
+	probeIntervalMs = Math.max(0, intervalMs);
+}
 
 /** Registers a listener notified immediately whenever the policy gate blocks a request within `scope`. */
 export function onProbeBlocked(scope: TargetScope, listener: (message: string) => void): void {
@@ -94,7 +101,7 @@ export async function waitForProbePermit(request: HttpRequestSpec, scope: Target
 	await state.limiter.run(async () => {
 		const delay = state.nextStart - performance.now();
 		if (delay > 0) await Bun.sleep(delay);
-		state.nextStart = performance.now() + MIN_PROBE_INTERVAL_MS;
+		state.nextStart = performance.now() + probeIntervalMs;
 	});
 }
 
