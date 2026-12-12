@@ -1,4 +1,5 @@
 export * from "./ffuf.ts";
+export * from "./httpx.ts";
 export * from "./katana.ts";
 export * from "./nmap-discovery.ts";
 export * from "./nmap-scripts.ts";

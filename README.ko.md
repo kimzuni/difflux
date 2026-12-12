@@ -5,8 +5,8 @@
 실제 HTTP Baseline 응답과 차분(Differential)을 비교해 오탐을 걸러내고, 확정된 취약점을 재사용 가능한
 [Nuclei](https://github.com/projectdiscovery/nuclei) v3 YAML 템플릿으로 컴파일하는 블랙박스 웹 보안 진단 CLI입니다.
 
-`difflux`는 `nmap`, `ffuf`, `katana`, `nuclei` 결과를 하나의 공격 표면 그래프로 정리한 뒤, 정상 응답과 실제
-프로브 응답의 차이를 확인해 확정된 건만 리포트와 Nuclei YAML 템플릿으로 남깁니다.
+`difflux`는 `nmap`, `ffuf`, `katana`, `httpx`, `nuclei` 결과를 하나의 공격 표면 그래프로 정리한 뒤, 정상 응답과
+실제 프로브 응답의 차이를 확인해 확정된 건만 리포트와 Nuclei YAML 템플릿으로 남깁니다.
 
 > [!CAUTION]
 > 본인이 소유하거나 서면으로 사전 허가를 받은 대상에만 `difflux`를 실행하세요.
@@ -29,16 +29,17 @@ bun dist/index.js scan --target example.com --no-ai
 ## 동작 방식
 
 ```text
-nmap (host/port/safe NSE) -> ffuf -> katana  -->  Attack Surface Graph
-                                                          |
-report.md / json  <--  Nuclei YAML compiler  <--  nuclei (-tags / network / -dast)
-                                                  + Differential HTTP Verifier
-                                                    (heuristics + optional LLM)
+nmap (host/port/safe NSE) -> ffuf -> katana  -->  Attack Surface Graph (+ httpx & HTML context)
+                                                           |
+report.md / json / history  <--  Nuclei YAML compiler  <--  nuclei (-tags / network / -dast)
+                                                            + Differential HTTP Verifier
+                                                              (heuristics + optional LLM)
 ```
 
 1. **정찰 및 그래프 구성**: `nmap`(허용된 비파괴적 NSE 스크립트 및 `/24`–`/32` CIDR 호스트 탐색) 결과에 `ffuf`
-   숨은 경로 탐색과 `katana` 크롤링을 연계해 중복과 정적 파일을 제거하고, 파라미터·HTTP 메서드·관리자/인증 키워드
-   기준으로 점검 우선순위를 매깁니다.
+   숨은 경로 탐색과 `katana` 크롤링을 연계해 중복·정적 파일을 제거하고, `httpx -tech-detect` 기술 스택
+   핑거프린팅(미설치 시 자동 폴백)과 HTML 페이지 컨텍스트(`<title>`, `generator`, 폼)를 병합해 `graph.json`으로
+   저장합니다.
 2. **하이브리드 스캔 및 차분 HTTP 검증**: 기술 스택 기반 `nuclei (-tags)`, 비-HTTP `network/`·`ssl/` 스캔, 파라미터
    엔드포인트 대상 `nuclei -dast`를 차분 HTTP 검증기와 병행합니다. 비인코딩 HTML 특수문자 반사, 접두사 기반 SSTI,
    명시적 오류 지표, 응답 지연이 확인된 경우에만 보수적으로 `Confirmed`로 승격하며, 이스케이프/영숫자 반사나 오류
@@ -52,7 +53,7 @@ report.md / json  <--  Nuclei YAML compiler  <--  nuclei (-tags / network / -das
 
 ### 결정론적 모드 (`--no-ai`)
 
-LLM 없이 `nmap`, `ffuf`, `katana`, 기술 스택 기반 `nuclei`, 기본 차분 프로브만으로 실행합니다.
+LLM 없이 `nmap`, `ffuf`, `katana`, `httpx`, 기술 스택 기반 `nuclei`, 기본 차분 프로브만으로 실행합니다.
 
 ```bash
 bun run dev -- scan --target example.com --no-ai
@@ -93,8 +94,8 @@ bun run dev -- scan --target example.com
 
 ### 패치 후 재검증 (`verify`) 및 정찰 결과(`graph.json`) 재사용
 
-컴파일된 템플릿으로 빠르게 재검증하거나, 저장된 `graph.json`을 불러와 `nmap`·`ffuf`·`katana` 정찰을 생략하고
-검증만 다시 실행할 수 있습니다.
+컴파일된 템플릿으로 빠르게 재검증하거나, 저장된 `graph.json`을 불러와 `nmap`·`ffuf`·`katana`·`httpx` 단계를
+모두 생략하고(이미 핑거프린팅된 기술 스택·컨텍스트 재사용) 검증만 다시 실행할 수 있습니다.
 
 ```bash
 # 컴파일된 Nuclei 템플릿으로 재검증
@@ -198,7 +199,7 @@ bun run dev -- report --diff <이전-run-id>
 
 ## Docker
 
-간편 구성을 위해 `nmap`, `ffuf`, `katana`, `nuclei`가 포함된 `kimzuni/difflux:latest` 이미지를 제공합니다.
+간편 구성을 위해 `nmap`, `ffuf`, `katana`, `httpx`, `nuclei`가 포함된 `kimzuni/difflux:latest` 이미지를 제공합니다.
 
 ### Docker Compose
 
@@ -250,6 +251,7 @@ difflux-output/
   + `nmap`
   + `ffuf` (선택, `--no-fuzz`로 생략 가능)
   + `katana`
+  + `httpx` (선택, 기술 스택 핑거프린팅 및 Nuclei 태그 라우팅)
   + `nuclei`
 
 `bun run dev:doctor`로 바이너리 설치 여부와 `LLM_BASE_URL` 연결 상태를 확인할 수 있고, `bun run dev -- models`로

@@ -18,6 +18,7 @@ export type SubprocessRunner = (cmd: string[], timeoutMs: number) => Promise<Sub
  */
 export async function runSubprocess(cmd: string[], timeoutMs: number): Promise<SubprocessResult> {
 	const proc = Bun.spawn(cmd, {
+		stdin: "ignore",
 		stdout: "pipe",
 		stderr: "pipe",
 	});

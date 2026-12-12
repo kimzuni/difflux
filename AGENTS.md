@@ -67,6 +67,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   ├── scanners/             # Subprocess wrappers & parsers + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting scanners
 │   │   ├── ffuf.ts           # Ffuf JSON output parser & bounded hidden-path scanner
+│   │   ├── httpx.ts          # Httpx JSONL tech-fingerprinting wrapper & graph merger
 │   │   ├── wordlist.ts       # Local wordlist resolver & remote default wordlist cache
 │   │   ├── nmap-discovery.ts # CIDR alive-host discovery (`nmap -sn -oX -`) & local IP filter
 │   │   ├── nmap-scripts.ts   # Allowlisted safe NSE scripts & `<script>` XML metadata parser
@@ -171,6 +172,17 @@ Keep this directory map synchronized whenever new submodules are added or split:
   - Promote reflection probes to `Confirmed` only when unencoded HTML-context characters (`<`, `>`, `"`, `'`) survive in the response body; downgrade plain alphanumeric-only reflections to `Suspected`.
   - Promote SSTI probes only on prefixed expression evaluation (e.g., `dfx{{7*7}}` -> `dfx49`) to avoid accidental numeric collisions.
   - Treat generic `200 -> 500` transitions without explicit database/template error signatures as `Suspected` rather than `Confirmed`.
+
+### Technology Fingerprinting & Tag Routing (`httpx` -> `nuclei`)
+
+- **Role (`src/scanners/httpx.ts`):**
+  - Run `httpx` (with `-tech-detect`, `-status-code`, `-title`, `-json`, `-silent`) strictly against live HTTP(S) base URLs and key discovered paths in `AttackSurfaceGraph` to enrich endpoint metadata (technologies, server headers, status codes).
+  - Enforce `TargetScope` validation on all URLs passed to `httpx` and disable external redirect following outside the authorized scope (`-no-fallback`, scope-checked redirects only).
+- **Graceful Degradation:**
+  - Treat `httpx` as an optional enrichment scanner; if the `httpx` binary is unavailable in the environment, log a warning and fall back cleanly to default `nuclei` execution without aborting the pipeline.
+- **Tag-Aware Nuclei Routing (`src/scanners/nuclei.ts`):**
+  - Map detected technology identifiers (e.g., `wordpress`, `php`, `nginx`, `spring`) to prioritized `nuclei` template tags alongside baseline misconfiguration/exposure checks.
+  - Never restrict `nuclei` exclusively to detected tech tags when fingerprinting returns empty or ambiguous results; retain baseline CVE/misconfiguration coverage as a fallback.
 
 ## 4. Coding Conventions & Quality Rules
 

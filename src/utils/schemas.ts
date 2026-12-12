@@ -122,6 +122,8 @@ export const EndpointNodeSchema: z.ZodType<EndpointNode> = z.object({
 	headers: stringRecord,
 	statusCode: z.number().finite().optional(),
 	contentType: z.string().optional(),
+	server: z.string().optional(),
+	technologies: z.array(z.string()).optional(),
 	pageTitle: z.string().optional(),
 	generator: z.string().optional(),
 	bodySnippet: z.string().optional(),

@@ -138,7 +138,7 @@ describe("nuclei targeted scanner", () => {
 			"-u",
 			"http://app.local:8080",
 			"-tags",
-			"express,misconfig,nginx,nodejs",
+			"exposure,express,misconfig,nginx,nodejs",
 			"-etags",
 			"wp-plugin,wp-theme,brute,bruteforce,dos,fuzz",
 			"-timeout",

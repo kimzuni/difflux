@@ -39,6 +39,10 @@ export interface EndpointNode {
 	headers: Record<string, string>;
 	statusCode?: number;
 	contentType?: string;
+	/** Server banner header reported by `httpx` or HTTP probing (e.g., `Apache/2.4.18`). */
+	server?: string;
+	/** Normalized technology identifiers fingerprinted on this endpoint (e.g., `["wordpress", "php"]`). */
+	technologies?: string[];
 	/** Extracted HTML `<title>` text for LLM context enrichment. */
 	pageTitle?: string;
 	/** Extracted `<meta name="generator">` value (e.g., `WordPress 4.7.1`). */

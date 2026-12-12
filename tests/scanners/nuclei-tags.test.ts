@@ -34,7 +34,9 @@ describe("resolveNucleiTags", () => {
 		];
 
 		const tags = resolveNucleiTags(["Express", "nginx", "custom-wordpress-theme", "unknown-stack"], services, ["cve"]);
-		expect(tags).toEqual(["apache", "cve", "express", "misconfig", "nginx", "nodejs", "wordpress"]);
+		expect(tags).toEqual(["apache", "cve", "exposure", "express", "misconfig", "nginx", "nodejs", "wordpress"]);
+		expect(resolveNucleiTags(["WordPress:4.7.1", "PHP:7.0.33"])).toEqual(["exposure", "misconfig", "php", "wordpress"]);
+		expect(resolveNucleiTags([])).toEqual([]);
 	});
 
 	it("infers vulnerability categories from Nuclei tags and extracts deduplicated non-HTTP host:port targets", () => {

@@ -19,6 +19,8 @@ import {
 import {
 	buildNucleiHttpTargets,
 	extractServiceMetadataFindings,
+	mergeHttpxIntoGraph,
+	runHttpxScan,
 	runNucleiDastScan,
 	runNucleiNetworkScan,
 	runNucleiScan,
@@ -152,6 +154,10 @@ export async function runScanPipeline(config: ScanConfig, deps: OrchestratorDepe
 		graph = await runStage("Graph", async () => {
 			const endpoints = recon.endpoints.length > 0 || targetCidr ? recon.endpoints : [buildSeedEndpoint(targetUrl!.toString())];
 			const built = buildAttackSurfaceGraph({ target: displayTarget, services: recon.services, endpoints });
+			const baseHttp = targetCidr ? discoverHttpBaseUrls(undefined, built.services, config.scope) : [targetUrl!.toString()];
+			const httpxRes = await runHttpxScan(buildNucleiHttpTargets(baseHttp, built.endpoints, undefined, config.scope), { scope: config.scope, timeoutMs: scannerTimeoutMs, headers: config.headers, cookies: config.cookies, whichFn: deps.whichFn, runCmd: deps.runCmd });
+			warnings.push(...httpxRes.warnings);
+			mergeHttpxIntoGraph(built, httpxRes.results);
 			await enrichGraphPageContext(built, { scope: config.scope, timeoutMs: Math.min(config.timeoutMs, 5_000), headers: requestHeaders, fetchFn: deps.fetchFn });
 			await writeAttackSurfaceGraph(built, config.outputDir);
 			log("Graph", `Built: services=${built.services.length}, endpoints=${built.endpoints.length}, technologies=[${built.technologies.join(", ")}]`);

@@ -27,17 +27,21 @@ const TECH_TAG_MAP: Record<string, string[]> = {
 	"nginx": ["nginx", "misconfig"],
 	"apache": ["apache", "misconfig"],
 	"apache httpd": ["apache", "misconfig"],
+	"apache http server": ["apache", "misconfig"],
 	"iis": ["iis", "microsoft"],
 	"express": ["nodejs", "express"],
 	"node": ["nodejs"],
 	"nodejs": ["nodejs"],
 	"nextjs": ["nextjs", "nodejs"],
+	"next.js": ["nextjs", "nodejs"],
 	"php": ["php"],
+	"phpmyadmin": ["phpmyadmin", "php"],
 	"laravel": ["laravel", "php"],
 	"wordpress": ["wordpress"],
 	"drupal": ["drupal"],
 	"joomla": ["joomla"],
 	"spring": ["springboot", "java"],
+	"spring boot": ["springboot", "java"],
 	"springboot": ["springboot", "java"],
 	"tomcat": ["tomcat", "java"],
 	"jenkins": ["jenkins"],
@@ -83,14 +87,15 @@ export function resolveNucleiTags(
 	const candidates = new Set<string>();
 
 	for (const tech of technologies) {
-		const trimmed = tech.trim().toLowerCase();
+		const trimmed = (tech.split(":")[0] ?? "").trim().toLowerCase();
 		if (trimmed) candidates.add(trimmed);
 	}
 	for (const svc of services) {
 		if (svc.service.trim()) candidates.add(svc.service.trim().toLowerCase());
 		if (svc.product?.trim()) candidates.add(svc.product.trim().toLowerCase());
 		for (const tech of svc.technologies) {
-			if (tech.trim()) candidates.add(tech.trim().toLowerCase());
+			const normalized = (tech.split(":")[0] ?? "").trim().toLowerCase();
+			if (normalized) candidates.add(normalized);
 		}
 	}
 
@@ -105,6 +110,11 @@ export function resolveNucleiTags(
 				for (const tag of mapped) resolved.add(tag);
 			}
 		}
+	}
+
+	if (resolved.size > 0) {
+		resolved.add("misconfig");
+		resolved.add("exposure");
 	}
 
 	for (const tag of extraTags) {

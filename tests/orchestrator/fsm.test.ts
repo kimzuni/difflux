@@ -628,7 +628,22 @@ describe("FSM scan orchestrator", () => {
 
 	it("skips Recon and Graph stages when preloadedGraph (--use-cache) is provided and writes graph.json on normal scans", async () => {
 		const normalOut = join(TEMP_OUT, "normal-graph-persist");
-		const normalRes = await runScanPipeline({ ...baseConfig, outputDir: normalOut }, { runCmd: createMockSubprocessRunner() });
+		const normalRes = await runScanPipeline({ ...baseConfig, outputDir: normalOut }, {
+			whichFn: (bin) => `/usr/local/bin/${bin}`,
+			runCmd: (cmd, timeoutMs) => {
+				if (cmd[0] === "httpx") {
+					return Promise.resolve({
+						exitCode: 0,
+						stdout: JSON.stringify({ url: baseUrl, status_code: 200, title: "Demo", tech: ["WordPress:4.7.1", "PHP:7.4"] }),
+						stderr: "",
+						timedOut: false,
+					});
+				}
+				return createMockSubprocessRunner()(cmd, timeoutMs);
+			},
+		});
+		expect(normalRes.graph.technologies).toContain("wordpress");
+		expect(normalRes.graph.technologies).toContain("php");
 		expect(await Bun.file(join(normalOut, "graph.json")).exists()).toBe(true);
 
 		const reuseOut = join(TEMP_OUT, "reuse-graph");

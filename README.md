@@ -5,9 +5,9 @@
 Differential black-box web pentest CLI that verifies findings against a live HTTP baseline and compiles confirmed
 issues into reusable [Nuclei](https://github.com/projectdiscovery/nuclei) v3 YAML templates.
 
-`difflux` chains `nmap`, `ffuf`, `katana`, and `nuclei` into a deduplicated attack surface graph, checks every probe
-against a recorded baseline response, and turns confirmed findings into deterministic YAML templates you can re-run in
-milliseconds.
+`difflux` chains `nmap`, `ffuf`, `katana`, `httpx`, and `nuclei` into a deduplicated attack surface graph, checks every
+probe against a recorded baseline response, and turns confirmed findings into deterministic YAML templates you can
+re-run in milliseconds.
 
 > [!CAUTION]
 > Only run `difflux` against targets you own or have explicit written authorization to test.
@@ -30,16 +30,17 @@ bun dist/index.js scan --target example.com --no-ai
 ## How It Works
 
 ```text
-nmap (host/port/safe NSE) -> ffuf -> katana  -->  Attack Surface Graph
-                                                          |
-report.md / json  <--  Nuclei YAML compiler  <--  nuclei (-tags / network / -dast)
-                                                  + Differential HTTP Verifier
-                                                    (heuristics + optional LLM)
+nmap (host/port/safe NSE) -> ffuf -> katana  -->  Attack Surface Graph (+ httpx & HTML context)
+                                                           |
+report.md / json / history  <--  Nuclei YAML compiler  <--  nuclei (-tags / network / -dast)
+                                                            + Differential HTTP Verifier
+                                                              (heuristics + optional LLM)
 ```
 
 1. **Recon & Graph**: Runs `nmap` (with allowlisted non-destructive NSE scripts and `/24`–`/32` CIDR host discovery),
-   chains `ffuf` hidden path discovery into `katana`, drops static assets, and ranks endpoints by parameters, HTTP
-   method, and auth/admin keywords.
+   chains `ffuf` hidden path discovery into `katana`, drops static assets, enriches the graph with `httpx -tech-detect`
+   fingerprinting (gracefully skipped if `httpx` is absent) and HTML page context (`<title>`, `generator`, forms), and
+   saves `graph.json` for optional reuse.
 2. **Hybrid Scanning & Differential Verification**: Combines stack-mapped `nuclei (-tags)`, non-HTTP `network/`·`ssl/`
    checks, and parameterized `nuclei -dast` fuzzing with a baseline-compared HTTP verifier. Findings are promoted to
    `Confirmed` conservatively (unencoded HTML-context reflection, prefixed SSTI evaluation, explicit error indicators,
@@ -54,7 +55,7 @@ report.md / json  <--  Nuclei YAML compiler  <--  nuclei (-tags / network / -das
 
 ### Deterministic mode (`--no-ai`)
 
-No external LLM calls. Uses `nmap`, `ffuf`, `katana`, stack-mapped `nuclei`, and deterministic probes:
+No external LLM calls. Uses `nmap`, `ffuf`, `katana`, `httpx`, stack-mapped `nuclei`, and deterministic probes:
 
 ```bash
 bun run dev -- scan --target example.com --no-ai
@@ -96,7 +97,8 @@ bun run dev -- scan --target example.com
 
 ### Re-verify a finding (`verify`) & reuse recon (`graph.json`)
 
-Re-run a compiled template after patching, or skip `nmap`/`ffuf`/`katana` by reusing a saved `graph.json`:
+Re-run a compiled template after patching, or skip `nmap`/`ffuf`/`katana`/`httpx` by reusing a saved `graph.json`
+(which already includes fingerprinted technologies and page context):
 
 ```bash
 # Re-verify with a compiled Nuclei template
@@ -200,8 +202,8 @@ Passing an explicit `--target` that differs from the saved graph target fails im
 
 ## Docker
 
-Run `difflux` using the pre-built `kimzuni/difflux:latest` image with `nmap`, `ffuf`, `katana`, and `nuclei` already
-installed.
+Run `difflux` using the pre-built `kimzuni/difflux:latest` image with `nmap`, `ffuf`, `katana`, `httpx`, and `nuclei`
+already installed.
 
 ### Docker Compose
 
@@ -252,6 +254,7 @@ difflux-output/
   + `nmap`
   + `ffuf` (optional; skipped with `--no-fuzz`)
   + `katana`
+  + `httpx` (optional; technology fingerprinting for Nuclei tag routing)
   + `nuclei`
 
 Run `bun run dev:doctor` to check installed binaries and `LLM_BASE_URL` connectivity, or `bun run dev -- models` to

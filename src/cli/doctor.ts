@@ -20,6 +20,7 @@ import {
 export interface BinaryCheckResult {
 	name: string;
 	available: boolean;
+	optional?: boolean;
 	path?: string;
 	version?: string;
 	error?: string;
@@ -43,6 +44,7 @@ export interface DoctorDependencies {
 
 
 const REQUIRED_BINARIES = ["nmap", "ffuf", "katana", "nuclei"] as const;
+const OPTIONAL_BINARIES = ["httpx"] as const;
 
 async function defaultGetBinaryVersion(binary: string, timeoutMs: number): Promise<string | undefined> {
 	const versionFlag = binary === "nmap" ? "--version" : binary === "ffuf" ? "-V" : "-version";
@@ -64,20 +66,25 @@ export async function runDoctor(
 	const versionFn = deps.getBinaryVersion ?? defaultGetBinaryVersion;
 
 	const binaries: BinaryCheckResult[] = [];
-	for (const name of REQUIRED_BINARIES) {
+	const allChecks: { name: string; optional: boolean }[] = [
+		...REQUIRED_BINARIES.map((name) => ({ name, optional: false })),
+		...OPTIONAL_BINARIES.map((name) => ({ name, optional: true })),
+	];
+	for (const { name, optional } of allChecks) {
 		const resolvedPath = whichFn(name);
 		if (!resolvedPath) {
-			binaries.push({ name, available: false, error: "Not found in PATH" });
+			binaries.push({ name, available: false, ...(optional ? { optional: true } : {}), error: "Not found in PATH" });
 			continue;
 		}
 
 		try {
 			const version = await versionFn(name, timeoutMs);
-			binaries.push({ name, available: true, path: resolvedPath, version });
+			binaries.push({ name, available: true, ...(optional ? { optional: true } : {}), path: resolvedPath, version });
 		} catch (error) {
 			binaries.push({
 				name,
 				available: true,
+				...(optional ? { optional: true } : {}),
 				path: resolvedPath,
 				error: `Version check failed: ${getErrorMessage(error)}`,
 			});
@@ -92,7 +99,7 @@ export async function runDoctor(
 	return {
 		binaries,
 		llm,
-		allBinariesAvailable: binaries.every((item) => item.available),
+		allBinariesAvailable: binaries.filter((item) => !item.optional).every((item) => item.available),
 	};
 }
 
@@ -108,6 +115,8 @@ export function formatDoctorReport(report: DoctorReport): string {
 		if (bin.available) {
 			const detail = bin.version ? `${bin.path ?? ""} (${bin.version})` : (bin.path ?? "installed");
 			lines.push(`  ${chalk.green("[OK]")}   ${bin.name}: ${detail}`);
+		} else if (bin.optional) {
+			lines.push(`  ${chalk.yellow("[OPT]")}  ${bin.name}: ${bin.error ?? "not found"} (optional)`);
 		} else {
 			lines.push(`  ${chalk.red("[MISS]")} ${bin.name}: ${bin.error ?? "not found"}`);
 		}
