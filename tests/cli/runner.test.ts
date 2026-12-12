@@ -33,6 +33,8 @@ import {
 	type ScanConfig,
 } from "@/types/index.ts";
 
+import * as pkg from "@/pkg";
+
 
 
 function createMockScanResult(): OrchestratorResult {
@@ -284,8 +286,8 @@ describe("CLI runner", () => {
 					})).toBe(0);
 				}
 				expect(cacheConfigs).toEqual([
-					{ dir: join(graphDir, "cache"), ttlMs: 3_600_000, toolVersion: "0.1.0" },
-					{ dir: join(graphDir, "cache"), ttlMs: 60_000, toolVersion: "0.1.0" },
+					{ dir: join(graphDir, "cache"), ttlMs: 3_600_000, toolVersion: pkg.version },
+					{ dir: join(graphDir, "cache"), ttlMs: 60_000, toolVersion: pkg.version },
 					undefined,
 					undefined,
 				]);

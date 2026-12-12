@@ -5,6 +5,9 @@ import {
 } from "commander";
 
 import {
+	description,
+} from "@/pkg";
+import {
 	DEFAULT_CACHE_TTL_MS,
 } from "@/orchestrator/index.ts";
 import {
@@ -70,7 +73,7 @@ function buildProgram(
 	const program = new Command();
 	program
 		.name("difflux")
-		.description("Autonomous differential black-box pentest CLI")
+		.description(description)
 		.enablePositionalOptions()
 		.version(DIFFLUX_VERSION, "-v, --version", "Show version")
 		.exitOverride()

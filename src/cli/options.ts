@@ -7,6 +7,9 @@ import {
 } from "commander";
 
 import {
+	version,
+} from "@/pkg";
+import {
 	type NmapPortConfig,
 	type OutputMode,
 } from "@/types/index.ts";
@@ -21,7 +24,7 @@ import {
 
 
 /** Current semantic version of the `difflux` CLI. */
-export const DIFFLUX_VERSION = "0.1.0";
+export const DIFFLUX_VERSION = version;
 
 /** Default directory path for generated reports and Nuclei YAML templates. */
 export const DEFAULT_OUTPUT_DIR = "./difflux-output";
