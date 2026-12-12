@@ -78,6 +78,7 @@ const ARRAY_TAGS = new Set(["host", "address", "hostname", "port", "cpe", "scrip
 const nmapXmlParser = new XMLParser({
 	ignoreAttributes: false,
 	attributeNamePrefix: "@_",
+	htmlEntities: true,
 	isArray: (tagName) => ARRAY_TAGS.has(tagName),
 });
 

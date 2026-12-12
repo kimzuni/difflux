@@ -20,6 +20,9 @@ import {
 	type ScanMetrics,
 	writeMetricsJson,
 } from "@/orchestrator/index.ts";
+import {
+	type VulnerabilityFinding,
+} from "@/types/index.ts";
 
 
 
@@ -34,6 +37,15 @@ afterAll(async () => {
 
 
 describe("MetricsCollector and writeMetricsJson", () => {
+	it("counts filtered tool findings without subtracting service findings from HTTP probe totals", () => {
+		const collector = new MetricsCollector("https://app.test", "ai-hybrid");
+		collector.addProbes(1);
+		const finding: VulnerabilityFinding = { id: "filtered", title: "Document exposure", severity: "low", status: "FalsePositive", category: "misconfig", endpointUrl: "https://app.test/docs/panel", description: "Catch-all response", source: "nuclei", detectedAt: new Date().toISOString() };
+		const metrics = collector.finalize([finding, { ...finding, source: "ai-chain" }, { ...finding, source: "nmap", status: "Confirmed" }], 0);
+		expect(metrics.counts.falsePositivesFiltered).toBe(2);
+		expect(metrics.counts.confirmed).toBe(1);
+	});
+
 	it("records ok, skipped, explicit, and failed stage timings plus token/probe totals", async () => {
 		const collector = new MetricsCollector("http://app.local", "ai-hybrid");
 		await collector.timeStage("Recon", () => Promise.resolve("ok"));

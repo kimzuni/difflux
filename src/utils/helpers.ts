@@ -5,6 +5,15 @@ import {
 
 
 
+/** Maximum characters kept for captured response, banner, and request excerpts in reports. */
+export const EVIDENCE_SNIPPET_LIMIT = 250;
+
+const SHELL_SAFE_ARG = /^[A-Za-z0-9_@%+=:,./-]+$/;
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+
+
 /** Callback emitting stage-scoped debug messages when `--verbose` is enabled. */
 export type DebugLogger = (stage: string, message: string) => void;
 
@@ -35,6 +44,22 @@ export function slugify(value: string, maxLength = 48): string {
 		.replace(/[^a-z0-9]+/g, "-")
 		.replace(/^-+|-+$/g, "")
 		.slice(0, maxLength);
+}
+
+/** Wraps `value` in single quotes for POSIX shells, escaping embedded single quotes. */
+export function shellQuote(value: string): string {
+	return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+/** Returns `value` unchanged when it is a plain shell word, otherwise single-quotes it. */
+export function shellArg(value: string): string {
+	return SHELL_SAFE_ARG.test(value) ? value : shellQuote(value);
+}
+
+/** Normalizes line endings, strips control characters, and truncates captured text; `undefined` when empty. */
+export function toEvidenceSnippet(value: string | undefined, limit = EVIDENCE_SNIPPET_LIMIT): string | undefined {
+	const text = value?.replace(/\r\n?/g, "\n").replace(CONTROL_CHARS, "").trim();
+	return text ? text.slice(0, limit) : undefined;
 }
 
 /** Looks up an HTTP header value by case-insensitive key name. */

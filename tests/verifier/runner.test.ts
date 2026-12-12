@@ -20,9 +20,12 @@ import {
 import {
 	type HttpRequestSpec,
 	type TargetScope,
+	type VulnerabilityFinding,
 } from "@/types/index.ts";
 import {
+	filterVerificationFindings,
 	MAX_ENDPOINT_REQUESTS,
+	MAX_PARAMETER_REQUESTS,
 	MIN_PROBE_INTERVAL_MS,
 	runHeuristicVerification,
 	sendScopedRequest,
@@ -41,18 +44,57 @@ function createScope(): TargetScope {
 }
 
 describe("probe dispatch gate", () => {
-	it("caps concurrent requests across query values, parameter names, methods, and path encoding", async () => {
+	it("caps each parameter across query values, methods, case, and path encoding without starving other parameters", async () => {
 		const scope = createScope();
 		const fetchFn = mock(() => Promise.resolve(new Response("ok")));
+		const paths = ["search", "%73earch/", "SEARCH", "search//"];
 		const results = await Promise.allSettled(Array.from({ length: 8 }, (_, index) => sendScopedRequest({
 			...request,
-			url: `${target}/${index % 2 ? "%73earch/" : "search"}?field${index}=${index}`,
+			url: `${target}/${paths[index % paths.length]}?q=${index}`,
 			method: index % 2 ? "POST" : "GET",
 		}, { scope, fetchFn })));
-		expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(MAX_ENDPOINT_REQUESTS);
-		expect(fetchFn).toHaveBeenCalledTimes(MAX_ENDPOINT_REQUESTS);
-		await rejects(sendScopedRequest(request, { scope, fetchFn }), /endpoint request cap/);
+		expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(MAX_PARAMETER_REQUESTS);
+		await rejects(sendScopedRequest(request, { scope, fetchFn }), /parameter request cap \(5\) for "q"/);
+		await sendScopedRequest({ ...request, url: `${target}/search?id=1` }, { scope, fetchFn });
 		await sendScopedRequest(request, { scope: createScope(), fetchFn });
+		expect(fetchFn).toHaveBeenCalledTimes(MAX_PARAMETER_REQUESTS + 2);
+	});
+
+	it("honors a parameter hint only when that parameter is sent and shares unattributed requests", async () => {
+		const scope = createScope();
+		const fetchFn = mock(() => Promise.resolve(new Response("ok")));
+		const multi = { ...request, url: `${target}/search?a=1&b=2` };
+		for (let index = 0; index < MAX_PARAMETER_REQUESTS; index++) await sendScopedRequest(multi, { scope, fetchFn, parameter: "a" });
+		await rejects(sendScopedRequest(multi, { scope, fetchFn, parameter: "A" }), /parameter request cap \(5\) for "a"/);
+		await sendScopedRequest(multi, { scope, fetchFn, parameter: "b" });
+		for (let index = 0; index < MAX_PARAMETER_REQUESTS; index++) await sendScopedRequest(multi, { scope, fetchFn, parameter: `ghost${index}` });
+		await rejects(sendScopedRequest(multi, { scope, fetchFn }), /parameter request cap \(5\) for "\*"/);
+		expect(fetchFn).toHaveBeenCalledTimes(MAX_PARAMETER_REQUESTS * 2 + 1);
+	});
+
+	it("enforces an endpoint-wide ceiling when parameter names or numeric path IDs rotate", async () => {
+		const scope = createScope();
+		const fetchFn = mock(() => Promise.resolve(new Response("ok")));
+		const results = await Promise.allSettled(Array.from({ length: MAX_ENDPOINT_REQUESTS + 3 }, (_, index) => sendScopedRequest({
+			...request,
+			url: `${target}/items/${index + 1}?field${index}=1`,
+		}, { scope, fetchFn })));
+		expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(MAX_ENDPOINT_REQUESTS);
+		const rejected = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+		expect(String(rejected?.reason)).toContain("endpoint request cap (20)");
+		await sendScopedRequest({ ...request, url: `${target}/items/new?field0=1` }, { scope, fetchFn });
+		expect(fetchFn).toHaveBeenCalledTimes(MAX_ENDPOINT_REQUESTS + 1);
+	});
+
+	it("does not charge rejected requests to the endpoint ceiling and isolates other endpoints", async () => {
+		const scope = createScope();
+		const fetchFn = mock(() => Promise.resolve(new Response("ok")));
+		for (let index = 0; index < MAX_PARAMETER_REQUESTS; index++) await sendScopedRequest(request, { scope, fetchFn });
+		for (let index = 0; index < 3; index++) await rejects(sendScopedRequest(request, { scope, fetchFn }), /parameter request cap/);
+		const remaining = MAX_ENDPOINT_REQUESTS - MAX_PARAMETER_REQUESTS;
+		for (let index = 0; index < remaining; index++) await sendScopedRequest({ ...request, url: `${target}/search?p${index}=1` }, { scope, fetchFn });
+		await rejects(sendScopedRequest({ ...request, url: `${target}/search?fresh=1` }, { scope, fetchFn }), /endpoint request cap \(20\)/);
+		await sendScopedRequest({ ...request, url: `${target}/other?q=1` }, { scope, fetchFn });
 		expect(fetchFn).toHaveBeenCalledTimes(MAX_ENDPOINT_REQUESTS + 1);
 	});
 
@@ -85,13 +127,13 @@ describe("probe dispatch gate", () => {
 	it("counts redirect hops and failed requests without refunding the budget", async () => {
 		const scope = createScope();
 		const fetchFn = mock(() => Promise.resolve(new Response(null, { status: 302, headers: { Location: "/search?q=next" } })));
-		await rejects(sendScopedRequest(request, { scope, fetchFn, maxRedirects: 10 }), /endpoint request cap/);
-		expect(fetchFn).toHaveBeenCalledTimes(MAX_ENDPOINT_REQUESTS);
+		await rejects(sendScopedRequest(request, { scope, fetchFn, maxRedirects: 10 }), /parameter request cap/);
+		expect(fetchFn).toHaveBeenCalledTimes(MAX_PARAMETER_REQUESTS);
 		const failedScope = createScope();
 		const failingFetch = mock(() => Promise.reject(new Error("connection failed")));
-		await Promise.allSettled(Array.from({ length: MAX_ENDPOINT_REQUESTS }, () => sendScopedRequest(request, { scope: failedScope, fetchFn: failingFetch })));
-		await rejects(sendScopedRequest(request, { scope: failedScope, fetchFn: failingFetch }), /endpoint request cap/);
-		expect(failingFetch).toHaveBeenCalledTimes(MAX_ENDPOINT_REQUESTS);
+		await Promise.allSettled(Array.from({ length: MAX_PARAMETER_REQUESTS }, () => sendScopedRequest(request, { scope: failedScope, fetchFn: failingFetch })));
+		await rejects(sendScopedRequest(request, { scope: failedScope, fetchFn: failingFetch }), /parameter request cap/);
+		expect(failingFetch).toHaveBeenCalledTimes(MAX_PARAMETER_REQUESTS);
 	});
 
 	it("surfaces credential-policy failures through existing pipeline warnings", async () => {
@@ -118,5 +160,40 @@ describe("probe dispatch gate", () => {
 			expectedIndicators: [],
 		}, { scope: createScope(), fetchFn }), /state-mutating HTTP method/);
 		expect(fetchFn).not.toHaveBeenCalled();
+	});
+
+	it("rejects absent, forged, modified, and cross-scope AI evidence", async () => {
+		const scope = createScope();
+		const probeRequest = { ...request, url: `${target}/docs/panel` };
+		const verified = await verifyDifferentialProbe({ scope, baselineRequest: request, probeRequest, expectedIndicators: ["Welcome"], fetchFn: (url) => Promise.resolve(new Response(url.includes("/docs/") ? "Welcome" : "Ready")) });
+		const finding: VulnerabilityFinding = { id: "ai", title: "Document exposure", status: verified.status, category: "misconfig", severity: "low", endpointUrl: probeRequest.url, description: verified.reason, source: "ai-chain", evidence: verified.evidence, detectedAt: new Date().toISOString() };
+		const fetchFn = mock(() => Promise.resolve(new Response("unrelated control")));
+		const rejected = await filterVerificationFindings([{ ...finding, evidence: undefined }, { ...finding, evidence: structuredClone(verified.evidence) }], { scope, fetchFn });
+		expect(rejected.findings).toEqual([]);
+		expect(rejected.warnings).toHaveLength(2);
+		expect(fetchFn).not.toHaveBeenCalled();
+		expect((await filterVerificationFindings([finding], { scope: createScope(), fetchFn })).findings).toEqual([]);
+		expect((await filterVerificationFindings([finding], { scope, fetchFn })).findings[0]?.status).toBe("Confirmed");
+		verified.evidence.probeResponse.bodySnippet = "changed";
+		expect((await filterVerificationFindings([finding], { scope, fetchFn })).findings).toEqual([]);
+	});
+
+	it("suppresses catch-all exposures and retains evidence on control failure", async () => {
+		const scope = createScope();
+		const probeRequest = { ...request, url: `${target}/docs/panel` };
+		const fetchFn = (url: string) => Promise.resolve(new Response(url.includes("/docs/") ? "Welcome" : "Ready"));
+		const verified = await verifyDifferentialProbe({ scope, baselineRequest: request, probeRequest, expectedIndicators: ["Welcome"], fetchFn });
+		const finding: VulnerabilityFinding = { id: "path", title: "Document exposure", status: verified.status, category: "misconfig", severity: "low", endpointUrl: probeRequest.url, description: verified.reason, source: "ai-chain", evidence: verified.evidence, detectedAt: new Date().toISOString() };
+		const filtered = await filterVerificationFindings([finding], { scope, fetchFn });
+		expect(filtered.findings[0]?.status).toBe("FalsePositive");
+		expect(filtered.findings[0]?.evidence?.verdict?.reason).toContain("Soft 404");
+		expect((await filterVerificationFindings(filtered.findings, { scope, fetchFn })).findings).toEqual(filtered.findings);
+		expect(finding.status).toBe("Confirmed");
+		const toolFinding = { ...finding, source: "nuclei" as const };
+		const failed = await filterVerificationFindings([toolFinding], { scope: createScope(), fetchFn: () => Promise.reject(new Error("offline")) });
+		expect(failed.findings[0]).toBe(toolFinding);
+		expect(failed.warnings[0]).toContain("offline");
+		const unchanged = await filterVerificationFindings([{ ...toolFinding, evidence: undefined }, { ...toolFinding, parameter: "q" }, { ...toolFinding, title: "Missing security header" }], { scope, fetchFn });
+		expect(unchanged.findings.every((item) => item.status === "Confirmed")).toBe(true);
 	});
 });

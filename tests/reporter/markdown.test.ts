@@ -108,14 +108,45 @@ describe("renderMarkdownReport", () => {
 		expect(md).toContain("| Confirmed Findings | 2 |");
 		expect(md).toContain("| False Positives Filtered | 10 |");
 		expect(md).toContain("```bash");
-		expect(md).toContain("**Differential Verification Evidence:**");
+		expect(md).toContain("**Captured Evidence & Baseline Diff:**");
 		expect(md).toContain("- **Verdict**: `Confirmed` — matched indicators (sql syntax); HTTP status changed (200 -> 500); response structure changed");
 		expect(md).toContain("| HTTP Status | `200` | `500` | `+300` |");
-		expect(md).toContain("**Manual Reproduction:**");
+		expect(md).toContain("**Verification Criteria (오탐 판별 기준):**");
+		expect(md).toContain("**Reproducible Command:**");
 		expect(md).toContain("/tmp/templates/difflux-sqli-1.yaml");
 		expect(md).toContain("parameterized queries");
 		expect(md).toContain("## Warnings");
 		expect(md.indexOf("[HIGH]")).toBeLessThan(md.indexOf("[LOW]"));
+	});
+
+	it("renders all three evidence blocks for scanner findings and omits FalsePositives from report.md", () => {
+		const graph = buildAttackSurfaceGraph({ target: "10.0.0.5" });
+		const scannerFinding: VulnerabilityFinding = {
+			id: "nmap:ftp-anon:10.0.0.5:21",
+			title: "Anonymous FTP Login Allowed",
+			severity: "high",
+			status: "Confirmed",
+			category: "auth",
+			endpointUrl: "10.0.0.5:21",
+			description: "FTP service permits anonymous login.",
+			source: "nmap",
+			toolEvidence: {
+				tool: "nmap",
+				checks: ["ftp-anon"],
+				output: "Anonymous FTP login allowed (FTP code 230)",
+				commands: ["nmap -Pn -p 21 --script ftp-anon 10.0.0.5"],
+				verificationCriteria: { pass: ["ftp-anon reports code 230"], fail: ["FTP code 530"] },
+			},
+			detectedAt: "2026-12-12T00:00:00.000Z",
+		};
+		const filtered: VulnerabilityFinding = { ...scannerFinding, id: "fp", title: "Filtered Catch-all Exposure", status: "FalsePositive" };
+		const md = renderMarkdownReport({ graph, findings: [filtered, scannerFinding], metrics: SAMPLE_METRICS });
+		const block = md.slice(md.indexOf("### 1. [HIGH] Anonymous FTP Login Allowed"));
+		const order = ["**Captured Evidence & Baseline Diff:**", "Anonymous FTP login allowed (FTP code 230)", "**Verification Criteria (오탐 판별 기준):**", "- **Pass**: `ftp-anon reports code 230`", "**Reproducible Command:**", "nmap -Pn -p 21 --script ftp-anon 10.0.0.5"];
+		const positions = order.map((text) => block.indexOf(text));
+		expect(positions.every((position) => position >= 0)).toBe(true);
+		expect(positions).toEqual([...positions].sort((a, b) => a - b));
+		expect(md).not.toContain("Filtered Catch-all Exposure");
 	});
 
 	it("renders empty-findings placeholder when no findings exist", () => {

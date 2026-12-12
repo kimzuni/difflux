@@ -3,9 +3,6 @@ import {
 } from "node:path";
 
 import {
-	runAiPlanner,
-} from "@/ai/index.ts";
-import {
 	writeAndValidateNucleiTemplate,
 } from "@/compiler/index.ts";
 import {
@@ -40,7 +37,6 @@ import {
 	assertValidScanCidr,
 	type FetchLike,
 	isCidrTargetInput,
-	runHeuristicVerification,
 } from "@/verifier/index.ts";
 
 import {
@@ -58,12 +54,12 @@ import {
 import {
 	buildHeadersWithCookies,
 	buildSeedEndpoint,
+	runVerifyStageChecks,
 } from "./verify.ts";
 
 
 
 const DEFAULT_SCANNER_TIMEOUT_MS = 120_000;
-const DEFAULT_LLM_TIMEOUT_MS = 120_000;
 
 
 
@@ -114,7 +110,6 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 	const displayTarget = targetCidr ?? targetUrl!.toString();
 	const mode = config.noAi || !config.llm ? "deterministic" : "ai-hybrid";
 	const scannerTimeoutMs = config.scannerTimeoutMs ?? DEFAULT_SCANNER_TIMEOUT_MS;
-	const llmTimeoutMs = config.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
 	const log = deps.debugLog ?? createDebugLogger(config.outputMode === "verbose", console.error, shouldUseColor({ noColor: config.noColor }));
 	const collector = new MetricsCollector(config.target, mode);
 	const warnings: string[] = [];
@@ -188,40 +183,10 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 
 	const allFindings = await runStage("Verify", async () => {
 		if (graph.endpoints.length === 0) return deduplicateFindings(nucleiFindings);
-		const collected: VulnerabilityFinding[] = [];
-		log("Verify", `Running deterministic heuristics across ${graph.endpoints.length} endpoint(s) (timeout=${config.timeoutMs}ms)`);
-		const heuristicRes = await runHeuristicVerification(graph, {
-			scope: config.scope,
-			concurrency: config.concurrency,
-			timeoutMs: config.timeoutMs,
-			headers: requestHeaders,
-			fetchFn: deps.fetchFn,
-		});
-		collector.addProbes(heuristicRes.probesExecuted);
-		warnings.push(...heuristicRes.warnings);
-		collected.push(...heuristicRes.findings);
-		log("Verify", `Heuristics completed: probes=${heuristicRes.probesExecuted}, findings=${heuristicRes.findings.length}`);
-
-		if (mode === "ai-hybrid" && config.llm) {
-			log("Verify", `Requesting LLM plan (model=${config.llm.model}, baseUrl=${config.llm.baseUrl}, llmTimeout=${llmTimeoutMs}ms)`);
-			const aiRes = await runAiPlanner(graph, {
-				scope: config.scope,
-				llm: config.llm,
-				timeoutMs: config.timeoutMs,
-				llmTimeoutMs,
-				headers: requestHeaders,
-				fetchFn: deps.fetchFn,
-				llmFetchFn: deps.llmFetchFn,
-			});
-			graph = aiRes.updatedGraph;
-			collector.addHypothesesProposed(aiRes.hypothesesProposed);
-			collector.addProbes(aiRes.probesExecuted);
-			collector.addLlmUsage(aiRes.usage);
-			warnings.push(...aiRes.warnings);
-			collected.push(...aiRes.findings);
-			log("Verify", `LLM planner completed: hypotheses=${aiRes.hypothesesProposed}, probes=${aiRes.probesExecuted}, findings=${aiRes.findings.length}, tokens=${aiRes.usage.totalTokens}, fallback=${aiRes.fallbackUsed}`);
-		}
-		return deduplicateFindings([...nucleiFindings, ...collected]);
+		const checked = await runVerifyStageChecks(config, graph, requestHeaders, deps, log, collector, nucleiFindings);
+		graph = checked.graph;
+		warnings.push(...checked.warnings);
+		return deduplicateFindings(checked.findings);
 	}, (findings) => `confirmed=${findings.filter((f) => f.status === "Confirmed").length}, suspected=${findings.filter((f) => f.status === "Suspected").length}`);
 
 	const templatesDir = join(config.outputDir, "templates");

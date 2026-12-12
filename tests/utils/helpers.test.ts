@@ -14,8 +14,11 @@ import {
 	hasHeaderCaseInsensitive,
 	isHttpUrl,
 	nonEmpty,
+	shellArg,
+	shellQuote,
 	shouldUseColor,
 	slugify,
+	toEvidenceSnippet,
 } from "@/utils/index.ts";
 
 
@@ -37,6 +40,21 @@ describe("shared utility helpers", () => {
 		expect(slugify("SQL Injection (id)!")).toBe("sql-injection-id");
 		expect(slugify("---Hello   World---")).toBe("hello-world");
 		expect(slugify("a".repeat(60), 10)).toHaveLength(10);
+	});
+
+	it("quotes shell arguments only when needed and escapes embedded single quotes", () => {
+		expect(shellQuote("it's")).toBe("'it'\\''s'");
+		expect(shellArg("192.168.56.130:3306")).toBe("192.168.56.130:3306");
+		expect(shellArg("http://app/?q=1&x=$(id)")).toBe("'http://app/?q=1&x=$(id)'");
+		expect(shellArg("")).toBe("''");
+	});
+
+	it("normalizes, strips control characters from, and bounds evidence snippets", () => {
+		expect(toEvidenceSnippet(undefined)).toBeUndefined();
+		expect(toEvidenceSnippet(" \r\n\u0000 ")).toBeUndefined();
+		expect(toEvidenceSnippet("a\r\nb\rc\u0007\td")).toBe("a\nb\nc\td");
+		expect(toEvidenceSnippet("x".repeat(300))).toHaveLength(250);
+		expect(toEvidenceSnippet("abcdef", 3)).toBe("abc");
 	});
 
 	it("looks up and checks HTTP headers case-insensitively", () => {

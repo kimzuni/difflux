@@ -35,6 +35,7 @@ import {
 	assertInScope,
 	assertValidScanCidr,
 	type FetchLike,
+	filterVerificationFindings,
 	isCidrTargetInput,
 	runHeuristicVerification,
 } from "@/verifier/index.ts";
@@ -106,22 +107,20 @@ export function buildSeedEndpoint(targetUrl: string): EndpointNode {
 	};
 }
 
-async function runVerifyStageChecks(
+/** Runs shared verification and evidence filters before findings reach compilation or reporting. */
+export async function runVerifyStageChecks(
 	config: ScanConfig,
 	initialGraph: AttackSurfaceGraph,
 	requestHeaders: Record<string, string>,
 	deps: VerifyPipelineDependencies,
 	log: DebugLogger,
 	collector?: MetricsCollector,
+	initialFindings: VulnerabilityFinding[] = [],
 ): Promise<{ graph: AttackSurfaceGraph; findings: VulnerabilityFinding[]; warnings: string[]; probesExecuted: number }> {
 	let graph = initialGraph;
-	const findings: VulnerabilityFinding[] = [];
+	const findings: VulnerabilityFinding[] = [...initialFindings];
 	const warnings: string[] = [];
 	let probesExecuted = 0;
-
-	if (graph.endpoints.length === 0) {
-		return { graph, findings, warnings, probesExecuted };
-	}
 
 	log("Verify", `Running deterministic heuristics across ${graph.endpoints.length} endpoint(s)`);
 	const heuristicRes = await runHeuristicVerification(graph, { scope: config.scope, concurrency: config.concurrency, timeoutMs: config.timeoutMs, headers: requestHeaders, fetchFn: deps.fetchFn });
@@ -143,7 +142,9 @@ async function runVerifyStageChecks(
 		findings.push(...aiRes.findings);
 	}
 
-	return { graph, findings, warnings, probesExecuted };
+	const filtered = await filterVerificationFindings(findings, { scope: config.scope, timeoutMs: config.timeoutMs, fetchFn: deps.fetchFn });
+	warnings.push(...filtered.warnings);
+	return { graph, findings: filtered.findings, warnings, probesExecuted };
 }
 
 async function runGraphVerifyPipeline(
@@ -223,9 +224,10 @@ export async function runVerifyPipeline(
 		deps.onStageStart?.("Verify");
 		log("Verify", `Running nuclei template ${templatePath.trim()} against ${targetUrl.toString()}`);
 		const res = await runNucleiScan(targetUrl.toString(), { templatePath: templatePath.trim(), timeoutMs: config.scannerTimeoutMs ?? 120_000, headers: config.headers, cookies: config.cookies, runCmd: deps.runCmd });
+		const filtered = await filterVerificationFindings(res.findings, { scope: config.scope, timeoutMs: config.timeoutMs, fetchFn: deps.fetchFn });
 		log("Verify", `Nuclei template completed: findings=${res.findings.length}`);
 		deps.onStageComplete?.("Verify", `findings=${res.findings.length}`);
-		return { graph, findings: res.findings, warnings: res.warnings };
+		return { graph, findings: filtered.findings, warnings: [...res.warnings, ...filtered.warnings] };
 	}
 
 	deps.onStageStart?.("Verify");

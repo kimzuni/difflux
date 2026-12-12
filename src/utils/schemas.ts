@@ -1,15 +1,14 @@
-import { z } from "zod";
+import {
+	z,
+} from "zod";
 
 import {
 	type AttackSurfaceGraph,
 	type AuthContext,
-	type DifferentialMetrics,
 	type EndpointNode,
 	type ExploitExtractRule,
 	type ExploitHypothesis,
 	type ExploitStep,
-	type HttpRequestSpec,
-	type HttpResponseSnapshot,
 	type LLMConfig,
 	type LLMPlanResponse,
 	type NmapPortConfig,
@@ -17,32 +16,23 @@ import {
 	type ServiceNode,
 	type ServiceScriptMetadata,
 	type TargetScope,
-	type VerificationEvidence,
-	type VulnerabilityFinding,
 } from "@/types/index.ts";
+
+import {
+	HttpMethodSchema,
+	SeveritySchema,
+	VulnerabilityCategorySchema,
+} from "./finding-schemas.ts";
+
+
+
+export * from "./finding-schemas.ts";
 
 
 
 const nonEmptyString = z.string().refine((s) => s.trim().length > 0, "Expected non-empty string");
 const portSchema = z.number().int().min(1).max(65535);
 const stringRecord = z.record(z.string(), z.string());
-
-const HttpMethodSchema = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
-const SeveritySchema = z.enum(["info", "low", "medium", "high", "critical"]);
-const FindingStatusSchema = z.enum(["Confirmed", "Suspected", "FalsePositive"]);
-const FindingSourceSchema = z.enum(["nmap", "nuclei", "heuristic", "ai-chain"]);
-const VulnerabilityCategorySchema = z.enum([
-	"sqli",
-	"xss",
-	"path-traversal",
-	"idor",
-	"ssrf",
-	"ssti",
-	"auth",
-	"misconfig",
-	"nuclei",
-	"other",
-]);
 
 /** Zod schema validating `TargetScope` boundaries and port ranges. */
 export const TargetScopeSchema: z.ZodType<TargetScope> = z.object({
@@ -151,68 +141,13 @@ export const AttackSurfaceGraphSchema: z.ZodType<AttackSurfaceGraph> = z.object(
 	authContexts: z.array(AuthContextSchema),
 });
 
-/** Zod schema validating `HttpRequestSpec`. */
-export const HttpRequestSpecSchema: z.ZodType<HttpRequestSpec> = z.object({
-	method: HttpMethodSchema,
-	url: nonEmptyString,
-	headers: stringRecord,
-	body: z.string().optional(),
-});
-
-/** Zod schema validating `HttpResponseSnapshot`. */
-export const HttpResponseSnapshotSchema: z.ZodType<HttpResponseSnapshot> = z.object({
-	status: z.number().finite(),
-	bodyLength: z.number().finite(),
-	latencyMs: z.number().finite(),
-	structureHash: z.string(),
-	headers: stringRecord,
-	bodySnippet: z.string().optional(),
-});
-
-/** Zod schema validating `DifferentialMetrics`. */
-export const DifferentialMetricsSchema: z.ZodType<DifferentialMetrics> = z.object({
-	statusDelta: z.number().finite(),
-	lengthDelta: z.number().finite(),
-	latencyDeltaMs: z.number().finite(),
-	structureHashChanged: z.boolean(),
-	reflectionMatched: z.boolean(),
-	unencodedReflection: z.boolean().optional(),
-	matchedIndicators: z.array(z.string()),
-});
-
-/** Zod schema validating `VerificationEvidence`. */
-export const VerificationEvidenceSchema: z.ZodType<VerificationEvidence> = z.object({
-	baselineRequest: HttpRequestSpecSchema.optional(),
-	baseline: HttpResponseSnapshotSchema,
-	probeRequest: HttpRequestSpecSchema,
-	probeResponse: HttpResponseSnapshotSchema,
-	diff: DifferentialMetricsSchema,
-	verdict: z.object({ status: FindingStatusSchema, reason: nonEmptyString }).optional(),
-	curlCommand: nonEmptyString,
-});
-
-/** Zod schema validating `VulnerabilityFinding`. */
-export const VulnerabilityFindingSchema: z.ZodType<VulnerabilityFinding> = z.object({
-	id: nonEmptyString,
-	title: nonEmptyString,
-	severity: SeveritySchema,
-	status: FindingStatusSchema,
-	category: VulnerabilityCategorySchema,
-	endpointUrl: nonEmptyString,
-	parameter: z.string().optional(),
-	description: nonEmptyString,
-	remediation: z.string().optional(),
-	source: FindingSourceSchema,
-	evidence: VerificationEvidenceSchema.optional(),
-	nucleiTemplatePath: z.string().optional(),
-	detectedAt: nonEmptyString,
-});
-
 const ExploitExtractRuleSchema: z.ZodType<ExploitExtractRule> = z.object({
 	name: nonEmptyString,
 	from: z.enum(["header", "body", "cookie"]),
 	pattern: nonEmptyString,
 });
+
+const nullToUndefined = <T extends z.ZodTypeAny>(schema: T) => z.preprocess((val) => (val === null ? undefined : val), schema);
 
 const stepBodySchema = z.preprocess(
 	(val) => (val === null ? undefined : (typeof val === "object" ? JSON.stringify(val) : val)),
@@ -224,9 +159,9 @@ export const ExploitStepSchema: z.ZodType<ExploitStep, unknown> = z.object({
 	name: nonEmptyString,
 	method: HttpMethodSchema.exclude(["PUT", "PATCH", "DELETE"]),
 	url: nonEmptyString,
-	headers: stringRecord.optional(),
+	headers: nullToUndefined(stringRecord.optional()),
 	body: stepBodySchema,
-	extract: z.array(ExploitExtractRuleSchema).optional(),
+	extract: nullToUndefined(z.array(ExploitExtractRuleSchema).optional()),
 });
 
 /** Zod schema validating `ExploitHypothesis` with at least one step. */
@@ -235,10 +170,10 @@ export const ExploitHypothesisSchema: z.ZodType<ExploitHypothesis, unknown> = z.
 	category: VulnerabilityCategorySchema,
 	severity: SeveritySchema,
 	targetEndpoint: nonEmptyString,
-	parameter: z.string().optional(),
+	parameter: nullToUndefined(z.string().optional()),
 	rationale: nonEmptyString,
 	steps: z.array(ExploitStepSchema).min(1),
-	expectedIndicators: z.array(z.string()).default([]),
+	expectedIndicators: nullToUndefined(z.array(z.string()).default([])),
 });
 
 /** Zod schema validating `LLMPlanResponse`. */

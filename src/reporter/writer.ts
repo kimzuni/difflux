@@ -34,7 +34,31 @@ import {
 
 
 
+const countSchema = z.number().int().nonnegative();
+const SavedMetricsSchema: z.ZodType<ScanMetrics> = z.object({
+	target: z.string(),
+	mode: z.enum(["deterministic", "ai-hybrid"]),
+	startedAt: z.string(),
+	finishedAt: z.string(),
+	totalDurationMs: z.number().nonnegative(),
+	stages: z.array(z.object({
+		stage: z.enum(["Recon", "Graph", "Scan", "Verify", "Compile", "Report"]),
+		durationMs: z.number().nonnegative(),
+		status: z.enum(["ok", "skipped", "warn"]),
+	})),
+	hypothesesProposed: countSchema,
+	probesExecuted: countSchema,
+	llmUsage: z.object({ promptTokens: countSchema, completionTokens: countSchema, totalTokens: countSchema }),
+	counts: z.object({
+		confirmed: countSchema,
+		suspected: countSchema,
+		falsePositivesFiltered: countSchema,
+		compiledTemplates: countSchema,
+	}),
+});
+
 const SavedReportSchema = z.object({
+	metrics: SavedMetricsSchema.optional().catch(undefined),
 	findings: z.array(VulnerabilityFindingSchema),
 	warnings: z.array(z.string()).default([]),
 	summary: z.object({
@@ -72,6 +96,9 @@ export interface LoadedScanReport {
 	confirmed: number;
 	suspected: number;
 	compiledTemplates: number;
+	/** Saved scan metrics; absent in legacy or malformed `report.json` files. */
+	metrics?: ScanMetrics;
+	/** Report files that exist on disk. */
 	reportPaths: string[];
 }
 
@@ -145,14 +172,29 @@ export async function loadScanReport(outputDir: string): Promise<LoadedScanRepor
 		throw new Error(`Invalid report.json schema: ${issue?.message ?? "validation failed"}`);
 	}
 
-	const { findings, warnings, summary } = validated.data;
+	const { findings, warnings, summary, metrics } = validated.data;
+	const markdownExists = await Bun.file(markdownPath).exists();
 	return {
 		graph,
 		findings,
 		warnings,
+		...(metrics ? { metrics } : {}),
 		confirmed: summary?.confirmed ?? findings.filter((f) => f.status === "Confirmed").length,
 		suspected: summary?.suspected ?? findings.filter((f) => f.status === "Suspected").length,
 		compiledTemplates: summary?.compiledTemplates ?? 0,
-		reportPaths: [markdownPath, jsonPath],
+		reportPaths: markdownExists ? [markdownPath, jsonPath] : [jsonPath],
 	};
+}
+
+/**
+ * Loads a saved run and rewrites its `report.md` with the current renderer, without archiving a new history run.
+ * Legacy `report.json` files without metrics are loaded as-is and `report.md` is left untouched.
+ * @throws {Error} Under the same conditions as `loadScanReport`.
+ */
+export async function rerenderScanReport(outputDir: string): Promise<LoadedScanReport> {
+	const loaded = await loadScanReport(outputDir);
+	if (!loaded.metrics) return loaded;
+	const markdownPath = join(outputDir, "report.md");
+	await Bun.write(markdownPath, renderMarkdownReport({ graph: loaded.graph, findings: loaded.findings, metrics: loaded.metrics, warnings: loaded.warnings }));
+	return { ...loaded, reportPaths: [markdownPath, join(outputDir, "report.json")] };
 }

@@ -1,12 +1,31 @@
 import {
+	type HttpResponseSnapshot,
+	type ToolEvidence,
+	type VerificationCriteria,
 	type VerificationEvidence,
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
+import {
+	getHeaderCaseInsensitive,
+} from "@/utils/index.ts";
 import {
 	buildCurlCommand,
 } from "@/verifier/index.ts";
 
 
+
+function codeBlock(value: string, language = "text"): string[] {
+	const fence = "`".repeat(Array.from(value.matchAll(/`+/g)).reduce((size, match) => Math.max(size, match[0].length + 1), 3));
+	return [`${fence}${language}`, value, fence];
+}
+
+function inlineCode(value: string, inTable = false): string {
+	const fence = "`".repeat(Array.from(value.matchAll(/`+/g)).reduce((size, match) => Math.max(size, match[0].length + 1), 1));
+	const normalized = value.replace(/\r?\n/g, " ");
+	const text = inTable ? normalized.replace(/\|/g, "\\|") : normalized;
+	const padding = text.startsWith("`") || text.endsWith("`") ? " " : "";
+	return `${fence}${padding}${text}${padding}${fence}`;
+}
 
 function formatSignedDelta(value: number, unit = ""): string {
 	const suffix = unit ? ` ${unit}` : "";
@@ -37,86 +56,97 @@ function summarizeLegacyVerdictReason(evidence: VerificationEvidence): string {
 
 function renderComparisonTable(evidence: VerificationEvidence): string[] {
 	const { baselineRequest, baseline, probeRequest, probeResponse, diff } = evidence;
-	const baseReqCell = baselineRequest ? `\`${baselineRequest.method} ${baselineRequest.url}\`` : "N/A";
-	const probeReqCell = `\`${probeRequest.method} ${probeRequest.url}\``;
+	const baseReqCell = baselineRequest ? inlineCode(`${baselineRequest.method} ${baselineRequest.url}`, true) : "N/A";
+	const probeReqCell = inlineCode(`${probeRequest.method} ${probeRequest.url}`, true);
 	const structureDelta = diff.structureHashChanged ? "Changed" : "Unchanged";
+	const baselineType = getHeaderCaseInsensitive(baseline.headers, "content-type");
+	const probeType = evidence.contentType ?? getHeaderCaseInsensitive(probeResponse.headers, "content-type");
 
 	return [
 		"| Metric | Baseline | Probe | Delta |",
 		"| --- | --- | --- | --- |",
 		`| Request | ${baseReqCell} | ${probeReqCell} | — |`,
 		`| HTTP Status | \`${baseline.status}\` | \`${probeResponse.status}\` | \`${formatSignedDelta(diff.statusDelta)}\` |`,
+		`| Content-Type | ${baselineType === undefined ? "N/A" : inlineCode(baselineType, true)} | ${probeType === undefined ? "N/A" : inlineCode(probeType, true)} | — |`,
 		`| Body Length | \`${baseline.bodyLength} B\` | \`${probeResponse.bodyLength} B\` | \`${formatSignedDelta(diff.lengthDelta, "B")}\` |`,
 		`| Latency | \`${baseline.latencyMs} ms\` | \`${probeResponse.latencyMs} ms\` | \`${formatSignedDelta(diff.latencyDeltaMs, "ms")}\` |`,
 		`| Structure Hash | \`${baseline.structureHash}\` | \`${probeResponse.structureHash}\` | ${structureDelta} |`,
 	];
 }
 
-function renderEvidenceReproduction(evidence: VerificationEvidence): string[] {
-	const { baselineRequest, baseline, probeResponse, diff, curlCommand } = evidence;
-	const lines: string[] = ["", "**Manual Reproduction:**", ""];
-
-	if (baselineRequest) {
-		const baselineCurl = buildCurlCommand(baselineRequest);
-		lines.push(`1. Send the baseline request (\`${baselineCurl}\`) and note the reference response (HTTP \`${baseline.status}\`, \`${baseline.bodyLength} B\`).`);
-		lines.push(`2. Run the verification \`curl\` command below and compare the probe response (HTTP \`${probeResponse.status}\`, \`${probeResponse.bodyLength} B\`, delta \`${formatSignedDelta(diff.lengthDelta, "B")}\`).`);
-	} else {
-		lines.push(`1. Run the verification \`curl\` command below and verify the response matches HTTP \`${probeResponse.status}\` (\`${probeResponse.bodyLength} B\`, baseline HTTP \`${baseline.status}\`).`);
-	}
-
-	lines.push(
-		"",
-		"**Reproducible curl:**",
-		"",
-		"```bash",
-		curlCommand,
-		"```",
-	);
-	return lines;
-}
-
-function renderFallbackReproduction(finding: VulnerabilityFinding): string[] {
-	if (/^https?:\/\//i.test(finding.endpointUrl)) {
-		const sampleCurl = buildCurlCommand({ method: "GET", url: finding.endpointUrl, headers: {} });
-		return [
-			"",
-			"**Manual Reproduction:**",
-			"",
-			`1. Run the read-only \`curl\` command below against \`${finding.endpointUrl}\` and inspect the response headers/body for the reported \`${finding.source}\` finding.`,
-			"",
-			"**Reproducible curl:**",
-			"",
-			"```bash",
-			sampleCurl,
-			"```",
-		];
-	}
-
+function renderSnapshot(label: string, snapshot: HttpResponseSnapshot, snippet = snapshot.bodySnippet): string[] {
+	const headers = Object.entries(snapshot.headers).map(([name, value]) => `${name}: ${value}`).join("\n");
 	return [
 		"",
-		"**Manual Reproduction:**",
+		`**${label} Response Headers:**`,
 		"",
-		`- Inspect service \`${finding.endpointUrl}\` directly and confirm the \`${finding.source}\` finding.`,
+		...(headers ? codeBlock(headers) : ["Not captured."]),
+		"",
+		`**${label} Body Snippet (up to 250 characters):**`,
+		"",
+		...(snippet === undefined ? ["Not captured."] : codeBlock(snippet.slice(0, 250))),
 	];
 }
 
-/** Renders the differential evidence table, verdict rationale, and copy-pasteable reproduction section for a finding. */
+function renderCriteria(criteria?: VerificationCriteria): string[] {
+	const lines = ["", "**Verification Criteria (오탐 판별 기준):**", ""];
+	if (!criteria) return [...lines, "Verification criteria were not captured; review the recorded evidence."];
+	lines.push(...criteria.pass.map((condition) => `- **Pass**: ${inlineCode(condition)}`));
+	lines.push(...criteria.fail.map((condition) => `- **Fail**: ${inlineCode(condition)}`));
+	return lines;
+}
+
+function renderReproduction(finding: VulnerabilityFinding): string[] {
+	const lines = ["", "**Reproducible Command:**", ""];
+	const baselineRequest = finding.evidence?.baselineRequest;
+	if (baselineRequest) lines.push("**Baseline:**", "", ...codeBlock(buildCurlCommand(baselineRequest), "bash"), "");
+	const command = finding.reproduction?.curlCommand ?? finding.evidence?.curlCommand;
+	const toolCommands = finding.toolEvidence?.commands ?? [];
+	if (command) lines.push("**Probe:**", "", ...codeBlock(command, "bash"));
+	else if (toolCommands.length > 0) {
+		toolCommands.forEach((toolCommand, index) => {
+			if (index > 0) lines.push("");
+			lines.push(...codeBlock(toolCommand, "bash"));
+		});
+	} else lines.push("No captured command is available for this finding.");
+	return lines;
+}
+
+function renderToolEvidence(evidence: ToolEvidence): string[] {
+	const matcher = evidence.matcherName ? ` (matcher: ${inlineCode(evidence.matcherName)})` : "";
+	const lines = [
+		`- **Captured By**: \`${evidence.tool}\` ${evidence.checks.map((check) => inlineCode(check)).join(", ")}${matcher}`,
+		"- **Baseline**: Not captured; this is a scanner match without a differential baseline request.",
+	];
+	if (evidence.status !== undefined) lines.push(`- **HTTP Status**: \`${evidence.status}\``);
+	const headers = Object.entries(evidence.headers ?? {}).map(([name, value]) => `${name}: ${value}`).join("\n");
+	if (headers) lines.push("", "**Key Response Headers:**", "", ...codeBlock(headers));
+	if (evidence.request) lines.push("", "**Captured Request (up to 250 characters):**", "", ...codeBlock(evidence.request));
+	lines.push("", "**Captured Output (up to 250 characters):**", "", ...(evidence.output ? codeBlock(evidence.output) : ["Not captured."]));
+	if (evidence.extracted?.length) lines.push("", "**Extracted:**", "", ...codeBlock(evidence.extracted.join("\n")));
+	return lines;
+}
+
+/** Renders captured evidence, stored review criteria, and recorded commands without inventing missing data. */
 export function renderFindingEvidenceSection(finding: VulnerabilityFinding): string[] {
 	const evidence = finding.evidence;
+	const lines: string[] = ["", "**Captured Evidence & Baseline Diff:**", ""];
 	if (!evidence) {
-		return renderFallbackReproduction(finding);
+		const toolEvidence = finding.toolEvidence;
+		const body = toolEvidence ? renderToolEvidence(toolEvidence) : ["No response evidence or baseline comparison was captured."];
+		return [...lines, ...body, ...renderCriteria(toolEvidence?.verificationCriteria), ...renderReproduction(finding)];
 	}
 
 	const verdictStatus = evidence.verdict?.status ?? finding.status;
 	const verdictReason = evidence.verdict?.reason ?? summarizeLegacyVerdictReason(evidence);
-	const lines: string[] = [
-		"",
-		"**Differential Verification Evidence:**",
-		"",
+	lines.push(
 		`- **Verdict**: \`${verdictStatus}\` — ${verdictReason}`,
 		"",
 		...renderComparisonTable(evidence),
-	];
+		...renderSnapshot("Baseline", evidence.baseline),
+		...renderSnapshot("Probe", evidence.probeResponse, evidence.bodySnippet),
+	);
+	if (evidence.extracted?.length) lines.push("", "**Extracted:**", "", ...codeBlock(evidence.extracted.join("\n")));
 
 	if (evidence.diff.reflectionMatched) {
 		const reflectionDetail = evidence.diff.unencodedReflection
@@ -126,9 +156,9 @@ export function renderFindingEvidenceSection(finding: VulnerabilityFinding): str
 	}
 	if (evidence.diff.matchedIndicators.length > 0) {
 		if (!evidence.diff.reflectionMatched) lines.push("");
-		lines.push(`- **Matched Indicators**: ${evidence.diff.matchedIndicators.map((m) => `\`${m}\``).join(", ")}`);
+		lines.push(`- **Matched Indicators**: ${evidence.diff.matchedIndicators.map((indicator) => inlineCode(indicator)).join(", ")}`);
 	}
 
-	lines.push(...renderEvidenceReproduction(evidence));
+	lines.push(...renderCriteria(evidence.verificationCriteria), ...renderReproduction(finding));
 	return lines;
 }

@@ -14,6 +14,9 @@ import {
 	verifyDifferentialProbe,
 } from "./diff.ts";
 import {
+	captureFindingReproduction,
+} from "./evidence.ts";
+import {
 	generateHeuristicProbes,
 	type HeuristicProbeOptions,
 } from "./heuristics.ts";
@@ -59,7 +62,7 @@ export async function runHeuristicVerification(
 	const findings: VulnerabilityFinding[] = [];
 	const warnings: string[] = [];
 
-	const getBaseline = (req: HttpRequestSpec): Promise<CapturedHttpResponse> => {
+	const getBaseline = (req: HttpRequestSpec, parameter: string): Promise<CapturedHttpResponse> => {
 		const key = `${req.method}:${req.url}:${req.body ?? ""}`;
 		let cached = baselineCache.get(key);
 		if (!cached) {
@@ -67,6 +70,7 @@ export async function runHeuristicVerification(
 				scope: options.scope,
 				timeoutMs: options.timeoutMs,
 				fetchFn: options.fetchFn,
+				parameter,
 			});
 			baselineCache.set(key, cached);
 		}
@@ -75,7 +79,7 @@ export async function runHeuristicVerification(
 
 	const tasks = cases.map((probeCase) => limiter.run(async () => {
 		try {
-			const baseline = await getBaseline(probeCase.baselineRequest);
+			const baseline = await getBaseline(probeCase.baselineRequest, probeCase.parameter);
 			const result: DifferentialVerificationResult = await verifyDifferentialProbe({
 				scope: options.scope,
 				baselineRequest: probeCase.baselineRequest,
@@ -85,6 +89,7 @@ export async function runHeuristicVerification(
 				expectedIndicators: probeCase.expectedIndicators,
 				timeoutMs: options.timeoutMs,
 				fetchFn: options.fetchFn,
+				parameter: probeCase.parameter,
 			});
 
 			if (result.status !== "FalsePositive") {
@@ -98,6 +103,7 @@ export async function runHeuristicVerification(
 					parameter: probeCase.parameter,
 					description: result.reason,
 					source: "heuristic",
+					reproduction: captureFindingReproduction(result.evidence),
 					evidence: result.evidence,
 					detectedAt: new Date().toISOString(),
 				});

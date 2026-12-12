@@ -12,6 +12,7 @@ import {
 	assertProbePolicy,
 	DestructivePayloadError,
 	ProbePolicyError,
+	resolveRequestCapKey,
 	ScopeViolationError,
 } from "@/verifier/index.ts";
 
@@ -69,5 +70,22 @@ describe("unconditional probe policy", () => {
 		for (const url of ["https://outside.test", "https://app.test:8443", "ftp://app.test", "https://user:pass@app.test"]) {
 			expect(() => assertProbePolicy({ ...request, url }, scope)).toThrow(ScopeViolationError);
 		}
+	});
+
+	it("derives normalized endpoint and parameter cap keys from query, form, and JSON bodies", () => {
+		const key = (url: string, body?: string, parameter?: string) => resolveRequestCapKey(new URL(url), body, parameter);
+		expect(key("https://app.test/Users/42/Orders/550e8400-e29b-41d4-a716-446655440000/?id=1")).toEqual({ endpoint: "https://app.test/users/{id}/orders/{id}", parameter: "id" });
+		expect(key("https://app.test/blob/0123456789abcdef0123/%73earch").endpoint).toBe("https://app.test/blob/{id}/search");
+		expect(key("https://app.test/")).toEqual({ endpoint: "https://app.test/", parameter: "*" });
+		expect(key("https://app.test/a?x=1&y=2").parameter).toBe("*");
+		expect(key("https://app.test/a?x=1&y=2", undefined, " Y ").parameter).toBe("y");
+		expect(key("https://app.test/a?x=1&y=2", undefined, "z").parameter).toBe("*");
+		expect(key("https://app.test/a?x=1", undefined, "").parameter).toBe("x");
+		expect(key("https://app.test/a", "user=bob&token=1", "token").parameter).toBe("token");
+		expect(key("https://app.test/a", "{\"Name\":\"x\"}").parameter).toBe("name");
+		expect(key("https://app.test/a", "[1,2]").parameter).toBe("*");
+		expect(key("https://app.test/a", "{broken=1").parameter).toBe("{broken");
+		expect(key("https://app.test/a", "plain text").parameter).toBe("*");
+		expect(key("https://app.test/a?%2571=1").parameter).toBe("q");
 	});
 });

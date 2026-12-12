@@ -9,55 +9,33 @@ import {
 } from "node:path";
 
 import {
-	z,
-} from "zod";
-
-import {
 	type EndpointNode,
 	type ServiceNode,
-	type Severity,
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
 import {
 	appendHeaderFlags,
 	evaluateSubprocessResult,
 	getErrorMessage,
-	nonEmpty,
-	parseJsonlWithSchema,
 	runSubprocess,
 	type SubprocessRunner,
 } from "@/utils/index.ts";
 
 import {
+	parseNucleiJsonl,
+} from "./nuclei-parser.ts";
+import {
 	buildNonHttpTargetPlans,
 	buildParameterizedDastUrls,
-	inferNucleiCategory,
 	resolveNucleiTags,
 } from "./nuclei-tags.ts";
 
 
 
-const VALID_SEVERITIES = new Set<Severity>(["info", "low", "medium", "high", "critical"]);
 const REQUIRED_TEMPLATE_DIRS = ["http", "network", "ssl", "dast"] as const;
 const NETWORK_TEMPLATE_PATHS = ["network/", "ssl/"] as const;
 const EXCLUDED_NETWORK_TAGS = "brute,bruteforce";
 const EXCLUDED_HTTP_TAGS = "wp-plugin,wp-theme,brute,bruteforce,dos,fuzz";
-
-const NucleiLineSchema = z.object({
-	"template-id": z.string().min(1),
-	"info": z.object({
-		name: z.string().min(1),
-		severity: z.string().optional(),
-		description: z.string().optional(),
-		remediation: z.string().optional(),
-		tags: z.union([z.array(z.string()), z.string()]).optional(),
-	}),
-	"host": z.string().optional(),
-	"matched-at": z.string().optional(),
-	"matcher-name": z.string().optional(),
-	"extracted-results": z.array(z.string()).optional(),
-	"timestamp": z.string().optional(),
-});
 
 
 
@@ -100,49 +78,6 @@ export interface NucleiScanResult {
 }
 
 
-
-function normalizeSeverity(raw?: string): Severity {
-	const lower = (raw ?? "info").toLowerCase() as Severity;
-	return VALID_SEVERITIES.has(lower) ? lower : "info";
-}
-
-function normalizeTemplateTags(raw?: string[] | string): string[] {
-	if (!raw) return [];
-	const items = Array.isArray(raw) ? raw : raw.split(",");
-	return items.map((t) => t.trim().toLowerCase()).filter(Boolean);
-}
-
-/** Parses `nuclei -jsonl` stdout into `VulnerabilityFinding` entries, skipping malformed lines. */
-export function parseNucleiJsonl(jsonl: string): VulnerabilityFinding[] {
-	const findings: VulnerabilityFinding[] = [];
-	const items = parseJsonlWithSchema(jsonl, NucleiLineSchema);
-
-	for (const item of items) {
-		const endpointUrl = nonEmpty(item["matched-at"]) ?? nonEmpty(item.host);
-		if (!endpointUrl) continue;
-
-		const tags = normalizeTemplateTags(item.info.tags);
-		const extractedNote = item["extracted-results"]?.length
-			? ` Extracted: ${item["extracted-results"].join(", ")}`
-			: "";
-		const description = (nonEmpty(item.info.description) ?? `Matched Nuclei template ${item["template-id"]}`) + extractedNote;
-
-		findings.push({
-			id: `nuclei:${item["template-id"]}:${findings.length + 1}`,
-			title: item.info.name,
-			severity: normalizeSeverity(item.info.severity),
-			status: "Confirmed",
-			category: inferNucleiCategory(tags),
-			endpointUrl,
-			description,
-			remediation: nonEmpty(item.info.remediation),
-			source: "nuclei",
-			detectedAt: nonEmpty(item.timestamp) ?? new Date().toISOString(),
-		});
-	}
-
-	return findings;
-}
 
 async function readTemplateDirEntries(dir: string): Promise<Set<string>> {
 	try {

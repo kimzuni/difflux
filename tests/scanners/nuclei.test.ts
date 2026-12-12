@@ -20,7 +20,6 @@ import {
 
 import {
 	buildNonHttpTargets,
-	parseNucleiJsonl,
 	runNucleiDastScan,
 	runNucleiNetworkScan,
 	runNucleiScan,
@@ -85,31 +84,6 @@ describe("nuclei targeted scanner", () => {
 		await rm(populatedDir, { recursive: true, force: true });
 		await rm(partialDir, { recursive: true, force: true });
 		await rm(emptyDir, { recursive: true, force: true });
-	});
-	it("parses Nuclei JSONL lines into VulnerabilityFinding entries and skips malformed lines", () => {
-		const findings = parseNucleiJsonl(SAMPLE_NUCLEI_JSONL);
-		expect(findings).toHaveLength(2);
-
-		const first = findings[0];
-		expect(first?.id).toBe("nuclei:nginx-version-exposure:1");
-		expect(first?.severity).toBe("low");
-		expect(first?.status).toBe("Confirmed");
-		expect(first?.category).toBe("misconfig");
-		expect(first?.source).toBe("nuclei");
-		expect(first?.description).toContain("nginx/1.25.4");
-		expect(first?.remediation).toBe("Set server_tokens off in nginx.conf.");
-
-		const second = findings[1];
-		expect(second?.severity).toBe("high");
-		expect(second?.category).toBe("xss");
-		expect(second?.endpointUrl).toBe("http://app.local:8080/search?q=test");
-
-		const generic = parseNucleiJsonl(JSON.stringify({
-			"template-id": "generic-cve",
-			"info": { name: "Generic CVE", severity: "medium", tags: ["cve"] },
-			"host": "http://app.local:8080",
-		}));
-		expect(generic[0]?.category).toBe("nuclei");
 	});
 
 	it("invokes nuclei with -duc, dynamically mapped -tags, headers, and cookies", async () => {

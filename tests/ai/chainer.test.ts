@@ -141,6 +141,7 @@ describe("multi-step HTTP chainer", () => {
 		);
 
 		expect(chainRes.status).toBe("Confirmed");
+		expect(chainRes.finding?.reproduction).toEqual({ ...chainRes.finding!.evidence!.probeRequest, curlCommand: chainRes.finding!.evidence!.curlCommand });
 		expect(chainRes.finding?.evidence?.diff.matchedIndicators).toEqual(["ADMIN_GRANTED"]);
 		expect(chainRes.authContext?.headers["Content-Type"]).toContain("application/json");
 		expect(chainRes.warnings[0]).toContain("failed to extract \"missingVal\"");

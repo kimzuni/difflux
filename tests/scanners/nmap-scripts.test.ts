@@ -5,14 +5,10 @@ import {
 } from "bun:test";
 
 import {
-	extractServiceMetadataFindings,
 	parseNmapPortScripts,
 	resolveSafeNmapScripts,
 	SAFE_NMAP_SCRIPTS,
 } from "@/scanners/index.ts";
-import {
-	type ServiceNode,
-} from "@/types/index.ts";
 
 
 
@@ -86,6 +82,35 @@ describe("Nmap safe NSE script whitelist and parser", () => {
 		expect(sshMeta?.ftpAnonymousAllowed).toBeUndefined();
 	});
 
+	it("ignores SSH banner text as an auth method and treats compression 'none' as non-cryptographic", () => {
+		const structured = parseNmapPortScripts([
+			{
+				"@_id": "ssh-auth-methods",
+				"@_output": "Supported authentication methods:\n  publickey",
+				"elem": [{ "#text": "---\n~ barry, don't forget ~\n---" }],
+				"table": [{ "@_key": "Supported authentication methods", "elem": ["publickey", "gssapi-with-mic"] }],
+			},
+			{
+				"@_id": "ssh2-enum-algos",
+				"@_output": "kex_algorithms: (1)",
+				"table": [
+					{ "@_key": "encryption_algorithms", "elem": ["none", "aes256-gcm@openssh.com"] },
+					{ "@_key": "compression_algorithms", "elem": ["none"] },
+				],
+			},
+		]);
+		expect(structured?.sshAuthMethods).toEqual(["publickey", "gssapi-with-mic"]);
+		expect(structured?.sshWeakAlgorithms).toEqual(["none"]);
+
+		const textOnly = parseNmapPortScripts([
+			{
+				"@_id": "ssh2-enum-algos",
+				"@_output": "  mac_algorithms: (1)\n      hmac-sha2-256\n  compression_algorithms: (1)\n      none",
+			},
+		]);
+		expect(textOnly?.sshWeakAlgorithms).toBeUndefined();
+	});
+
 	it("falls back to plain text script output parsing and detects anonymous FTP login", () => {
 		const textFallback = parseNmapPortScripts([
 			{
@@ -118,47 +143,5 @@ describe("Nmap safe NSE script whitelist and parser", () => {
 		]);
 		expect(ftpDenied?.ftpAnonymousAllowed).toBeUndefined();
 		expect(ftpDenied?.sshWeakAlgorithms).toBeUndefined();
-	});
-
-	it("promotes Nmap NSE service metadata into Confirmed VulnerabilityFindings", () => {
-		const services: ServiceNode[] = [
-			{ host: "192.168.56.114", port: 80, protocol: "tcp", service: "http", isHttp: true, scheme: "http", technologies: [] },
-			{
-				host: "192.168.56.114",
-				port: 22,
-				protocol: "tcp",
-				service: "ssh",
-				isHttp: false,
-				technologies: ["openssh"],
-				metadata: {
-					sshAuthMethods: ["publickey", "password"],
-					sshWeakAlgorithms: ["diffie-hellman-group1-sha1", "hmac-sha1"],
-				},
-			},
-			{
-				host: "::1",
-				port: 21,
-				protocol: "tcp",
-				service: "ftp",
-				isHttp: false,
-				technologies: ["proftpd"],
-				metadata: {
-					ftpAnonymousAllowed: true,
-				},
-			},
-		];
-
-		const findings = extractServiceMetadataFindings(services);
-		expect(findings).toHaveLength(3);
-		expect(findings[0]?.title).toBe("Weak SSH Algorithms Supported");
-		expect(findings[0]?.severity).toBe("medium");
-		expect(findings[0]?.endpointUrl).toBe("192.168.56.114:22");
-		expect(findings[0]?.source).toBe("nmap");
-		expect(findings[1]?.title).toBe("SSH Password Authentication Enabled");
-		expect(findings[1]?.severity).toBe("low");
-		expect(findings[1]?.category).toBe("auth");
-		expect(findings[2]?.title).toBe("Anonymous FTP Login Allowed");
-		expect(findings[2]?.severity).toBe("high");
-		expect(findings[2]?.endpointUrl).toBe("[::1]:21");
 	});
 });

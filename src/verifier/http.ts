@@ -3,6 +3,9 @@ import {
 	type HttpResponseSnapshot,
 	type TargetScope,
 } from "@/types/index.ts";
+import {
+	shellQuote,
+} from "@/utils/index.ts";
 
 import {
 	waitForProbePermit,
@@ -33,19 +36,19 @@ export interface ScopedHttpOptions {
 	maxRedirects?: number;
 	/** Optional `fetch` override for deterministic unit tests. */
 	fetchFn?: FetchLike;
+	/** Parameter under test, used as the request-cap key when the request actually sends it. */
+	parameter?: string;
 }
 
 /** Captured response snapshot paired with full response body text for differential analysis. */
 export interface CapturedHttpResponse {
 	snapshot: HttpResponseSnapshot;
 	body: string;
+	/** Final request supplied to fetch for this response; absent in legacy captures. */
+	request?: HttpRequestSpec;
 }
 
 
-
-function shellQuote(value: string): string {
-	return `'${value.replace(/'/g, "'\\''")}'`;
-}
 
 function normalizeJsonShape(value: unknown): unknown {
 	if (Array.isArray(value)) {
@@ -121,15 +124,22 @@ export async function sendScopedRequest(
 	const startedAt = performance.now();
 	let policyWaitMs = 0;
 	let response: Response | undefined;
+	let dispatchedRequest: HttpRequestSpec | undefined;
 
 	for (let hop = 0; hop <= maxRedirects; hop++) {
 		const policyStartedAt = performance.now();
-		await waitForProbePermit({ ...request, url: currentUrl, method: currentMethod, body: currentBody }, options.scope);
+		await waitForProbePermit({ ...request, url: currentUrl, method: currentMethod, body: currentBody }, options.scope, options.parameter);
 		policyWaitMs += performance.now() - policyStartedAt;
-		response = await fetchFn(currentUrl, {
+		dispatchedRequest = {
 			method: currentMethod,
-			headers: request.headers,
+			url: currentUrl,
+			headers: { ...request.headers },
 			body: currentMethod === "GET" || currentMethod === "HEAD" ? undefined : currentBody,
+		};
+		response = await fetchFn(currentUrl, {
+			method: dispatchedRequest.method,
+			headers: dispatchedRequest.headers,
+			body: dispatchedRequest.body,
 			redirect: "manual",
 			signal: AbortSignal.timeout(timeoutMs),
 		});
@@ -161,11 +171,13 @@ export async function sendScopedRequest(
 
 	return {
 		body,
+		request: dispatchedRequest,
 		snapshot: {
 			status: finalResponse.status,
 			bodyLength: body.length,
 			latencyMs,
 			structureHash: computeStructureHash(body, headers["content-type"]),
+			bodyHash: new Bun.CryptoHasher("sha256").update(body).digest("hex"),
 			headers,
 			bodySnippet: body.length > 0 ? body.slice(0, BODY_SNIPPET_LIMIT) : undefined,
 		},

@@ -1,4 +1,6 @@
+export * from "./baseline.ts";
 export * from "./diff.ts";
+export * from "./evidence.ts";
 export * from "./heuristic-runner.ts";
 export * from "./heuristics.ts";
 export * from "./http.ts";

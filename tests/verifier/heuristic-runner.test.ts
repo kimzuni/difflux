@@ -131,9 +131,10 @@ describe("runHeuristicVerification", () => {
 		});
 
 		expect(result.warnings).toHaveLength(2);
-		expect(result.warnings.every((warning) => warning.includes("endpoint request cap (5)"))).toBe(true);
+		expect(result.warnings.every((warning) => warning.includes("parameter request cap (5)"))).toBe(true);
 		const reflectionFinding = result.findings.find((f) => f.parameter === "q");
 		expect(reflectionFinding?.status).toBe("Confirmed");
+		expect(reflectionFinding?.reproduction).toEqual({ ...reflectionFinding!.evidence!.probeRequest, curlCommand: reflectionFinding!.evidence!.curlCommand });
 		expect(reflectionFinding?.evidence?.diff.reflectionMatched).toBe(true);
 		expect(reflectionFinding?.evidence?.diff.unencodedReflection).toBe(true);
 	});
@@ -188,7 +189,7 @@ describe("runHeuristicVerification", () => {
 		expect(result.findings.some((f) => f.category === "sqli" && f.status === "Confirmed")).toBe(true);
 		expect(result.findings.some((f) => f.category === "path-traversal" && f.status === "Confirmed")).toBe(true);
 		expect(result.findings.some((f) => f.category === "ssti")).toBe(false);
-		expect(result.warnings.some((warning) => warning.includes("endpoint request cap (5)"))).toBe(true);
+		expect(result.warnings.some((warning) => warning.includes("parameter request cap (5)"))).toBe(true);
 
 		const safeGraph = buildAttackSurfaceGraph({
 			target: baseUrl,

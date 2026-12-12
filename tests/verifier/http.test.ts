@@ -117,5 +117,6 @@ describe("scoped HTTP client, structure hasher, and curl builder", () => {
 		);
 		expect(res.snapshot.status).toBe(200);
 		expect(res.body).toContain("\"status\":\"ok\"");
+		expect(res.request).toEqual({ method: "GET", url: `${baseUrl}/static`, headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: undefined });
 	});
 });

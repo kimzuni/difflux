@@ -54,8 +54,9 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   ├── utils/                # Zod schemas, runtime guards & JSON sanitizers + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting utils
 │   │   ├── schemas.ts        # Zod runtime schemas for domain & LLM models
+│   │   ├── finding-schemas.ts # Captured request, evidence & finding schemas
 │   │   ├── guards.ts         # Type guard wrappers & ScanConfig validator
-│   │   ├── helpers.ts        # Shared error, string/slug, header & CLI-flag helpers
+│   │   ├── helpers.ts        # Shared error, string/slug, shell-quoting, snippet, header & CLI-flag helpers
 │   │   ├── json.ts           # Markdown fence stripper, JSONL & LLM JSON parsers
 │   │   └── spawn.ts          # Timeout-bounded Bun.spawn runner & warning evaluator
 │   ├── orchestrator/         # FSM pipeline & scan metrics collector + `index.ts` barrel
@@ -70,11 +71,13 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── httpx.ts          # Httpx JSONL tech-fingerprinting wrapper & graph merger
 │   │   ├── wordlist.ts       # Local wordlist resolver & remote default wordlist cache
 │   │   ├── nmap-discovery.ts # CIDR alive-host discovery (`nmap -sn -oX -`) & local IP filter
+│   │   ├── nmap-findings.ts  # NSE metadata to findings with script output & read-only re-check commands
 │   │   ├── nmap-scripts.ts   # Allowlisted safe NSE scripts & `<script>` XML metadata parser
 │   │   ├── nmap.ts           # Nmap XML parser & async scan wrapper
 │   │   ├── katana.ts         # Katana JSONL parser, static asset filter & crawler wrapper
 │   │   ├── nuclei-tags.ts    # Tech-stack to Nuclei `-tags` dynamic mapper
-│   │   └── nuclei.ts         # Nuclei JSONL parser & targeted scan wrapper
+│   │   ├── nuclei-parser.ts  # Nuclei JSONL parser & raw request/response/curl tool evidence builder
+│   │   └── nuclei.ts         # Nuclei template bootstrap & targeted HTTP/network/DAST scan wrappers
 │   ├── graph/                # Attack Surface State Graph + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting graph modules
 │   │   ├── builder.ts        # Service/endpoint deduplication & graph builder
@@ -92,8 +95,10 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── index.ts          # Public barrel re-exporting verifier modules
 │   │   ├── scope.ts          # Strict TargetScope & CIDR/redirect enforcement
 │   │   ├── safety.ts         # Destructive payload filter & concurrency limiter
-│   │   ├── policy.ts         # Unconditional request content, method & scope policy
-│   │   ├── runner.ts         # Shared endpoint request cap & rate-limited admission
+│   │   ├── policy.ts         # Unconditional request content, method & scope policy; `(endpoint + parameter)` cap keys
+│   │   ├── runner.ts         # Shared request caps, execution evidence & catch-all finding gates
+│   │   ├── evidence.ts       # Captured evidence summaries & request metadata
+│   │   ├── baseline.ts       # Cached missing-path controls & conservative catch-all comparison
 │   │   ├── http.ts           # Scoped HTTP client, structure hasher & curl builder
 │   │   ├── diff.ts           # Baseline recorder & differential HTTP verifier
 │   │   ├── heuristics.ts     # Deterministic canary probe generator & custom template hook
@@ -110,7 +115,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │       ├── history.ts        # Archived run listing, resolution, and report diff renderer
 │       ├── markdown.ts       # Severity-sorted report.md renderer
 │       ├── terminal.ts       # Pure Unicode tree & stage progress renderer
-│       └── writer.ts         # report.md & report.json disk writer
+│       └── writer.ts         # report.md & report.json disk writer, saved-run loader & report.md re-renderer
 ├── tests/                    # Unit & integration tests mirroring src/ 1:1 (<module>/<file>.test.ts)
 ├── Dockerfile
 ├── docker-compose.yml
@@ -186,6 +191,24 @@ Keep this directory map synchronized whenever new submodules are added or split:
 - **Tag-Aware Nuclei Routing (`src/scanners/nuclei.ts`):**
   - Map detected technology identifiers (e.g., `wordpress`, `php`, `nginx`, `spring`) to prioritized `nuclei` template tags alongside baseline misconfiguration/exposure checks.
   - Never restrict `nuclei` exclusively to detected tech tags when fingerprinting returns empty or ambiguous results; retain baseline CVE/misconfiguration coverage as a fallback.
+
+### Reproducible Non-Destructive Verification & Anti-Hallucination Rules (`Verify` & `Report`)
+
+- **Non-Weaponized Reproducibility:**
+  - Never generate weaponized exploit scripts, data-exfiltration queries, or destructive payloads in probes or reports.
+  - Instead, every `Confirmed` or `Suspected` finding in `report.md` must provide an exact, copy-pasteable non-destructive HTTP reproduction command (`curl` with exact method, path, headers, and benign boundary/canary parameters) alongside deterministic pass/fail verification criteria so reviewers can independently rule out false positives or LLM hallucinations without extra research.
+- **Mandatory Differential & Captured Evidence (`src/reporter/`):**
+  - Every finding in `report.md` must render:
+    1. **Exact Reproduction Request:** Complete non-destructive `curl` command (including custom headers, query/body parameters, and benign test inputs) actually dispatched during verification.
+    2. **Captured Response Snapshot:** Observed HTTP status code, key headers (`Content-Type`, `Content-Length`), and a truncated body/banner snippet (max 250 chars) or extracted tool match (`Extracted`).
+    3. **Baseline vs. Probe Differential & Verification Criteria:** Side-by-side comparison against the baseline response (status/length/structure delta) and explicit reviewer pass/fail criteria (e.g., what response pattern confirms the finding vs. indicates a soft-404 or hallucination).
+- **Soft 404 / Catch-All & Hallucination Gate (`src/verifier/`):**
+  - Compare path-based exposure findings against a baseline probe to a guaranteed non-existent path on the same host/prefix; filter matching responses into `False Positives Filtered`.
+  - Reject any LLM-proposed finding that lacks captured HTTP/service evidence from an actual executed probe or tool output.
+- **Protocol-Aware Non-HTTP Verification:**
+  - For non-HTTP services (`21/FTP`, `22/SSH`, `3306/MySQL`), render the captured banner/algorithm output and provide read-only protocol verification commands (e.g., `nmap -p 21 --script ftp-anon`, `ssh -vv -o BatchMode=yes`) instead of generic inspection placeholders.
+- **Granular Request Cap (`src/verifier/policy.ts`):**
+  - Scope request caps by `(normalized endpoint path + parameter key)` rather than host-wide, while strictly blocking brute-force loops and destructive payloads.
 
 ## 4. Coding Conventions & Quality Rules
 

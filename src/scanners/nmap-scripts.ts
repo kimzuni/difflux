@@ -1,7 +1,5 @@
 import {
-	type ServiceNode,
 	type ServiceScriptMetadata,
-	type VulnerabilityFinding,
 } from "@/types/index.ts";
 
 
@@ -15,6 +13,9 @@ export const SAFE_NMAP_SCRIPTS = [
 ] as const;
 
 const SAFE_NMAP_SCRIPT_SET = new Set<string>(SAFE_NMAP_SCRIPTS);
+const SSH_AUTH_METHOD_PATTERN = /^[a-z][a-z0-9-]*(?:@[a-z0-9.-]+)?$/;
+/** `ssh2-enum-algos` tables whose `none` entry means "no compression" rather than a weak cipher. */
+const SSH_NON_CRYPTO_TABLES = new Set(["compression_algorithms"]);
 const WEAK_SSH_ALGO_PATTERN = /(?:^|-)(?:md5|sha1|des|3des|cbc|none)(?:$|[-@])|arcfour|diffie-hellman-group1-sha1|umac-64/i;
 
 
@@ -86,10 +87,11 @@ function extractElemValues(elems?: (string | { "#text"?: string })[]): string[] 
 	return values;
 }
 
-function collectScriptElements(script: RawNmapScript): string[] {
+function collectScriptElements(script: RawNmapScript, skipTables: ReadonlySet<string> = new Set()): string[] {
 	const values = extractElemValues(script.elem);
 	const walk = (tables?: RawNmapScriptTable[]): void => {
 		for (const tbl of tables ?? []) {
+			if (tbl["@_key"] && skipTables.has(tbl["@_key"])) continue;
 			values.push(...extractElemValues(tbl.elem));
 			walk(tbl.table);
 		}
@@ -108,12 +110,12 @@ function parseIndentedOutputLines(output: string): string[] {
 function extractSshAuthMethods(script: RawNmapScript, output: string): string[] {
 	const rawItems = collectScriptElements(script);
 	const candidates = rawItems.length > 0 ? rawItems : parseIndentedOutputLines(output);
-	return [...new Set(candidates.map((m) => m.toLowerCase()))];
+	return [...new Set(candidates.map((m) => m.toLowerCase()).filter((m) => SSH_AUTH_METHOD_PATTERN.test(m)))];
 }
 
 function extractWeakSshAlgorithms(script: RawNmapScript, output: string): string[] {
-	const rawItems = collectScriptElements(script);
-	const candidates = rawItems.length > 0 ? rawItems : parseIndentedOutputLines(output);
+	const rawItems = collectScriptElements(script, SSH_NON_CRYPTO_TABLES);
+	const candidates = rawItems.length > 0 ? rawItems : parseIndentedOutputLines(output.split(/^\s*compression_algorithms:/m)[0] ?? "");
 	return [...new Set(candidates.filter((algo) => WEAK_SSH_ALGO_PATTERN.test(algo)))].sort();
 }
 
@@ -166,67 +168,4 @@ export function parseNmapPortScripts(scripts?: RawNmapScript[]): ServiceScriptMe
 		...(sshWeakAlgorithms ? { sshWeakAlgorithms } : {}),
 		...(ftpAnonymousAllowed !== undefined ? { ftpAnonymousAllowed } : {}),
 	};
-}
-
-function formatServiceEndpoint(host: string, port: number): string {
-	return host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
-}
-
-/** Converts non-destructive Nmap NSE script findings (`ServiceNode.metadata`) into `VulnerabilityFinding` entries. */
-export function extractServiceMetadataFindings(services: ServiceNode[]): VulnerabilityFinding[] {
-	const findings: VulnerabilityFinding[] = [];
-	const detectedAt = new Date().toISOString();
-
-	for (const service of services) {
-		const meta = service.metadata;
-		if (!meta) continue;
-		const endpointUrl = formatServiceEndpoint(service.host, service.port);
-
-		if (meta.sshWeakAlgorithms && meta.sshWeakAlgorithms.length > 0) {
-			findings.push({
-				id: `nmap:ssh-weak-algos:${endpointUrl}`,
-				title: "Weak SSH Algorithms Supported",
-				severity: "medium",
-				status: "Confirmed",
-				category: "misconfig",
-				endpointUrl,
-				description: `SSH service advertises deprecated or weak algorithms: ${meta.sshWeakAlgorithms.join(", ")}.`,
-				remediation: "Disable legacy CBC, SHA-1, MD5, arcfour, and 1024-bit DH algorithms in sshd_config.",
-				source: "nmap",
-				detectedAt,
-			});
-		}
-
-		if (meta.sshAuthMethods?.some((m) => m === "password" || m === "keyboard-interactive")) {
-			findings.push({
-				id: `nmap:ssh-password-auth:${endpointUrl}`,
-				title: "SSH Password Authentication Enabled",
-				severity: "low",
-				status: "Confirmed",
-				category: "auth",
-				endpointUrl,
-				description: `SSH service permits password-based authentication (methods: ${meta.sshAuthMethods.join(", ")}).`,
-				remediation: "Set PasswordAuthentication no in sshd_config and enforce SSH key-based authentication.",
-				source: "nmap",
-				detectedAt,
-			});
-		}
-
-		if (meta.ftpAnonymousAllowed) {
-			findings.push({
-				id: `nmap:ftp-anon:${endpointUrl}`,
-				title: "Anonymous FTP Login Allowed",
-				severity: "high",
-				status: "Confirmed",
-				category: "auth",
-				endpointUrl,
-				description: "FTP service permits unauthenticated anonymous login (confirmed by Nmap ftp-anon).",
-				remediation: "Disable anonymous FTP login in server configuration and migrate to authenticated SFTP/FTPS.",
-				source: "nmap",
-				detectedAt,
-			});
-		}
-	}
-
-	return findings;
 }

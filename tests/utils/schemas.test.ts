@@ -85,4 +85,35 @@ describe("Zod runtime domain schemas", () => {
 			expect(ExploitStepSchema.safeParse({ ...step, method }).success).toBe(true);
 		}
 	});
+
+	it("normalizes null optional fields in LLM plan hypotheses and steps", () => {
+		const parsed = LLMPlanResponseSchema.safeParse({
+			hypotheses: [{
+				title: "Probe with nullable optional fields",
+				category: "misconfig",
+				severity: "low",
+				targetEndpoint: "http://localhost:8080/",
+				parameter: null,
+				rationale: "Check endpoint",
+				steps: [{
+					name: "s1",
+					method: "GET",
+					url: "http://localhost:8080/",
+					headers: null,
+					body: null,
+					extract: null,
+				}],
+				expectedIndicators: null,
+			}],
+		});
+		expect(parsed.success).toBe(true);
+		if (parsed.success) {
+			const h = parsed.data.hypotheses[0]!;
+			expect(h.parameter).toBeUndefined();
+			expect(h.expectedIndicators).toEqual([]);
+			expect(h.steps[0]?.headers).toBeUndefined();
+			expect(h.steps[0]?.body).toBeUndefined();
+			expect(h.steps[0]?.extract).toBeUndefined();
+		}
+	});
 });

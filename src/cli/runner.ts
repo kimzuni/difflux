@@ -9,11 +9,11 @@ import {
 import {
 	compareReportRuns,
 	listHistoryRuns,
-	loadScanReport,
 	renderHistoryList,
 	renderStageStart,
 	renderStageSummary,
 	renderTerminalTree,
+	rerenderScanReport,
 	resolveReportDir,
 	SPINNER_FRAMES,
 	type TerminalTreeInput,
@@ -181,7 +181,7 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 					console.log(await compareReportRuns(options.outputDir, options.reportDiff[0]!, options.reportDiff[1], { useColor }));
 					return 0;
 				}
-				const loaded = await loadScanReport(resolveReportDir(options.outputDir, options.reportRun));
+				const loaded = await rerenderScanReport(resolveReportDir(options.outputDir, options.reportRun));
 				console.log(renderTerminalTree({ graph: loaded.graph, findings: loaded.findings, warnings: loaded.warnings }, { useColor, showAll: options.showAll }));
 				console.log(`${c.green("[DONE]")} Confirmed=${loaded.confirmed}, Suspected=${loaded.suspected}, Templates=${loaded.compiledTemplates}, Reports=${loaded.reportPaths.join(", ")}`);
 				return 0;

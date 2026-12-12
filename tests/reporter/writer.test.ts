@@ -1,4 +1,5 @@
 import {
+	readdir,
 	rm,
 } from "node:fs/promises";
 import {
@@ -23,12 +24,15 @@ import {
 } from "@/orchestrator/index.ts";
 import {
 	loadScanReport,
+	rerenderScanReport,
 	writeScanReports,
 } from "@/reporter/index.ts";
 import {
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
 import {
+	captureFindingReproduction,
+	summarizeVerificationEvidence,
 	verifyDifferentialProbe,
 } from "@/verifier/index.ts";
 
@@ -72,7 +76,7 @@ afterAll(async () => {
 
 
 describe("writeScanReports", () => {
-	it("preserves request provenance and verifier verdicts in current and archived reports", async () => {
+	it("preserves request provenance, summaries, and review criteria in current and archived reports", async () => {
 		const graph = buildAttackSurfaceGraph({ target: "https://app.test" });
 		const request = { method: "GET" as const, url: "https://app.test/health", headers: {} };
 		const snapshot = { status: 200, bodyLength: 2, latencyMs: 1, structureHash: "health", headers: {}, bodySnippet: "ok" };
@@ -89,11 +93,14 @@ describe("writeScanReports", () => {
 				curlCommand: "curl https://app.test/health",
 			},
 		};
+		finding.evidence = summarizeVerificationEvidence({ ...finding.evidence!, extracted: ["observed output"] });
+		finding.reproduction = captureFindingReproduction(finding.evidence);
 		const outputDir = join(TEMP_DIR, "evidence");
 		const written = await writeScanReports({ graph, findings: [finding], metrics: SAMPLE_METRICS }, outputDir);
 		for (const path of [outputDir, written.archiveDir]) {
 			const loaded = await loadScanReport(path);
 			expect(loaded.findings[0]?.evidence).toEqual(finding.evidence);
+			expect(loaded.findings[0]?.reproduction).toEqual(finding.reproduction);
 		}
 	});
 
@@ -150,11 +157,14 @@ describe("writeScanReports", () => {
 		);
 
 		const markdown = await Bun.file(written.markdownPath).text();
-		expect(markdown).toContain("**Differential Verification Evidence:**");
+		expect(markdown).toContain("**Captured Evidence & Baseline Diff:**");
 		expect(markdown).toContain(`- **Verdict**: \`Confirmed\` — ${verification.reason}`);
 		expect(markdown).toContain(`| Request | \`GET ${target}/search?q=normal\` | \`GET ${target}/search?q=${encodeURIComponent(canary)}\` | — |`);
 		expect(markdown).toContain("- **Reflection**: unencoded HTML-context characters reflected");
-		expect(markdown).toContain("**Manual Reproduction:**");
+		expect(markdown).toContain("**Verification Criteria (오탐 판별 기준):**");
+		expect(markdown).toContain("- **Pass**:");
+		expect(markdown).toContain("- **Fail**:");
+		expect(markdown).toContain("**Reproducible Command:**");
 		expect(markdown).toContain("```bash\n" + verification.evidence.curlCommand + "\n```");
 	});
 
@@ -221,5 +231,32 @@ describe("writeScanReports", () => {
 			badSchemaErr = error;
 		}
 		expect((badSchemaErr as Error).message).toContain("Invalid report.json schema");
+	});
+	it("rewrites report.md from saved metrics without archiving, and only lists report files that exist", async () => {
+		const dir = join(TEMP_DIR, "rerender");
+		const graph = buildAttackSurfaceGraph({ target: "http://app.local:8080", endpoints: [] });
+		const written = await writeScanReports({ graph, findings: SAMPLE_FINDINGS, metrics: SAMPLE_METRICS }, dir);
+		await rm(written.markdownPath);
+		const historyBefore = await readdir(join(dir, "history"));
+
+		const missing = await loadScanReport(dir);
+		expect(missing.reportPaths).toEqual([join(dir, "report.json")]);
+		expect(missing.metrics?.mode).toBe(SAMPLE_METRICS.mode);
+
+		const rerendered = await rerenderScanReport(dir);
+		expect(rerendered.reportPaths).toEqual([written.markdownPath, join(dir, "report.json")]);
+		const markdown = await Bun.file(written.markdownPath).text();
+		expect(markdown).toContain("# difflux Scan Report");
+		expect(markdown).toContain(SAMPLE_FINDINGS[0]!.title);
+		expect(await readdir(join(dir, "history"))).toEqual(historyBefore);
+
+		const legacyDir = join(TEMP_DIR, "rerender-legacy");
+		await writeScanReports({ graph, findings: SAMPLE_FINDINGS, metrics: SAMPLE_METRICS }, legacyDir);
+		await rm(join(legacyDir, "report.md"));
+		await Bun.write(join(legacyDir, "report.json"), JSON.stringify({ findings: SAMPLE_FINDINGS, metrics: { mode: "broken" } }));
+		const legacy = await rerenderScanReport(legacyDir);
+		expect(legacy.metrics).toBeUndefined();
+		expect(legacy.reportPaths).toEqual([join(legacyDir, "report.json")]);
+		expect(await Bun.file(join(legacyDir, "report.md")).exists()).toBe(false);
 	});
 });

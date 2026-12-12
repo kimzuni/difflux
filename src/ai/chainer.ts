@@ -14,6 +14,7 @@ import {
 	slugify,
 } from "@/utils/index.ts";
 import {
+	captureFindingReproduction,
 	type CapturedHttpResponse,
 	type FetchLike,
 	sendScopedRequest,
@@ -202,6 +203,7 @@ export async function executeHypothesisChain(
 		expectedIndicators: hypothesis.expectedIndicators,
 		timeoutMs: options.timeoutMs,
 		fetchFn: options.fetchFn,
+		parameter: hypothesis.parameter,
 	});
 
 	const hasAuth = Object.keys(capturedHeaders).length > 0 || Object.keys(capturedCookies).length > 0;
@@ -220,6 +222,7 @@ export async function executeHypothesisChain(
 				parameter: hypothesis.parameter,
 				description: `${hypothesis.rationale} (${verification.reason})`,
 				source: "ai-chain",
+				reproduction: captureFindingReproduction(verification.evidence),
 				evidence: verification.evidence,
 				detectedAt: new Date().toISOString(),
 			}

@@ -31,16 +31,21 @@ const SAMPLE_NMAP_XML = `<?xml version="1.0" encoding="UTF-8"?>
 				<service name="ssh" product="OpenSSH" version="9.6p1" extrainfo="Ubuntu Linux">
 					<cpe>cpe:/a:openbsd:openssh:9.6p1</cpe>
 				</service>
-				<script id="ssh-auth-methods" output="Supported authentication methods:&#xa;  publickey&#xa;  password">
+				<script id="ssh-auth-methods" output="Supported authentication methods:&#xa;  publickey&#xa;  password&#xa;  Banner: -&#45;&#45;&#xa;~ welcome ~">
 					<table key="Supported authentication methods">
 						<elem>publickey</elem>
 						<elem>password</elem>
 					</table>
+					<elem key="Banner">-&#45;&#45;&#xa;~ welcome ~</elem>
 				</script>
 				<script id="ssh2-enum-algos" output="kex_algorithms: (2)">
 					<table key="kex_algorithms">
 						<elem>diffie-hellman-group1-sha1</elem>
 						<elem>curve25519-sha256</elem>
+					</table>
+					<table key="compression_algorithms">
+						<elem>none</elem>
+						<elem>zlib@openssh.com</elem>
 					</table>
 				</script>
 			</port>
@@ -81,6 +86,7 @@ describe("nmap XML parser and runner", () => {
 		expect(ssh?.technologies).toContain("openssh");
 		expect(ssh?.metadata?.sshAuthMethods).toEqual(["publickey", "password"]);
 		expect(ssh?.metadata?.sshWeakAlgorithms).toEqual(["diffie-hellman-group1-sha1"]);
+		expect(ssh?.metadata?.scripts?.["ssh-auth-methods"]).toBe("Supported authentication methods:\n  publickey\n  password\n  Banner: ---\n~ welcome ~");
 
 		const http = services.find((s) => s.port === 80);
 		expect(http?.isHttp).toBe(true);

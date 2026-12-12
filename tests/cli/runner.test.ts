@@ -308,8 +308,11 @@ describe("CLI runner", () => {
 				const written = await writeScanReports({ graph: mockScan.graph, findings: mockScan.findings, metrics: mockScan.metrics, warnings: mockScan.warnings }, graphDir);
 				const archivedRunId = written.archiveDir.split("/").pop()!;
 				logs.length = 0;
+				await rm(join(graphDir, "report.md"));
 				const reportExit = await runCli(["report", "-o", graphDir, "--show-all", "--no-color"], {});
 				expect(reportExit).toBe(0);
+				expect(await Bun.file(join(graphDir, "report.md")).exists()).toBe(true);
+				expect(logs.some((l) => l.includes(`Reports=${join(graphDir, "report.md")}, ${join(graphDir, "report.json")}`))).toBe(true);
 				expect(logs.some((l) => l.includes("8080/tcp"))).toBe(true);
 				expect(logs.some((l) => l.includes("[DONE] Confirmed=0"))).toBe(true);
 

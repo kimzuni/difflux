@@ -2,17 +2,21 @@ import {
 	type DifferentialMetrics,
 	type FindingStatus,
 	type HttpRequestSpec,
-	type TargetScope,
 	type VerificationEvidence,
 } from "@/types/index.ts";
 
 import {
+	summarizeVerificationEvidence,
+} from "./evidence.ts";
+import {
 	buildCurlCommand,
 	type CapturedHttpResponse,
-	type FetchLike,
 	sendScopedRequest,
 	type ScopedHttpOptions,
 } from "./http.ts";
+import {
+	recordExecutedEvidence,
+} from "./runner.ts";
 
 
 
@@ -43,18 +47,13 @@ export interface DifferentialMatchOptions {
 }
 
 /** Inputs for executing a baseline + probe differential HTTP verification cycle. */
-export interface DifferentialProbeOptions extends DifferentialMatchOptions {
-	scope: TargetScope;
+export interface DifferentialProbeOptions extends DifferentialMatchOptions, Omit<ScopedHttpOptions, "maxRedirects"> {
 	baselineRequest: HttpRequestSpec;
 	probeRequest: HttpRequestSpec;
 	/** Optional pre-recorded baseline response to avoid duplicate baseline requests. */
 	baseline?: CapturedHttpResponse;
 	/** Latency delta threshold in milliseconds for timing-based confirmation (default: `3000`). */
 	timeDelayThresholdMs?: number;
-	/** Request timeout in milliseconds (default: `10000`). */
-	timeoutMs?: number;
-	/** Optional `fetch` override for deterministic unit tests. */
-	fetchFn?: FetchLike;
 }
 
 /** Classification verdict and reproducible evidence produced by `verifyDifferentialProbe`. */
@@ -210,6 +209,7 @@ export async function verifyDifferentialProbe(
 		scope: options.scope,
 		timeoutMs: options.timeoutMs,
 		fetchFn: options.fetchFn,
+		parameter: options.parameter,
 	};
 
 	const baseline = options.baseline ?? await recordBaseline(baselineRequest, httpOptions);
@@ -229,14 +229,14 @@ export async function verifyDifferentialProbe(
 	return {
 		status: verdict.status,
 		reason: verdict.reason,
-		evidence: structuredClone({
-			baselineRequest,
+		evidence: recordExecutedEvidence(summarizeVerificationEvidence({
+			baselineRequest: baseline.request ?? baselineRequest,
 			baseline: baseline.snapshot,
-			probeRequest,
+			probeRequest: probe.request ?? probeRequest,
 			probeResponse: probe.snapshot,
 			diff,
 			verdict,
-			curlCommand: buildCurlCommand(probeRequest),
-		}),
+			curlCommand: buildCurlCommand(probe.request ?? probeRequest),
+		}), options.scope),
 	};
 }

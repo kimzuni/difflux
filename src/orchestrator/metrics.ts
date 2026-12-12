@@ -117,8 +117,9 @@ export class MetricsCollector {
 	finalize(findings: VulnerabilityFinding[], compiledTemplates: number): ScanMetrics {
 		const confirmed = findings.filter((f) => f.status === "Confirmed").length;
 		const suspected = findings.filter((f) => f.status === "Suspected").length;
-		const verifiedNonFp = findings.filter((f) => f.source !== "nuclei" && f.status !== "FalsePositive").length;
-		const falsePositivesFiltered = Math.max(0, this.probesExecuted - verifiedNonFp);
+		const verifiedNonFp = findings.filter((f) => (f.source === "heuristic" || f.source === "ai-chain") && f.status !== "FalsePositive").length;
+		const toolFalsePositives = findings.filter((f) => f.source === "nuclei" && f.status === "FalsePositive").length;
+		const falsePositivesFiltered = Math.max(0, this.probesExecuted - verifiedNonFp) + toolFalsePositives;
 
 		return {
 			target: this.target,
