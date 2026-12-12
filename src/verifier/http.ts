@@ -5,8 +5,8 @@ import {
 } from "@/types/index.ts";
 
 import {
-	assertNonDestructivePayload,
-} from "./safety.ts";
+	waitForProbePermit,
+} from "./runner.ts";
 import {
 	assertInScope,
 	assertRedirectInScope,
@@ -101,9 +101,10 @@ export function buildCurlCommand(request: HttpRequestSpec): string {
 }
 
 /**
- * Executes an HTTP request after enforcing `assertInScope`, `assertNonDestructivePayload`, and in-scope redirect checks.
+ * Enforces the shared probe policy and scope on every request, including redirects.
  * @throws {ScopeViolationError} If the initial URL or any redirect target escapes `options.scope`.
- * @throws {DestructivePayloadError} If the URL or request body matches a blocked destructive pattern.
+ * @throws {DestructivePayloadError} If the URL, body, or headers contain a blocked payload.
+ * @throws {ProbePolicyError} If request content or the shared request budget violates policy.
  */
 export async function sendScopedRequest(
 	request: HttpRequestSpec,
@@ -113,19 +114,18 @@ export async function sendScopedRequest(
 	const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
 	const fetchFn = options.fetchFn ?? fetch;
 
-	assertNonDestructivePayload(request.url);
-	if (request.body) {
-		assertNonDestructivePayload(request.body);
-	}
-
 	let currentUrl = assertInScope(request.url, options.scope).toString();
 	let currentMethod = request.method;
 	let currentBody = request.body;
 
 	const startedAt = performance.now();
+	let policyWaitMs = 0;
 	let response: Response | undefined;
 
 	for (let hop = 0; hop <= maxRedirects; hop++) {
+		const policyStartedAt = performance.now();
+		await waitForProbePermit({ ...request, url: currentUrl, method: currentMethod, body: currentBody }, options.scope);
+		policyWaitMs += performance.now() - policyStartedAt;
 		response = await fetchFn(currentUrl, {
 			method: currentMethod,
 			headers: request.headers,
@@ -148,7 +148,7 @@ export async function sendScopedRequest(
 
 	const finalResponse = response!;
 	const body = await finalResponse.text();
-	const latencyMs = Math.round((performance.now() - startedAt) * 100) / 100;
+	const latencyMs = Math.round((performance.now() - startedAt - policyWaitMs) * 100) / 100;
 
 	const headers: Record<string, string> = {};
 	finalResponse.headers.forEach((value, key) => {

@@ -182,10 +182,12 @@ export const DifferentialMetricsSchema: z.ZodType<DifferentialMetrics> = z.objec
 
 /** Zod schema validating `VerificationEvidence`. */
 export const VerificationEvidenceSchema: z.ZodType<VerificationEvidence> = z.object({
+	baselineRequest: HttpRequestSpecSchema.optional(),
 	baseline: HttpResponseSnapshotSchema,
 	probeRequest: HttpRequestSpecSchema,
 	probeResponse: HttpResponseSnapshotSchema,
 	diff: DifferentialMetricsSchema,
+	verdict: z.object({ status: FindingStatusSchema, reason: nonEmptyString }).optional(),
 	curlCommand: nonEmptyString,
 });
 
@@ -217,10 +219,10 @@ const stepBodySchema = z.preprocess(
 	z.string().optional(),
 );
 
-/** Zod schema validating `ExploitStep`. */
+/** Zod schema validating `ExploitStep` while rejecting PUT, PATCH, and DELETE. */
 export const ExploitStepSchema: z.ZodType<ExploitStep, unknown> = z.object({
 	name: nonEmptyString,
-	method: HttpMethodSchema,
+	method: HttpMethodSchema.exclude(["PUT", "PATCH", "DELETE"]),
 	url: nonEmptyString,
 	headers: stringRecord.optional(),
 	body: stepBodySchema,

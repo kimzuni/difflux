@@ -92,6 +92,8 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── index.ts          # Public barrel re-exporting verifier modules
 │   │   ├── scope.ts          # Strict TargetScope & CIDR/redirect enforcement
 │   │   ├── safety.ts         # Destructive payload filter & concurrency limiter
+│   │   ├── policy.ts         # Unconditional request content, method & scope policy
+│   │   ├── runner.ts         # Shared endpoint request cap & rate-limited admission
 │   │   ├── http.ts           # Scoped HTTP client, structure hasher & curl builder
 │   │   ├── diff.ts           # Baseline recorder & differential HTTP verifier
 │   │   ├── heuristics.ts     # Deterministic canary probe generator & custom template hook
@@ -103,6 +105,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   └── reporter/             # Markdown, JSON & terminal tree renderers + `index.ts` barrel
 │       ├── index.ts          # Public barrel re-exporting reporter modules
 │       ├── endpoint-group.ts # Identical-result endpoint path grouping & diff formatter
+│       ├── evidence.ts       # Differential evidence comparison table & manual curl reproduction renderer
 │       ├── finding-map.ts    # Endpoint, service (`host:port`), and host finding mapper
 │       ├── history.ts        # Archived run listing, resolution, and report diff renderer
 │       ├── markdown.ts       # Severity-sorted report.md renderer
@@ -297,6 +300,18 @@ export function runScan(options: ScanOptions): void {
 ### Git & Release Hygiene
 
 - Follow **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`) for `semantic-release` compatibility.
+
+### Verification & Reporting Guardrails (Default Pipeline)
+
+- **Unified Non-Destructive Proof-of-Vulnerability:**
+  - By default (without requiring extra opt-in flags), the LLM planner (`src/ai/`) and verifier (`src/verifier/`) construct and execute harmless proof-of-vulnerability probes (e.g., benign canary reflection, timing/delay indicators, read-only exposure checks) to elevate `Suspected` findings to `Confirmed` with captured HTTP evidence.
+  - The reporting stage (`src/reporter/`) must include concrete manual reproduction steps, sample non-destructive verification requests (`curl` commands), and baseline-vs-probe differential evidence in `report.md` so findings can be reproduced directly without extra research.
+- **Hard-Coded Policy Gate (Unconditional Prohibitions):**
+  - Before dispatching any HTTP probe, `src/verifier/` must enforce a deterministic policy gate on all LLM-generated plans:
+    1. **No Brute-Force / Credential Stuffing:** Strictly prohibit wordlist loops, credential guessing, and high-frequency login attempts. Enforce a strict per-endpoint/parameter request cap (e.g., max 3-5 requests) and rate limiting.
+    2. **No Destructive or State-Mutating Payloads:** Block payloads containing destructive SQL statements (`DROP`, `DELETE`, `TRUNCATE`, `UPDATE`), destructive OS commands (`rm`, `mkfs`, `shutdown`, `reboot`), reverse shells, or file write/overwrite operations.
+    3. **No Exploitation / Exfiltration:** Probes must stop at proving vulnerability existence via benign indicators; do not attempt data dumping, privilege escalation, or persistent modification.
+    4. **Scope Enforcement:** Every probe URL and redirect target must pass `TargetScope` validation before execution.
 
 ## 5. Build, Test & Verification Commands
 

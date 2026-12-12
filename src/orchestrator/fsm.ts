@@ -104,7 +104,8 @@ function deduplicateFindings(findings: VulnerabilityFinding[]): VulnerabilityFin
 }
 
 /** Runs the full `Recon -> Graph -> Scan -> Verify -> Compile -> Report` FSM pipeline for single URLs or `/24`–`/32` CIDRs. */
-export async function runScanPipeline(config: ScanConfig, deps: OrchestratorDependencies = {}): Promise<OrchestratorResult> {
+export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDependencies = {}): Promise<OrchestratorResult> {
+	const config = { ..._config, scope: { ..._config.scope } };
 	const rawCidr = config.targetCidr ?? (isCidrTargetInput(config.target) ? config.target : undefined);
 	const parsedCidr = rawCidr ? assertValidScanCidr(rawCidr) : undefined;
 	const targetCidr = parsedCidr?.cidr;

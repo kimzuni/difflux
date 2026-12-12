@@ -60,10 +60,14 @@ export interface DifferentialMetrics {
 
 /** Reproducible proof bundle attached to a verified or suspected finding. */
 export interface VerificationEvidence {
+	/** Original baseline request; absent in reports written before request provenance was captured. */
+	baselineRequest?: HttpRequestSpec;
 	baseline: HttpResponseSnapshot;
 	probeRequest: HttpRequestSpec;
 	probeResponse: HttpResponseSnapshot;
 	diff: DifferentialMetrics;
+	/** Verifier-assigned status and explanation; absent in legacy evidence. */
+	verdict?: { status: FindingStatus; reason: string };
 	curlCommand: string;
 }
 

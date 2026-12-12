@@ -13,6 +13,7 @@ import {
 	isVerificationEvidence,
 	isVulnerabilityFinding,
 	validateScanConfig,
+	VerificationEvidenceSchema,
 } from "@/utils/index.ts";
 
 
@@ -126,6 +127,11 @@ describe("domain type guards", () => {
 
 	it("validates VerificationEvidence and VulnerabilityFinding", () => {
 		expect(isVerificationEvidence(validEvidence)).toBe(true);
+		const evidence = { ...validEvidence, baselineRequest: validEvidence.probeRequest, verdict: { status: "Confirmed" as const, reason: "Captured differential indicator" } };
+		expect(VerificationEvidenceSchema.parse(evidence)).toEqual(evidence);
+		expect(isVerificationEvidence({ ...evidence, verdict: { status: "Unverified", reason: "unsupported" } })).toBe(false);
+		expect(isVerificationEvidence({ ...evidence, verdict: { status: "Confirmed", reason: " " } })).toBe(false);
+		expect(isVerificationEvidence({ ...evidence, baselineRequest: { method: "INVALID" } })).toBe(false);
 		expect(isVulnerabilityFinding({
 			id: "finding-1",
 			title: "SQL Error Disclosure",

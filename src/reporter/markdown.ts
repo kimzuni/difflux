@@ -10,6 +10,9 @@ import {
 } from "@/verifier/index.ts";
 
 import {
+	renderFindingEvidenceSection,
+} from "./evidence.ts";
+import {
 	type ReportInput,
 } from "./writer.ts";
 
@@ -88,29 +91,7 @@ function renderFindingBlock(finding: VulnerabilityFinding, index: number): strin
 		lines.push(`- **Nuclei YAML Template**: \`${finding.nucleiTemplatePath}\``);
 	}
 
-	if (finding.evidence) {
-		const { baseline, probeResponse, diff, curlCommand } = finding.evidence;
-		lines.push(
-			"",
-			"**Differential Verification Evidence:**",
-			"",
-			`- Baseline: HTTP ${baseline.status}, ${baseline.bodyLength} bytes, ${baseline.latencyMs} ms`,
-			`- Probe: HTTP ${probeResponse.status}, ${probeResponse.bodyLength} bytes, ${probeResponse.latencyMs} ms`,
-			`- Deltas: status=${diff.statusDelta}, length=${diff.lengthDelta}, latency=${diff.latencyDeltaMs} ms, structureChanged=${diff.structureHashChanged}, reflection=${diff.reflectionMatched}`,
-		);
-		if (diff.matchedIndicators.length > 0) {
-			lines.push(`- Matched Indicators: ${diff.matchedIndicators.map((m) => `\`${m}\``).join(", ")}`);
-		}
-		lines.push(
-			"",
-			"**Reproducible curl:**",
-			"",
-			"```bash",
-			curlCommand,
-			"```",
-		);
-	}
-
+	lines.push(...renderFindingEvidenceSection(finding));
 	lines.push("");
 	return lines;
 }

@@ -12,6 +12,7 @@ import {
 import {
 	classifyDifferentialResult,
 	computeDifferentialMetrics,
+	recordBaseline,
 	ScopeViolationError,
 	verifyDifferentialProbe,
 } from "@/verifier/index.ts";
@@ -127,6 +128,8 @@ describe("differential HTTP verifier", () => {
 			reflectionToken: rawToken,
 		});
 		expect(unencodedRes.status).toBe("Confirmed");
+		expect(unencodedRes.evidence.verdict).toEqual({ status: unencodedRes.status, reason: unencodedRes.reason });
+		expect(unencodedRes.evidence.baselineRequest?.url).toBe(`${baseUrl}/search?q=normal`);
 		expect(unencodedRes.evidence.diff.reflectionMatched).toBe(true);
 		expect(unencodedRes.evidence.diff.unencodedReflection).toBe(true);
 
@@ -137,6 +140,7 @@ describe("differential HTTP verifier", () => {
 			reflectionToken: rawToken,
 		});
 		expect(escapedRes.status).toBe("Suspected");
+		expect(escapedRes.evidence.verdict).toEqual({ status: escapedRes.status, reason: escapedRes.reason });
 		expect(escapedRes.evidence.diff.reflectionMatched).toBe(true);
 		expect(escapedRes.evidence.diff.unencodedReflection).toBe(false);
 
@@ -180,14 +184,25 @@ describe("differential HTTP verifier", () => {
 	});
 
 	it("marks identical JSON shapes with changing dynamic numbers as FalsePositive", async () => {
+		const baselineRequest = { method: "GET" as const, url: `${baseUrl}/static`, headers: { "X-Audit": "baseline" } };
+		const probeRequest = { ...baselineRequest, url: `${baseUrl}/static?probe=1`, headers: { "X-Audit": "probe" } };
+		const baseline = await recordBaseline(baselineRequest, { scope });
 		const res = await verifyDifferentialProbe({
 			scope,
-			baselineRequest: { method: "GET", url: `${baseUrl}/static`, headers: {} },
-			probeRequest: { method: "GET", url: `${baseUrl}/static?probe=1`, headers: {} },
+			baselineRequest,
+			probeRequest,
+			baseline,
 			expectedIndicators: ["SQL syntax"],
 		});
 
 		expect(res.status).toBe("FalsePositive");
+		expect(res.evidence.verdict).toEqual({ status: res.status, reason: res.reason });
+		baselineRequest.headers["X-Audit"] = "changed";
+		probeRequest.headers["X-Audit"] = "changed";
+		baseline.snapshot.headers["content-type"] = "changed";
+		expect(res.evidence.baselineRequest?.headers["X-Audit"]).toBe("baseline");
+		expect(res.evidence.probeRequest.headers["X-Audit"]).toBe("probe");
+		expect(res.evidence.baseline.headers["content-type"]).toContain("application/json");
 		expect(res.evidence.diff.structureHashChanged).toBe(false);
 		expect(res.evidence.diff.statusDelta).toBe(0);
 	});

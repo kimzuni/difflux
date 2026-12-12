@@ -7,6 +7,7 @@ import {
 import {
 	AttackSurfaceGraphSchema,
 	ExploitHypothesisSchema,
+	ExploitStepSchema,
 	LLMPlanResponseSchema,
 	ScanConfigSchema,
 	TargetScopeSchema,
@@ -73,5 +74,15 @@ describe("Zod runtime domain schemas", () => {
 		}).success).toBe(true);
 
 		expect(LLMPlanResponseSchema.safeParse({ hypotheses: [] }).success).toBe(true);
+	});
+
+	it("rejects mutating methods in LLM steps before execution", () => {
+		const step = { name: "read", method: "GET", url: "https://app.test/health" };
+		for (const method of ["PUT", "PATCH", "DELETE"]) {
+			expect(ExploitStepSchema.safeParse({ ...step, method }).success).toBe(false);
+		}
+		for (const method of ["GET", "HEAD", "OPTIONS", "POST"]) {
+			expect(ExploitStepSchema.safeParse({ ...step, method }).success).toBe(true);
+		}
 	});
 });

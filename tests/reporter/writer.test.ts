@@ -28,6 +28,9 @@ import {
 import {
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
+import {
+	verifyDifferentialProbe,
+} from "@/verifier/index.ts";
 
 
 
@@ -69,6 +72,92 @@ afterAll(async () => {
 
 
 describe("writeScanReports", () => {
+	it("preserves request provenance and verifier verdicts in current and archived reports", async () => {
+		const graph = buildAttackSurfaceGraph({ target: "https://app.test" });
+		const request = { method: "GET" as const, url: "https://app.test/health", headers: {} };
+		const snapshot = { status: 200, bodyLength: 2, latencyMs: 1, structureHash: "health", headers: {}, bodySnippet: "ok" };
+		const finding: VulnerabilityFinding = {
+			...SAMPLE_FINDINGS[0]!,
+			status: "Suspected",
+			evidence: {
+				baselineRequest: request,
+				baseline: snapshot,
+				probeRequest: request,
+				probeResponse: snapshot,
+				diff: { statusDelta: 0, lengthDelta: 0, latencyDeltaMs: 0, structureHashChanged: false, reflectionMatched: false, matchedIndicators: [] },
+				verdict: { status: "Suspected", reason: "Manual review required" },
+				curlCommand: "curl https://app.test/health",
+			},
+		};
+		const outputDir = join(TEMP_DIR, "evidence");
+		const written = await writeScanReports({ graph, findings: [finding], metrics: SAMPLE_METRICS }, outputDir);
+		for (const path of [outputDir, written.archiveDir]) {
+			const loaded = await loadScanReport(path);
+			expect(loaded.findings[0]?.evidence).toEqual(finding.evidence);
+		}
+	});
+
+	it("renders differential evidence table, verdict, and copy-pasteable curl in report.md after a live benign probe", async () => {
+		const target = "https://app.test";
+		const scope = {
+			rawTarget: target,
+			allowedHosts: ["app.test"],
+			allowedCidrs: [],
+			allowedPorts: [443],
+			allowSubdomains: false,
+		};
+		const canary = "dfx<b>probe</b>";
+		const fetchFn = (input: string | URL | Request) => {
+			const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+			const q = url.searchParams.get("q") ?? "";
+			return Promise.resolve(new Response(`<html><body><p>Result: ${q}</p></body></html>`, {
+				status: 200,
+				headers: { "Content-Type": "text/html" },
+			}));
+		};
+
+		const verification = await verifyDifferentialProbe({
+			scope,
+			baselineRequest: { method: "GET", url: `${target}/search?q=normal`, headers: {} },
+			probeRequest: { method: "GET", url: `${target}/search?q=${encodeURIComponent(canary)}`, headers: {} },
+			reflectionToken: canary,
+			expectedIndicators: [canary],
+			fetchFn,
+		});
+		expect(verification.status).toBe("Confirmed");
+
+		const finding: VulnerabilityFinding = {
+			id: "f-live-probe",
+			title: "Unencoded Parameter Reflection (q)",
+			severity: "medium",
+			status: verification.status,
+			category: "xss",
+			endpointUrl: `${target}/search`,
+			parameter: "q",
+			description: verification.reason,
+			source: "heuristic",
+			evidence: verification.evidence,
+			detectedAt: "2026-12-12T00:00:00.000Z",
+		};
+		const outputDir = join(TEMP_DIR, "live-probe-report");
+		const written = await writeScanReports(
+			{
+				graph: buildAttackSurfaceGraph({ target }),
+				findings: [finding],
+				metrics: SAMPLE_METRICS,
+			},
+			outputDir,
+		);
+
+		const markdown = await Bun.file(written.markdownPath).text();
+		expect(markdown).toContain("**Differential Verification Evidence:**");
+		expect(markdown).toContain(`- **Verdict**: \`Confirmed\` — ${verification.reason}`);
+		expect(markdown).toContain(`| Request | \`GET ${target}/search?q=normal\` | \`GET ${target}/search?q=${encodeURIComponent(canary)}\` | — |`);
+		expect(markdown).toContain("- **Reflection**: unencoded HTML-context characters reflected");
+		expect(markdown).toContain("**Manual Reproduction:**");
+		expect(markdown).toContain("```bash\n" + verification.evidence.curlCommand + "\n```");
+	});
+
 	it("writes both report.md and report.json to outputDir", async () => {
 		const graph = buildAttackSurfaceGraph({ target: "http://app.local:8080" });
 		const written = await writeScanReports(

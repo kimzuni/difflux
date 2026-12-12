@@ -106,6 +106,46 @@ export function buildSeedEndpoint(targetUrl: string): EndpointNode {
 	};
 }
 
+async function runVerifyStageChecks(
+	config: ScanConfig,
+	initialGraph: AttackSurfaceGraph,
+	requestHeaders: Record<string, string>,
+	deps: VerifyPipelineDependencies,
+	log: DebugLogger,
+	collector?: MetricsCollector,
+): Promise<{ graph: AttackSurfaceGraph; findings: VulnerabilityFinding[]; warnings: string[]; probesExecuted: number }> {
+	let graph = initialGraph;
+	const findings: VulnerabilityFinding[] = [];
+	const warnings: string[] = [];
+	let probesExecuted = 0;
+
+	if (graph.endpoints.length === 0) {
+		return { graph, findings, warnings, probesExecuted };
+	}
+
+	log("Verify", `Running deterministic heuristics across ${graph.endpoints.length} endpoint(s)`);
+	const heuristicRes = await runHeuristicVerification(graph, { scope: config.scope, concurrency: config.concurrency, timeoutMs: config.timeoutMs, headers: requestHeaders, fetchFn: deps.fetchFn });
+	probesExecuted += heuristicRes.probesExecuted;
+	collector?.addProbes(heuristicRes.probesExecuted);
+	warnings.push(...heuristicRes.warnings);
+	findings.push(...heuristicRes.findings);
+
+	if (!config.noAi && config.llm) {
+		const llmTimeoutMs = config.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
+		log("Verify", `Requesting LLM plan (model=${config.llm.model}, baseUrl=${config.llm.baseUrl}, llmTimeout=${llmTimeoutMs}ms)`);
+		const aiRes = await runAiPlanner(graph, { scope: config.scope, llm: config.llm, timeoutMs: config.timeoutMs, llmTimeoutMs, headers: requestHeaders, fetchFn: deps.fetchFn, llmFetchFn: deps.llmFetchFn });
+		graph = aiRes.updatedGraph;
+		probesExecuted += aiRes.probesExecuted;
+		collector?.addHypothesesProposed(aiRes.hypothesesProposed);
+		collector?.addProbes(aiRes.probesExecuted);
+		collector?.addLlmUsage(aiRes.usage);
+		warnings.push(...aiRes.warnings);
+		findings.push(...aiRes.findings);
+	}
+
+	return { graph, findings, warnings, probesExecuted };
+}
+
 async function runGraphVerifyPipeline(
 	config: ScanConfig,
 	initialGraph: AttackSurfaceGraph,
@@ -130,42 +170,11 @@ async function runGraphVerifyPipeline(
 
 	const findings = await collector.timeStage("Verify", async () => {
 		deps.onStageStart?.("Verify");
-		const collected: VulnerabilityFinding[] = [];
-		if (graph.endpoints.length > 0) {
-			log("Verify", `Running deterministic heuristics across ${graph.endpoints.length} endpoint(s) from saved graph`);
-			const heuristicRes = await runHeuristicVerification(graph, {
-				scope: config.scope,
-				concurrency: config.concurrency,
-				timeoutMs: config.timeoutMs,
-				headers: requestHeaders,
-				fetchFn: deps.fetchFn,
-			});
-			collector.addProbes(heuristicRes.probesExecuted);
-			warnings.push(...heuristicRes.warnings);
-			collected.push(...heuristicRes.findings);
-
-			if (mode === "ai-hybrid" && config.llm) {
-				const llmTimeoutMs = config.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
-				log("Verify", `Requesting LLM plan (model=${config.llm.model}, baseUrl=${config.llm.baseUrl}, llmTimeout=${llmTimeoutMs}ms)`);
-				const aiRes = await runAiPlanner(graph, {
-					scope: config.scope,
-					llm: config.llm,
-					timeoutMs: config.timeoutMs,
-					llmTimeoutMs,
-					headers: requestHeaders,
-					fetchFn: deps.fetchFn,
-					llmFetchFn: deps.llmFetchFn,
-				});
-				graph = aiRes.updatedGraph;
-				collector.addHypothesesProposed(aiRes.hypothesesProposed);
-				collector.addProbes(aiRes.probesExecuted);
-				collector.addLlmUsage(aiRes.usage);
-				warnings.push(...aiRes.warnings);
-				collected.push(...aiRes.findings);
-			}
-		}
-		deps.onStageComplete?.("Verify", `confirmed=${collected.filter((f) => f.status === "Confirmed").length}, suspected=${collected.filter((f) => f.status === "Suspected").length}`);
-		return collected;
+		const checked = await runVerifyStageChecks(config, graph, requestHeaders, deps, log, collector);
+		graph = checked.graph;
+		warnings.push(...checked.warnings);
+		deps.onStageComplete?.("Verify", `confirmed=${checked.findings.filter((f) => f.status === "Confirmed").length}, suspected=${checked.findings.filter((f) => f.status === "Suspected").length}`);
+		return checked.findings;
 	});
 
 	const templatesDir = join(config.outputDir, "templates");
@@ -200,47 +209,28 @@ export async function runVerifyPipeline(
 	templatePath?: string,
 	deps: VerifyPipelineDependencies = {},
 ): Promise<VerifyPipelineResult> {
-	const log = deps.debugLog ?? createDebugLogger(
-		config.outputMode === "verbose",
-		console.error,
-		shouldUseColor({ noColor: config.noColor }),
-	);
+	config = { ...config, scope: { ...config.scope } };
+	const log = deps.debugLog ?? createDebugLogger(config.outputMode === "verbose", console.error, shouldUseColor({ noColor: config.noColor }));
 
 	if (deps.preloadedGraph) {
 		return runGraphVerifyPipeline(config, deps.preloadedGraph, deps, log);
 	}
 
 	const targetUrl = assertInScope(config.target, config.scope);
-	const graph = buildAttackSurfaceGraph({
-		target: targetUrl.toString(),
-		endpoints: [buildSeedEndpoint(targetUrl.toString())],
-	});
+	const graph = buildAttackSurfaceGraph({ target: targetUrl.toString(), endpoints: [buildSeedEndpoint(targetUrl.toString())] });
 
 	if (templatePath?.trim()) {
 		deps.onStageStart?.("Verify");
 		log("Verify", `Running nuclei template ${templatePath.trim()} against ${targetUrl.toString()}`);
-		const res = await runNucleiScan(targetUrl.toString(), {
-			templatePath: templatePath.trim(),
-			timeoutMs: config.scannerTimeoutMs ?? 120_000,
-			headers: config.headers,
-			cookies: config.cookies,
-			runCmd: deps.runCmd,
-		});
+		const res = await runNucleiScan(targetUrl.toString(), { templatePath: templatePath.trim(), timeoutMs: config.scannerTimeoutMs ?? 120_000, headers: config.headers, cookies: config.cookies, runCmd: deps.runCmd });
 		log("Verify", `Nuclei template completed: findings=${res.findings.length}`);
 		deps.onStageComplete?.("Verify", `findings=${res.findings.length}`);
 		return { graph, findings: res.findings, warnings: res.warnings };
 	}
 
 	deps.onStageStart?.("Verify");
-	log("Verify", `Running deterministic heuristics against ${targetUrl.toString()}`);
-	const res = await runHeuristicVerification(graph, {
-		scope: config.scope,
-		concurrency: config.concurrency,
-		timeoutMs: config.timeoutMs,
-		headers: buildHeadersWithCookies(config),
-		fetchFn: deps.fetchFn,
-	});
-	log("Verify", `Heuristics completed: probes=${res.probesExecuted}, findings=${res.findings.length}`);
-	deps.onStageComplete?.("Verify", `probes=${res.probesExecuted}, findings=${res.findings.length}`);
-	return { graph, findings: res.findings, warnings: res.warnings };
+	const checked = await runVerifyStageChecks(config, graph, buildHeadersWithCookies(config), deps, log);
+	log("Verify", `Verification completed: probes=${checked.probesExecuted}, findings=${checked.findings.length}`);
+	deps.onStageComplete?.("Verify", `probes=${checked.probesExecuted}, findings=${checked.findings.length}`);
+	return { graph: checked.graph, findings: checked.findings, warnings: checked.warnings };
 }

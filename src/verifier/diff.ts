@@ -204,14 +204,16 @@ export function classifyDifferentialResult(
 export async function verifyDifferentialProbe(
 	options: DifferentialProbeOptions,
 ): Promise<DifferentialVerificationResult> {
+	const baselineRequest = structuredClone(options.baselineRequest);
+	const probeRequest = structuredClone(options.probeRequest);
 	const httpOptions: ScopedHttpOptions = {
 		scope: options.scope,
 		timeoutMs: options.timeoutMs,
 		fetchFn: options.fetchFn,
 	};
 
-	const baseline = options.baseline ?? await recordBaseline(options.baselineRequest, httpOptions);
-	const probe = await sendScopedRequest(options.probeRequest, httpOptions);
+	const baseline = options.baseline ?? await recordBaseline(baselineRequest, httpOptions);
+	const probe = await sendScopedRequest(probeRequest, httpOptions);
 	const diff = computeDifferentialMetrics(baseline, probe, {
 		reflectionToken: options.reflectionToken,
 		expectedIndicators: options.expectedIndicators,
@@ -227,12 +229,14 @@ export async function verifyDifferentialProbe(
 	return {
 		status: verdict.status,
 		reason: verdict.reason,
-		evidence: {
+		evidence: structuredClone({
+			baselineRequest,
 			baseline: baseline.snapshot,
-			probeRequest: options.probeRequest,
+			probeRequest,
 			probeResponse: probe.snapshot,
 			diff,
-			curlCommand: buildCurlCommand(options.probeRequest),
-		},
+			verdict,
+			curlCommand: buildCurlCommand(probeRequest),
+		}),
 	};
 }

@@ -130,14 +130,15 @@ describe("runHeuristicVerification", () => {
 			tokenFactory: (idx) => `difflux"'<>test_${idx}`,
 		});
 
-		expect(result.warnings).toEqual([]);
+		expect(result.warnings).toHaveLength(2);
+		expect(result.warnings.every((warning) => warning.includes("endpoint request cap (5)"))).toBe(true);
 		const reflectionFinding = result.findings.find((f) => f.parameter === "q");
 		expect(reflectionFinding?.status).toBe("Confirmed");
 		expect(reflectionFinding?.evidence?.diff.reflectionMatched).toBe(true);
 		expect(reflectionFinding?.evidence?.diff.unencodedReflection).toBe(true);
 	});
 
-	it("runs default custom probe templates, confirms expected categories, and filters FalsePositives", async () => {
+	it("runs default probes up to the policy cap and filters FalsePositives", async () => {
 		const graph = buildAttackSurfaceGraph({
 			target: baseUrl,
 			endpoints: [
@@ -186,7 +187,8 @@ describe("runHeuristicVerification", () => {
 		const result = await runHeuristicVerification(graph, { scope, concurrency: 3 });
 		expect(result.findings.some((f) => f.category === "sqli" && f.status === "Confirmed")).toBe(true);
 		expect(result.findings.some((f) => f.category === "path-traversal" && f.status === "Confirmed")).toBe(true);
-		expect(result.findings.some((f) => f.category === "ssti" && f.status === "Confirmed")).toBe(true);
+		expect(result.findings.some((f) => f.category === "ssti")).toBe(false);
+		expect(result.warnings.some((warning) => warning.includes("endpoint request cap (5)"))).toBe(true);
 
 		const safeGraph = buildAttackSurfaceGraph({
 			target: baseUrl,

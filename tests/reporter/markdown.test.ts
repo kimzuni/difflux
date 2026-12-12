@@ -108,6 +108,10 @@ describe("renderMarkdownReport", () => {
 		expect(md).toContain("| Confirmed Findings | 2 |");
 		expect(md).toContain("| False Positives Filtered | 10 |");
 		expect(md).toContain("```bash");
+		expect(md).toContain("**Differential Verification Evidence:**");
+		expect(md).toContain("- **Verdict**: `Confirmed` — matched indicators (sql syntax); HTTP status changed (200 -> 500); response structure changed");
+		expect(md).toContain("| HTTP Status | `200` | `500` | `+300` |");
+		expect(md).toContain("**Manual Reproduction:**");
 		expect(md).toContain("/tmp/templates/difflux-sqli-1.yaml");
 		expect(md).toContain("parameterized queries");
 		expect(md).toContain("## Warnings");

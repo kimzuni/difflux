@@ -50,6 +50,13 @@ beforeAll(() => {
 					headers: { "Content-Type": "text/html" },
 				});
 			}
+			if (url.pathname === "/profile") {
+				const tag = url.searchParams.get("tag") ?? "guest";
+				return new Response(`<html><body><span>${tag}</span></body></html>`, {
+					status: 200,
+					headers: { "Content-Type": "text/html" },
+				});
+			}
 			return new Response("OK", { status: 200 });
 		},
 	});
@@ -131,6 +138,52 @@ describe("verify pipeline and helpers", () => {
 		expect(directRes.graph.target).toContain("/search?q=test");
 		expect(started).toEqual(["Verify", "Verify"]);
 		expect(stages).toEqual(["Verify", "Verify"]);
+	});
+
+	it("runs LLM planner in default verify mode when configured and captures verification evidence", async () => {
+		const probePayload = "dfx<b>canary</b>";
+		const res = await runVerifyPipeline(
+			{
+				...baseConfig,
+				target: `${baseUrl}/profile`,
+				noAi: false,
+				llm: { baseUrl: "http://mock-llm.local", model: "test-model" },
+			},
+			undefined,
+			{
+				llmFetchFn: () => Promise.resolve(new Response(JSON.stringify({
+					choices: [{
+						message: {
+							content: JSON.stringify({
+								hypotheses: [{
+									title: "Reflected canary check on profile",
+									category: "xss",
+									severity: "medium",
+									targetEndpoint: `${baseUrl}/profile`,
+									parameter: "tag",
+									rationale: "Check unencoded canary reflection on tag parameter",
+									steps: [{
+										name: "probe-canary",
+										method: "GET",
+										url: `${baseUrl}/profile?tag=${encodeURIComponent(probePayload)}`,
+									}],
+									expectedIndicators: [probePayload],
+								}],
+							}),
+						},
+					}],
+					usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 },
+				}), { status: 200, headers: { "content-type": "application/json" } })),
+			},
+		);
+
+		const aiFinding = res.findings.find((f) => f.source === "ai-chain");
+		expect(aiFinding).toBeDefined();
+		expect(aiFinding?.status).toBe("Confirmed");
+		expect(aiFinding?.evidence?.baselineRequest?.url).toBe(`${baseUrl}/profile`);
+		expect(aiFinding?.evidence?.verdict?.status).toBe("Confirmed");
+		expect(aiFinding?.evidence?.verdict?.reason).toBeTruthy();
+		expect(aiFinding?.evidence?.curlCommand).toContain("curl ");
 	});
 
 	it("verifies a preloaded graph without running Recon or Nuclei, supports AI-hybrid and CIDR targets, and writes reports", async () => {

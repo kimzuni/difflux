@@ -22,6 +22,31 @@ describe("safety guardrails", () => {
 		expect(() => assertNonDestructivePayload("difflux_xss_probe_123")).not.toThrow();
 	});
 
+	it("blocks encoded writes, SQL updates, destructive commands, and reverse-shell indicators", () => {
+		for (const payload of [
+			"UPDATE items SET value=1",
+			"UPDATE/**/items/**/SET value=1",
+			"TRUNCATE items",
+			"INSERT INTO items VALUES (1)",
+			"SELECT value INTO OUTFILE 'marker'",
+			"%2544ROP%2520TABLE%2520items",
+			"DROP+TABLE+items",
+			"rm marker",
+			"reboot",
+			"mkfs.ext4",
+			"/dev/tcp/",
+			"socket.connect(",
+			"bash -i",
+			"nc -e",
+			"tee marker",
+			"echo marker > output",
+			"writeFile(",
+			"open('marker', 'w+')",
+		]) {
+			expect(() => assertNonDestructivePayload(payload)).toThrow(DestructivePayloadError);
+		}
+	});
+
 	it("enforces max concurrency ceiling in ConcurrencyLimiter", async () => {
 		expect(() => new ConcurrencyLimiter(0)).toThrow(RangeError);
 		const limiter = new ConcurrencyLimiter(2);
