@@ -197,8 +197,12 @@ export async function runNucleiNetworkScan(services: ServiceNode[], options: Nuc
 }
 
 /** Runs `nuclei -dast -duc` against parameterized HTTP(S) endpoints collected in `AttackSurfaceGraph`. */
-export async function runNucleiDastScan(endpoints: EndpointNode[], options: NucleiDastScanOptions = {}): Promise<NucleiScanResult> {
-	const targets = buildParameterizedDastUrls(endpoints, options.maxUrls);
+export function runNucleiDastScan(endpoints: EndpointNode[], options: NucleiDastScanOptions = {}): Promise<NucleiScanResult> {
+	return runNucleiDastUrls(buildParameterizedDastUrls(endpoints, options.maxUrls), options);
+}
+
+/** Runs `nuclei -dast -duc` against already-selected parameterized `targets` (see `buildParameterizedDastUrls`). */
+export async function runNucleiDastUrls(targets: string[], options: NucleiDastScanOptions = {}): Promise<NucleiScanResult> {
 	const tags = ["dast"];
 	if (targets.length === 0) {
 		options.log?.("skipped nuclei DAST scan (0 parameterized URLs)");

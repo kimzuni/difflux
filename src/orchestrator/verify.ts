@@ -6,9 +6,6 @@ import {
 	runAiPlanner,
 } from "@/ai/index.ts";
 import {
-	writeAndValidateNucleiTemplate,
-} from "@/compiler/index.ts";
-import {
 	buildAttackSurfaceGraph,
 } from "@/graph/index.ts";
 import {
@@ -25,8 +22,8 @@ import {
 } from "@/types/index.ts";
 import {
 	createDebugLogger,
+	createItemCache,
 	type DebugLogger,
-	getErrorMessage,
 	hasHeaderCaseInsensitive,
 	runSubprocess,
 	shouldUseColor,
@@ -43,6 +40,9 @@ import {
 	runHeuristicVerification,
 } from "@/verifier/index.ts";
 
+import {
+	compileConfirmedFindings,
+} from "./compile.ts";
 import {
 	MetricsCollector,
 	type PipelineStage,
@@ -126,11 +126,12 @@ export async function runVerifyStageChecks(
 	let probesExecuted = 0;
 
 	const verifyLog = log.bind(undefined, "Verify");
+	const cache = createItemCache(config.cache);
 	onProbeBlocked(config.scope, verifyLog);
 	log("Verify", `Running deterministic heuristics across ${graph.endpoints.length} endpoint(s)`);
 	const heuristicStartMs = performance.now();
-	const heuristicRes = await runHeuristicVerification(graph, { scope: config.scope, concurrency: config.concurrency, timeoutMs: config.timeoutMs, headers: requestHeaders, fetchFn: deps.fetchFn });
-	log("Verify", `Heuristics completed: probes=${heuristicRes.probesExecuted}, findings=${heuristicRes.findings.length}`, performance.now() - heuristicStartMs);
+	const heuristicRes = await runHeuristicVerification(graph, { scope: config.scope, concurrency: config.concurrency, timeoutMs: config.timeoutMs, headers: requestHeaders, fetchFn: deps.fetchFn, cache });
+	log("Verify", `Heuristics completed: probes=${heuristicRes.probesExecuted}${cache ? ` (cached=${heuristicRes.probesCached})` : ""}, findings=${heuristicRes.findings.length}`, performance.now() - heuristicStartMs);
 	probesExecuted += heuristicRes.probesExecuted;
 	collector?.addProbes(heuristicRes.probesExecuted);
 	warnings.push(...heuristicRes.warnings);
@@ -140,8 +141,8 @@ export async function runVerifyStageChecks(
 		const llmTimeoutMs = config.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
 		log("Verify", `Requesting LLM plan (model=${config.llm.model}, baseUrl=${config.llm.baseUrl}, llmTimeout=${llmTimeoutMs}ms)`);
 		const aiStartMs = performance.now();
-		const aiRes = await runAiPlanner(graph, { scope: config.scope, llm: config.llm, timeoutMs: config.timeoutMs, llmTimeoutMs, headers: requestHeaders, fetchFn: deps.fetchFn, llmFetchFn: deps.llmFetchFn, log: verifyLog });
-		log("Verify", `LLM planner completed: hypotheses=${aiRes.hypothesesProposed}, probes=${aiRes.probesExecuted}, findings=${aiRes.findings.length}, totalTokens=${aiRes.usage.totalTokens}`, performance.now() - aiStartMs);
+		const aiRes = await runAiPlanner(graph, { scope: config.scope, llm: config.llm, timeoutMs: config.timeoutMs, llmTimeoutMs, headers: requestHeaders, fetchFn: deps.fetchFn, llmFetchFn: deps.llmFetchFn, log: verifyLog, cache });
+		log("Verify", `LLM planner completed: hypotheses=${aiRes.hypothesesProposed}, probes=${aiRes.probesExecuted}${cache ? ` (cached=${aiRes.probesCached})` : ""}, findings=${aiRes.findings.length}, totalTokens=${aiRes.usage.totalTokens}`, performance.now() - aiStartMs);
 		graph = aiRes.updatedGraph;
 		probesExecuted += aiRes.probesExecuted;
 		collector?.addHypothesesProposed(aiRes.hypothesesProposed);
@@ -199,21 +200,7 @@ async function runGraphVerifyPipeline(
 	const templatesDir = join(config.outputDir, "templates");
 	const compiledTemplates = await collector.timeStage("Compile", async () => {
 		deps.onStageStart?.("Compile");
-		const compiled: string[] = [];
-		const compileCmd = withCommandLogging(deps.runCmd ?? runSubprocess, log, "Compile");
-		for (const finding of findings) {
-			if (finding.status !== "Confirmed" || !finding.evidence) continue;
-			try {
-				const compileStartMs = performance.now();
-				const written = await writeAndValidateNucleiTemplate(finding, templatesDir, { timeoutMs: config.timeoutMs, runCmd: compileCmd });
-				finding.nucleiTemplatePath = written.filePath;
-				compiled.push(written.filePath);
-				warnings.push(...written.validation.warnings);
-				log("Compile", `nuclei -validate completed for ${written.filePath}: valid=${written.validation.valid}, warnings=${written.validation.warnings.length}`, performance.now() - compileStartMs);
-			} catch (error) {
-				warnings.push(`Template compilation failed for ${finding.id}: ${getErrorMessage(error)}`);
-			}
-		}
+		const compiled = await compileConfirmedFindings(findings, templatesDir, { timeoutMs: config.timeoutMs, runCmd: withCommandLogging(deps.runCmd ?? runSubprocess, log, "Compile"), log, warnings });
 		deps.onStageComplete?.("Compile", `templates=${compiled.length}`);
 		return compiled;
 	});

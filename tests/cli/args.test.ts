@@ -43,7 +43,7 @@ describe("CLI argument parsing", () => {
 		]);
 
 		expect(parsed.command).toBe("scan");
-		expect(parsed.target).toBe("http://localhost:8080");
+		expect(parsed.targets).toEqual(["http://localhost:8080"]);
 		expect(parsed.noAi).toBe(true);
 		expect(parsed.noFuzz).toBe(true);
 		expect(parsed.wordlistPath).toBe("./custom-wordlist.txt");
@@ -86,7 +86,7 @@ describe("CLI argument parsing", () => {
 
 		const cidrScan = parseCliArgs(["scan", "-t", "192.168.56.114/24"]);
 		expect(cidrScan.command).toBe("scan");
-		expect(cidrScan.target).toBe("192.168.56.0/24");
+		expect(cidrScan.targets).toEqual(["192.168.56.0/24"]);
 		expect(() => parseCliArgs(["scan", "-t", "192.168.0.0/23"])).toThrow(/too broad/i);
 		expect(() => parseCliArgs(["verify", "-t", "192.168.56.0/24"])).toThrow(/only supported by the 'scan'/);
 	});
@@ -127,21 +127,20 @@ describe("CLI argument parsing", () => {
 			"./templates/poc.yaml",
 		]);
 		expect(verifyParsed.command).toBe("verify");
-		expect(verifyParsed.target).toBe("http://127.0.0.1:3000");
+		expect(verifyParsed.targets).toEqual(["http://127.0.0.1:3000"]);
 		expect(verifyParsed.templatePath).toBe("./templates/poc.yaml");
 
-		const useCacheParsed = parseCliArgs(["scan", "--use-cache", "./difflux-output/graph.json", "--no-ai"]);
-		expect(useCacheParsed.command).toBe("scan");
-		expect(useCacheParsed.target).toBeUndefined();
-		expect(useCacheParsed.useCachePath).toBe("./difflux-output/graph.json");
-		expect(useCacheParsed.noAi).toBe(true);
-
-		const useCacheDefault = parseCliArgs(["scan", "--use-cache", "-o", "./custom-out"]);
-		expect(useCacheDefault.useCachePath).toBe("custom-out/graph.json");
+		const cacheDefault = parseCliArgs(["scan", "-t", "10.0.0.5"]);
+		expect(cacheDefault.noCache).toBe(false);
+		expect(cacheDefault.cacheTtlMs).toBe(3_600_000);
+		const cacheCustom = parseCliArgs(["scan", "-t", "10.0.0.5", "--no-cache", "--cache-ttl", "0"]);
+		expect(cacheCustom.noCache).toBe(true);
+		expect(cacheCustom.cacheTtlMs).toBe(0);
+		expect(parseCliArgs(["verify", "-t", "10.0.0.5"]).cacheTtlMs).toBeUndefined();
 
 		const verifyGraphParsed = parseCliArgs(["verify", "--graph", "./difflux-output/graph.json", "-o", "./out", "--no-ai"]);
 		expect(verifyGraphParsed.command).toBe("verify");
-		expect(verifyGraphParsed.target).toBeUndefined();
+		expect(verifyGraphParsed.targets).toEqual([]);
 		expect(verifyGraphParsed.graphPath).toBe("./difflux-output/graph.json");
 		expect(verifyGraphParsed.outputDir).toBe("./out");
 		expect(verifyGraphParsed.noAi).toBe(true);
@@ -210,7 +209,9 @@ describe("CLI argument parsing", () => {
 	it("throws on missing target, unknown flags, invalid numbers, or malformed headers", () => {
 		expect(() => parseCliArgs(["scan"])).toThrow("--target");
 		expect(() => parseCliArgs(["verify"])).toThrow("--target");
-		expect(() => parseCliArgs(["scan", "--use-cache", "   "])).toThrow("Expected non-empty path for graph file");
+		expect(() => parseCliArgs(["verify", "--graph", "   "])).toThrow("Expected non-empty path for graph file");
+		expect(() => parseCliArgs(["scan", "-t", "10.0.0.5", "--use-cache"])).toThrow(/unknown option/i);
+		for (const ttl of ["-1", "1.5", "abc", " "]) expect(() => parseCliArgs(["scan", "-t", "10.0.0.5", "--cache-ttl", ttl])).toThrow("--cache-ttl");
 		expect(() => parseCliArgs(["report", "--list", "--diff", "r1"])).toThrow("mutually exclusive");
 		expect(() => parseCliArgs(["report", "--diff", "r1", "r2", "r3"])).toThrow("at most two");
 		expect(() => parseCliArgs(["unknown"])).toThrow(/unknown command/i);

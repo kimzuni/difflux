@@ -49,7 +49,8 @@ export type CliCommand = "scan" | "verify" | "report" | "doctor" | "models" | "h
 /** Parsed command and normalized flag values from `process.argv`. */
 export interface ParsedCliOptions {
 	command: CliCommand;
-	target?: string;
+	/** Deduplicated `--target` values; `scan` accepts several, `verify` at most one, other commands none. */
+	targets: string[];
 	noAi: boolean;
 	noFuzz?: boolean;
 	wordlistPath?: string;
@@ -68,7 +69,9 @@ export interface ParsedCliOptions {
 	showAll: boolean;
 	nmap: NmapPortConfig;
 	templatePath?: string;
-	useCachePath?: string;
+	noCache?: boolean;
+	/** `Recon` cache lifetime in milliseconds (`--cache-ttl`); `0` or `noCache` disables caching. */
+	cacheTtlMs?: number;
 	graphPath?: string;
 	reportRun?: string;
 	reportList?: boolean;
@@ -78,7 +81,7 @@ export interface ParsedCliOptions {
 
 /** Raw flag bag populated by Commander before normalization into `ParsedCliOptions`. */
 export interface SharedFlagValues {
-	target?: string;
+	target?: string | string[];
 	ai?: boolean;
 	fuzz?: boolean;
 	wordlist?: string;
@@ -98,7 +101,8 @@ export interface SharedFlagValues {
 	ports?: string;
 	skipNmap?: boolean;
 	template?: string;
-	useCache?: boolean | string;
+	cache?: boolean;
+	cacheTtl?: number;
 	graph?: boolean | string;
 	list?: boolean;
 	diff?: string[];
@@ -110,6 +114,7 @@ export interface SharedFlagValues {
 export function createDefaultOptions(command: CliCommand): ParsedCliOptions {
 	return {
 		command,
+		targets: [],
 		noAi: false,
 		outputDir: DEFAULT_OUTPUT_DIR,
 		cookies: [],
@@ -127,10 +132,7 @@ export function createDefaultOptions(command: CliCommand): ParsedCliOptions {
 
 /** Parses a strictly positive safe integer CLI flag value. */
 export function parsePositiveInt(raw: string): number {
-	if (!/^\d+$/.test(raw)) {
-		throw new InvalidArgumentError(`Expected positive integer, received "${raw}"`);
-	}
-	const parsed = Number.parseInt(raw, 10);
+	const parsed = /^\d+$/.test(raw) ? Number.parseInt(raw, 10) : Number.NaN;
 	if (!Number.isSafeInteger(parsed) || parsed < 1) {
 		throw new InvalidArgumentError(`Expected positive integer, received "${raw}"`);
 	}
@@ -158,14 +160,14 @@ export function parseWordlistPath(raw: string): string {
 	return trimmed;
 }
 
-/** Validates a non-empty `graph.json` file path for `--use-cache` or `--graph`. */
+/** Validates a non-empty `graph.json` file path for `--graph`. */
 export function parseGraphPath(raw: string): string {
 	const trimmed = raw.trim();
 	if (trimmed.length === 0) throw new InvalidArgumentError("Expected non-empty path for graph file");
 	return trimmed;
 }
 
-/** Resolves an optional `--use-cache` / `--graph` flag into a concrete `graph.json` path. */
+/** Resolves an optional `--graph` flag into a concrete `graph.json` path. */
 export function resolveGraphPath(raw: boolean | string | undefined, outputDir: string): string | undefined {
 	if (raw === undefined || raw === false) return undefined;
 	return raw === true ? join(outputDir, "graph.json") : raw;

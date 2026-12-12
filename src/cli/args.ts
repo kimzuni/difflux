@@ -5,6 +5,9 @@ import {
 } from "commander";
 
 import {
+	DEFAULT_CACHE_TTL_MS,
+} from "@/orchestrator/index.ts";
+import {
 	isCidrTargetInput,
 } from "@/verifier/index.ts";
 
@@ -33,6 +36,19 @@ import {
 } from "./options.ts";
 
 
+
+function parseCacheTtl(raw: string): number {
+	const value = Number(raw.trim());
+	if (raw.trim() === "" || !Number.isInteger(value) || value < 0) {
+		throw new InvalidArgumentError(`Expected a non-negative integer (ms) for --cache-ttl, got "${raw}"`);
+	}
+	return value;
+}
+
+function collectScanTargets(raw: string, previous: string[] = []): string[] {
+	const target = parseScanTarget(raw);
+	return previous.includes(target) ? previous : [...previous, target];
+}
 
 function attachRequestOptions(cmd: Command): Command {
 	return cmd
@@ -67,7 +83,7 @@ function buildProgram(
 		const outputDir = opts.output ?? DEFAULT_OUTPUT_DIR;
 		return {
 			command,
-			target: opts.target,
+			targets: Array.isArray(opts.target) ? opts.target : (opts.target ? [opts.target] : []),
 			noAi: opts.ai === false,
 			noFuzz: opts.fuzz === false,
 			wordlistPath: opts.wordlist,
@@ -83,7 +99,8 @@ function buildProgram(
 			showAll: opts.showAll === true,
 			nmap: resolveNmapConfig(opts),
 			templatePath: opts.template,
-			useCachePath: resolveGraphPath(opts.useCache, outputDir),
+			noCache: opts.cache === false,
+			cacheTtlMs: opts.cacheTtl,
 			graphPath: resolveGraphPath(opts.graph, outputDir),
 			reportList: opts.list === true,
 			reportDiff: opts.diff,
@@ -94,8 +111,9 @@ function buildProgram(
 		program
 			.command("scan")
 			.description("Run recon, attack surface graph, scanning, differential verification, and reporting")
-			.option("-t, --target <target>", "Target host, IP, host:port, URL, or IPv4 CIDR (/24-/32)", parseScanTarget)
-			.option("--use-cache [path]", "Reuse a saved graph.json (default: <output>/graph.json) and skip Recon/Graph", parseGraphPath)
+			.option("-t, --target <target>", "Target host, IP, host:port, URL, or IPv4 CIDR (/24-/32); repeatable", collectScanTargets)
+			.option("--no-cache", "Disable the Recon/nuclei/verify/LLM cache (no reads or writes)")
+			.option("--cache-ttl <ms>", "Cache item lifetime in ms; expired items are deleted, 0 disables caching", parseCacheTtl, DEFAULT_CACHE_TTL_MS)
 			.option("--no-ai", "Run in deterministic heuristic mode without LLM calls")
 			.option("--no-fuzz", "Skip ffuf hidden path discovery during recon")
 			.option("--wordlist <path>", "Custom wordlist file path for ffuf discovery", parseWordlistPath)
@@ -106,8 +124,8 @@ function buildProgram(
 			.option("--ports <spec>", "Explicit nmap port specification (e.g., 80,443,8080 or 1-1000)", parsePortSpec)
 			.option("--skip-nmap", "Skip nmap port scanning and inspect only the target URL port"),
 	).action((opts: SharedFlagValues) => {
-		if (!opts.target && !opts.useCache) {
-			throw new InvalidArgumentError("required option '-t, --target <target>' not specified (or pass --use-cache [path])");
+		if (!opts.target) {
+			throw new InvalidArgumentError("required option '-t, --target <target>' not specified");
 		}
 		onParsed?.(toOptions("scan", opts));
 	});
@@ -126,7 +144,7 @@ function buildProgram(
 		if (!opts.target && !opts.graph) {
 			throw new InvalidArgumentError("required option '-t, --target <target>' not specified (or pass --graph <path>)");
 		}
-		if (opts.target && isCidrTargetInput(opts.target) && !opts.graph) {
+		if (typeof opts.target === "string" && isCidrTargetInput(opts.target) && !opts.graph) {
 			throw new InvalidArgumentError("CIDR targets are only supported by the 'scan' subcommand");
 		}
 		onParsed?.(toOptions("verify", opts));

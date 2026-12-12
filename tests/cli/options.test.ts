@@ -24,6 +24,7 @@ describe("CLI option parsers and normalizers", () => {
 	it("creates default options for a given CLI command", () => {
 		const defaults = createDefaultOptions("scan");
 		expect(defaults.command).toBe("scan");
+		expect(defaults.targets).toEqual([]);
 		expect(defaults.noAi).toBe(false);
 		expect(defaults.outputMode).toBe("default");
 		expect(defaults.noColor).toBe(false);

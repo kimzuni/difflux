@@ -1,20 +1,27 @@
 import {
+	mkdtemp,
+	readdir,
+	rm,
+} from "node:fs/promises";
+import {
+	tmpdir,
+} from "node:os";
+import {
+	join,
+} from "node:path";
+
+import {
 	describe,
 	expect,
 	it,
 } from "bun:test";
 
 import {
-	buildKatanaSeeds,
-	discoverHttpBaseUrls,
-	extractSubdirFuzzTargets,
 	runCidrReconStage,
 	runReconStage,
 } from "@/orchestrator/index.ts";
 import {
-	type EndpointNode,
 	type ScanConfig,
-	type ServiceNode,
 	type TargetScope,
 } from "@/types/index.ts";
 
@@ -45,86 +52,6 @@ function makeConfig(overrides: Partial<ScanConfig> = {}): ScanConfig {
 
 
 describe("recon stage (nmap -> ffuf -> katana)", () => {
-	it("discovers in-scope HTTP/HTTPS base URLs from nmap services and filters out-of-scope entries", () => {
-		const services: ServiceNode[] = [
-			{ host: "app.local", port: 22, protocol: "tcp", service: "ssh", isHttp: false, technologies: [] },
-			{ host: "app.local", port: 80, protocol: "tcp", service: "http", isHttp: true, scheme: "http", technologies: [] },
-			{ host: "app.local", port: 8080, protocol: "tcp", service: "http", isHttp: true, technologies: [] },
-			{ host: "app.local", port: 443, protocol: "tcp", service: "https", isHttp: true, scheme: "https", technologies: [] },
-			{ host: "evil.external", port: 80, protocol: "tcp", service: "http", isHttp: true, scheme: "http", technologies: [] },
-		];
-
-		const urls = discoverHttpBaseUrls(new URL("http://app.local/"), services, SCOPE);
-		expect(urls).toEqual([
-			"http://app.local/",
-			"http://app.local:8080/",
-			"https://app.local/",
-		]);
-	});
-
-	it("builds bounded katana seeds from base URLs, ffuf endpoints, and in-scope redirects", () => {
-		const endpoints: EndpointNode[] = [
-			{
-				id: "GET:http://app.local/admin",
-				url: "http://app.local/admin",
-				method: "GET",
-				path: "/admin",
-				queryParams: [],
-				formFields: [],
-				headers: { location: "/admin/login" },
-				authRequired: false,
-				attackSurfaceScore: 0,
-				tags: [],
-				source: "ffuf",
-			},
-			{
-				id: "GET:http://app.local/redir-out",
-				url: "http://app.local/redir-out",
-				method: "GET",
-				path: "/redir-out",
-				queryParams: [],
-				formFields: [],
-				headers: { location: "https://evil.example.com/steal" },
-				authRequired: false,
-				attackSurfaceScore: 0,
-				tags: [],
-				source: "ffuf",
-			},
-			{
-				id: "GET:https://evil.example.com/bad",
-				url: "https://evil.example.com/bad",
-				method: "GET",
-				path: "/bad",
-				queryParams: [],
-				formFields: [],
-				headers: {},
-				authRequired: false,
-				attackSurfaceScore: 0,
-				tags: [],
-				source: "ffuf",
-			},
-		];
-
-		const seeds = buildKatanaSeeds(["http://app.local/"], endpoints, SCOPE, 10);
-		expect(seeds).toEqual([
-			"http://app.local/",
-			"http://app.local/admin",
-			"http://app.local/admin/login",
-			"http://app.local/redir-out",
-		]);
-		expect(buildKatanaSeeds(["http://app.local/"], endpoints, SCOPE, 2)).toEqual([
-			"http://app.local/",
-			"http://app.local/admin",
-		]);
-
-		expect(extractSubdirFuzzTargets(["http://app.local/"], [
-			{ ...endpoints[0]!, url: "http://app.local/secret", path: "/secret", headers: { location: "/secret/" }, statusCode: 301 },
-			{ ...endpoints[0]!, url: "http://app.local/index.php", path: "/index.php", headers: {}, statusCode: 200 },
-			{ ...endpoints[1]!, statusCode: 301 },
-			{ ...endpoints[2]!, statusCode: 200 },
-		], SCOPE, 2)).toEqual(["http://app.local/secret/"]);
-	});
-
 	it("chains nmap -> ffuf -> katana seeds and merges discovered endpoints", async () => {
 		const callOrder: string[] = [];
 		let katanaArgs: string[] = [];
@@ -307,5 +234,51 @@ describe("recon stage (nmap -> ffuf -> katana)", () => {
 		expect(logs).toContain("[Recon] nmap completed for 192.168.56.114: services=1");
 		expect(logs.some((l) => l.startsWith("[Recon] Running katana: katana -jsonl -silent -u "))).toBe(true);
 		expect(logs.some((l) => l.startsWith("[Recon] katana completed for "))).toBe(true);
+	});
+
+	it("caches Recon per CIDR host and per URL target, replaying cached hosts without per-host scanners", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "difflux-recon-cache-"));
+		const cidrScope: TargetScope = { rawTarget: "10.9.0.0/24", allowedHosts: [], allowedCidrs: ["10.9.0.0/24"], allowedPorts: [], allowSubdomains: false };
+		const config = makeConfig({ target: "10.9.0.0/24", targetCidr: "10.9.0.0/24", scope: cidrScope, noFuzz: true, cache: { dir, ttlMs: 60_000, toolVersion: "test" } });
+		const commands: string[][] = [];
+		const runCmd = (cmd: string[]) => {
+			commands.push(cmd);
+			if (cmd.includes("-sn")) {
+				return Promise.resolve({ exitCode: 0, stdout: `<nmaprun><host><status state="up"/><address addr="10.9.0.5" addrtype="ipv4"/></host><host><status state="up"/><address addr="10.9.0.6" addrtype="ipv4"/></host></nmaprun>`, stderr: "", timedOut: false });
+			}
+			if (cmd[0] === "nmap" && cmd.at(-1) === "10.9.0.5") {
+				return Promise.resolve({ exitCode: 0, stdout: `<nmaprun><host><address addr="10.9.0.5" addrtype="ipv4"/><ports><port protocol="tcp" portid="22"><state state="open"/><service name="ssh"/></port></ports></host></nmaprun>`, stderr: "", timedOut: false });
+			}
+			return Promise.resolve({ exitCode: 0, stdout: "<nmaprun/>", stderr: "", timedOut: false });
+		};
+		try {
+			const first = await runCidrReconStage("10.9.0.0/24", config, 30_000, { localIps: new Set(), runCmd });
+			expect(first.cachedTargets).toBe(0);
+			const files = (await readdir(dir)).sort();
+			expect(files).toHaveLength(2);
+			expect(files.every((name) => /^[0-9a-f]{16}$/.test(name))).toBe(true);
+			const metaTargets = await Promise.all(files.map(async (name) => (JSON.parse(await Bun.file(join(dir, name, "meta.json")).text()) as { target: string }).target));
+			expect(metaTargets.sort()).toEqual(["10.9.0.5", "10.9.0.6"]);
+			expect((await readdir(join(dir, files[0] ?? "", "recon")))[0]).toMatch(/^[0-9a-f]{16}\.json$/);
+
+			commands.length = 0;
+			const logs: string[] = [];
+			const second = await runCidrReconStage("10.9.0.0/24", config, 30_000, { localIps: new Set(), runCmd, debugLog: (_stage, message) => logs.push(message) });
+			expect(commands).toEqual([["nmap", "-sn", "-oX", "-", "10.9.0.0/24"]]);
+			expect(second.cachedTargets).toBe(2);
+			expect(second.services).toEqual(first.services);
+			expect(second.skippedHosts).toEqual(["10.9.0.6"]);
+			expect(logs.some((l) => l.startsWith("Recon cache hit for host:10.9.0.5: services=1, endpoints=0"))).toBe(true);
+			expect(logs.some((l) => l.includes("cachedHosts=2"))).toBe(true);
+
+			const urlConfig = makeConfig({ noFuzz: true, nmap: { mode: "skip" }, cache: { dir, ttlMs: 60_000, toolVersion: "test" } });
+			commands.length = 0;
+			expect((await runReconStage(new URL("http://app.local/"), urlConfig, 30_000, { runCmd })).cachedTargets).toBe(0);
+			const replay = await runReconStage(new URL("http://app.local/"), urlConfig, 30_000, { runCmd });
+			expect(replay.cachedTargets).toBe(1);
+			expect(commands.filter((cmd) => cmd[0] === "katana")).toHaveLength(1);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 });

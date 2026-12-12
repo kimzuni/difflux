@@ -22,7 +22,8 @@ const stringRecord = z.record(z.string(), z.string());
 export const HttpMethodSchema = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 /** Severity labels shared by findings and plan validation. */
 export const SeveritySchema = z.enum(["info", "low", "medium", "high", "critical"]);
-const FindingStatusSchema = z.enum(["Confirmed", "Suspected", "FalsePositive"]);
+/** Runtime schema for `FindingStatus`. */
+export const FindingStatusSchema = z.enum(["Confirmed", "Suspected", "FalsePositive"]);
 const FindingSourceSchema = z.enum(["nmap", "nuclei", "heuristic", "ai-chain"]);
 /** Finding categories shared by reports and plan validation. */
 export const VulnerabilityCategorySchema = z.enum([

@@ -97,8 +97,9 @@ describe("CLI config builders", () => {
 			model: "llama3",
 		});
 
-		expect(() => buildScanConfig({
-			command: "scan",
+		const base = {
+			command: "scan" as const,
+			targets: [] as string[],
 			noAi: true,
 			outputDir: "./out",
 			cookies: [],
@@ -107,11 +108,13 @@ describe("CLI config builders", () => {
 			timeoutMs: 1000,
 			scannerTimeoutMs: 120000,
 			llmTimeoutMs: 120000,
-			outputMode: "default",
+			outputMode: "default" as const,
 			noColor: false,
 			showAll: false,
-			nmap: { mode: "top-ports", topPorts: 1000 },
-		})).toThrow("Target is required");
+			nmap: { mode: "top-ports" as const, topPorts: 1000 },
+		};
+		expect(() => buildScanConfig(base)).toThrow("Exactly one target is required to build ScanConfig (got 0)");
+		expect(() => buildScanConfig({ ...base, targets: ["1.1.1.1", "2.2.2.2"] })).toThrow("(got 2)");
 	});
 
 	it("restores target from graph.json when omitted and rejects mismatched explicit --target", () => {

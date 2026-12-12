@@ -1,4 +1,8 @@
 import {
+	join,
+} from "node:path";
+
+import {
 	type AttackSurfaceGraph,
 	type LLMConfig,
 	type ScanConfig,
@@ -11,6 +15,7 @@ import {
 } from "@/verifier/index.ts";
 
 import {
+	DIFFLUX_VERSION,
 	type ParsedCliOptions,
 } from "./options.ts";
 
@@ -93,18 +98,19 @@ export function buildTargetScopeFromInput(rawTarget: string): TargetScope {
 }
 
 /**
- * Builds a normalized `ScanConfig` from CLI options and environment variables, falling back to `--no-ai` when `LLM_BASE_URL` is unset.
- * @throws {Error} If `options.target` is missing.
+ * Builds a normalized `ScanConfig` for the single entry in `options.targets`, falling back to `--no-ai` when `LLM_BASE_URL` is unset.
+ * @throws {Error} If `options.targets` does not hold exactly one target.
  */
 export function buildScanConfig(
 	options: ParsedCliOptions,
 	env: Record<string, string | undefined> = process.env,
 ): ScanConfig {
-	if (!options.target) {
-		throw new Error("Target is required to build ScanConfig");
+	const [target, ...extra] = options.targets;
+	if (!target || extra.length > 0) {
+		throw new Error(`Exactly one target is required to build ScanConfig (got ${options.targets.length})`);
 	}
 
-	const normalized = normalizeTargetInput(options.target);
+	const normalized = normalizeTargetInput(target);
 	const baseUrl = env.LLM_BASE_URL?.trim();
 	const apiKey = env.LLM_API_KEY?.trim();
 	const model = env.LLM_MODEL?.trim() ?? "gpt-4o-mini";
@@ -116,7 +122,7 @@ export function buildScanConfig(
 	return {
 		target: normalized.target,
 		...(normalized.kind === "cidr" ? { targetCidr: normalized.cidr.cidr } : {}),
-		scope: buildTargetScopeFromInput(options.target),
+		scope: buildTargetScopeFromInput(target),
 		noAi: options.noAi || llm === undefined,
 		noFuzz: options.noFuzz === true,
 		wordlistPath: options.wordlistPath,
@@ -131,5 +137,8 @@ export function buildScanConfig(
 		noColor: options.noColor,
 		nmap: options.nmap,
 		llm,
+		...(!options.noCache && options.cacheTtlMs
+			? { cache: { dir: join(options.outputDir, "cache"), ttlMs: options.cacheTtlMs, toolVersion: DIFFLUX_VERSION } }
+			: {}),
 	};
 }

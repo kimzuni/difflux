@@ -1,4 +1,15 @@
 import {
+	mkdtemp,
+	rm,
+} from "node:fs/promises";
+import {
+	tmpdir,
+} from "node:os";
+import {
+	join,
+} from "node:path";
+
+import {
 	afterAll,
 	beforeAll,
 	describe,
@@ -16,6 +27,9 @@ import {
 import {
 	type TargetScope,
 } from "@/types/index.ts";
+import {
+	createItemCache,
+} from "@/utils/index.ts";
 import {
 	runHeuristicVerification,
 } from "@/verifier/index.ts";
@@ -263,5 +277,29 @@ describe("runHeuristicVerification", () => {
 		});
 		expect(res.findings).toEqual([]);
 		expect(res.warnings[0]).toContain("connection reset");
+	});
+
+	it("replays cached probe results per probe without sending requests", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "difflux-probe-cache-"));
+		const cache = createItemCache({ dir, ttlMs: 60_000, toolVersion: "test" });
+		const graph = buildAttackSurfaceGraph({ target: baseUrl, endpoints: parseKatanaJsonl(JSON.stringify({ request: { method: "GET", endpoint: `${baseUrl}/search?q=hello` } })) });
+		const customTemplates = [{ label: "reflect", category: "xss" as const, severity: "medium" as const, value: "dfx<b>" }];
+		let requests = 0;
+		const fetchFn = (input: string | URL | Request, init?: RequestInit) => {
+			requests++;
+			return fetch(input, init);
+		};
+		try {
+			const first = await runHeuristicVerification(graph, { scope: { ...scope }, customTemplates, fetchFn, cache });
+			expect(first.probesCached).toBe(0);
+			expect(requests).toBeGreaterThan(0);
+			requests = 0;
+			const replay = await runHeuristicVerification(graph, { scope: { ...scope }, customTemplates, fetchFn, cache });
+			expect(requests).toBe(0);
+			expect(replay.probesCached).toBe(replay.probesExecuted);
+			expect(replay.findings.map((f) => f.status)).toEqual(first.findings.map((f) => f.status));
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 });

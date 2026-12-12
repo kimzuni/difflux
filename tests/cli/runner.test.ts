@@ -29,6 +29,9 @@ import {
 	type OrchestratorResult,
 	type VerifyPipelineResult,
 } from "@/orchestrator/index.ts";
+import {
+	type ScanConfig,
+} from "@/types/index.ts";
 
 
 
@@ -271,17 +274,23 @@ describe("CLI runner", () => {
 				const graphPath = await writeAttackSurfaceGraph(savedGraph, graphDir);
 
 				logs.length = 0;
-				let receivedScanGraph = false;
-				const useCacheExit = await runCli(["scan", "--use-cache", graphPath, "--no-ai", "--no-color"], {
-					runScanFn: (cfg, deps) => {
-						expect(cfg.target).toBe("http://127.0.0.1:8080/");
-						receivedScanGraph = Boolean(deps?.preloadedGraph);
-						return Promise.resolve(createMockScanResult());
-					},
-				});
-				expect(useCacheExit).toBe(0);
-				expect(receivedScanGraph).toBe(true);
-				expect(logs.some((l) => l.includes("use-cache="))).toBe(true);
+				const cacheConfigs: (ScanConfig["cache"])[] = [];
+				for (const extra of [[], ["--cache-ttl", "60000"], ["--no-cache"], ["--cache-ttl", "0"]]) {
+					expect(await runCli(["scan", "-t", "http://127.0.0.1:8080", "-o", graphDir, "--no-ai", "--no-color", ...extra], {
+						runScanFn: (cfg) => {
+							cacheConfigs.push(cfg.cache);
+							return Promise.resolve(createMockScanResult());
+						},
+					})).toBe(0);
+				}
+				expect(cacheConfigs).toEqual([
+					{ dir: join(graphDir, "cache"), ttlMs: 3_600_000, toolVersion: "0.1.0" },
+					{ dir: join(graphDir, "cache"), ttlMs: 60_000, toolVersion: "0.1.0" },
+					undefined,
+					undefined,
+				]);
+				expect(logs.some((l) => l.includes(`cache=${join(graphDir, "cache")} (ttl=1m 0.0s)`))).toBe(true);
+				expect(logs.some((l) => l.includes("cache=off"))).toBe(true);
 
 				logs.length = 0;
 				let receivedVerifyGraph = false;
@@ -301,7 +310,7 @@ describe("CLI runner", () => {
 				expect(logs.some((l) => l.includes("using graph"))).toBe(true);
 				expect(logs.some((l) => l.includes("Reports=./out/report.md, ./out/report.json"))).toBe(true);
 
-				const mismatchExit = await runCli(["scan", "--use-cache", graphPath, "-t", "http://10.0.0.99", "--no-ai"], {});
+				const mismatchExit = await runCli(["verify", "--graph", graphPath, "-t", "http://10.0.0.99", "--no-ai"], {});
 				expect(mismatchExit).toBe(1);
 
 				const mockScan = createMockScanResult();

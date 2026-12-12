@@ -2,7 +2,6 @@ import {
 	loadAttackSurfaceGraph,
 } from "@/graph/index.ts";
 import {
-	type PipelineStage,
 	runScanPipeline,
 	runVerifyPipeline,
 } from "@/orchestrator/index.ts";
@@ -10,13 +9,9 @@ import {
 	compareReportRuns,
 	listHistoryRuns,
 	renderHistoryList,
-	renderStageStart,
-	renderStageSummary,
 	renderTerminalTree,
 	rerenderScanReport,
 	resolveReportDir,
-	SPINNER_FRAMES,
-	type TerminalTreeInput,
 } from "@/reporter/index.ts";
 import {
 	syncBundledWordlist,
@@ -46,6 +41,13 @@ import {
 import {
 	DIFFLUX_VERSION,
 } from "./options.ts";
+import {
+	createStageProgressReporter,
+	emitPipelineOutput,
+} from "./progress.ts";
+import {
+	runScanCommand,
+} from "./scan.ts";
 
 
 
@@ -69,78 +71,6 @@ export interface CliRunnerDependencies {
 }
 
 
-
-function createStageProgressReporter(
-	enabled: boolean,
-	isTTY: boolean,
-	useColor: boolean,
-	writeOut: (chunk: string) => void,
-	spinnerIntervalMs: number,
-) {
-	let activeInline = false;
-	let startedAt: number | undefined;
-	let timer: ReturnType<typeof setInterval> | undefined;
-
-	const stopSpinner = (): void => {
-		if (timer === undefined) return;
-		clearInterval(timer);
-		timer = undefined;
-	};
-
-	const startLine = (label: string): void => {
-		stopSpinner();
-		startedAt = performance.now();
-		let frameIndex = 0;
-		const line = renderStageStart(label, { useColor }, SPINNER_FRAMES[0]);
-		if (isTTY) {
-			writeOut(line);
-			activeInline = true;
-			timer = setInterval(() => {
-				frameIndex = (frameIndex + 1) % SPINNER_FRAMES.length;
-				writeOut(`\r\x1b[2K${renderStageStart(label, { useColor }, SPINNER_FRAMES[frameIndex])}`);
-			}, spinnerIntervalMs);
-			timer.unref();
-		} else {
-			writeOut(`${line}\n`);
-		}
-	};
-
-	const completeLine = (label: string, summary: string): void => {
-		stopSpinner();
-		const elapsedMs = startedAt !== undefined ? performance.now() - startedAt : 0;
-		startedAt = undefined;
-		const line = renderStageSummary(label, summary, { useColor }, elapsedMs);
-		writeOut(isTTY ? `\r\x1b[2K${line}\n` : `${line}\n`);
-		if (isTTY) activeInline = false;
-	};
-
-	return {
-		onHostsStart: enabled ? () => startLine("Hosts") : undefined,
-		onHostsDiscovered: enabled ? (hosts: string[]) => completeLine("Hosts", hosts.length > 0 ? `${hosts.join(", ")} (${hosts.length} alive)` : "none (0 alive)") : undefined,
-		onStageStart: enabled ? (stage: PipelineStage) => startLine(stage) : undefined,
-		onStageComplete: enabled ? (stage: PipelineStage, summary: string) => completeLine(stage, summary) : undefined,
-		flushOnError: () => {
-			stopSpinner();
-			if (!activeInline) return;
-			writeOut("\n");
-			activeInline = false;
-		},
-	};
-}
-
-function emitPipelineOutput(
-	input: TerminalTreeInput,
-	isQuiet: boolean,
-	useColor: boolean,
-	showAll: boolean,
-): void {
-	if (!isQuiet) {
-		console.log(renderTerminalTree(input, { useColor, showAll }));
-		return;
-	}
-	const c = createChalk(useColor);
-	for (const warn of input.warnings ?? []) console.warn(`${c.yellow("[WARN]")} ${warn}`);
-}
 
 /**
  * Executes the `difflux` CLI for the given argument vector and returns a process exit code.
@@ -196,32 +126,12 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 				console.log(formatModelsOutput(llm));
 				return llm.configured && !llm.reachable ? 1 : 0;
 			}
-			case "scan": {
-				const preloadedGraph = options.useCachePath ? await loadAttackSurfaceGraph(options.useCachePath) : undefined;
-				const target = preloadedGraph ? resolveTargetWithGraph(options.target, preloadedGraph) : options.target;
-				const config = buildScanConfig({ ...options, target });
-				const cacheNote = options.useCachePath ? `, use-cache=${options.useCachePath}` : "";
-				if (!isQuiet) {
-					console.log(
-						c.bold(`[difflux] Starting scan for ${config.target}`)
-						+ ` (mode=${config.noAi ? "deterministic" : "ai-hybrid"}, output=${config.outputDir}${cacheNote})`,
-					);
-				}
-				const result = await scanFn(config, {
-					preloadedGraph,
-					onHostsStart: progress.onHostsStart,
-					onHostsDiscovered: progress.onHostsDiscovered,
-					onStageStart: progress.onStageStart,
-					onStageComplete: progress.onStageComplete,
-				});
-				emitPipelineOutput({ graph: result.graph, findings: result.findings, warnings: result.warnings }, isQuiet, useColor, options.showAll);
-				console.log(`${c.green("[DONE]")} Confirmed=${result.metrics.counts.confirmed}, Suspected=${result.metrics.counts.suspected}, Templates=${result.compiledTemplates.length}, Reports=${result.reportPaths.join(", ") || result.metricsPath}`);
-				return 0;
-			}
+			case "scan":
+				return await runScanCommand(options, { scanFn, progress, useColor, isQuiet, showAll: options.showAll });
 			case "verify": {
 				const preloadedGraph = options.graphPath ? await loadAttackSurfaceGraph(options.graphPath) : undefined;
-				const target = preloadedGraph ? resolveTargetWithGraph(options.target, preloadedGraph) : options.target;
-				const config = buildScanConfig({ ...options, target });
+				const target = preloadedGraph ? resolveTargetWithGraph(options.targets[0], preloadedGraph) : options.targets[0];
+				const config = buildScanConfig({ ...options, targets: target ? [target] : [] });
 				const note = options.graphPath
 					? ` using graph ${options.graphPath}`
 					: (options.templatePath ? ` using template ${options.templatePath}` : "");

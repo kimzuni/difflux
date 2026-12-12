@@ -8,18 +8,21 @@ import {
 import {
 	getErrorMessage,
 	isHttpUrl,
+	type ItemCache,
+	toCacheTarget,
 } from "@/utils/index.ts";
 import {
 	type FetchLike,
 } from "@/verifier/index.ts";
 
 import {
-	executeHypothesisChain,
-} from "./chainer.ts";
-import {
 	type LLMTokenUsage,
-	requestValidatedPlan,
 } from "./client.ts";
+import {
+	executeCachedHypothesis,
+	type PlannerCacheContext,
+	requestCachedPlan,
+} from "./plan-cache.ts";
 import {
 	buildPlannerMessages,
 } from "./prompts.ts";
@@ -50,6 +53,8 @@ export interface AiPlannerOptions {
 	llmFetchFn?: FetchLike;
 	/** Optional per-request LLM progress logger forwarded to the chat completion client. */
 	log?: (message: string, durationMs?: number) => void;
+	/** Item-level cache: LLM plans go under `llm/` and hypothesis chain results under `verify/` of the graph target. */
+	cache?: ItemCache;
 }
 
 /** Aggregated output from `runAiPlanner`, including updated graph auth contexts and token usage. */
@@ -58,6 +63,8 @@ export interface AiPlannerResult {
 	updatedGraph: AttackSurfaceGraph;
 	hypothesesProposed: number;
 	probesExecuted: number;
+	/** Hypothesis chains replayed from the item cache without sending requests. */
+	probesCached: number;
 	fallbackUsed: boolean;
 	usage: LLMTokenUsage;
 	warnings: string[];
@@ -121,6 +128,7 @@ export async function runAiPlanner(
 			updatedGraph: graph,
 			hypothesesProposed: 0,
 			probesExecuted: 0,
+			probesCached: 0,
 			fallbackUsed: false,
 			usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
 			warnings: [],
@@ -134,11 +142,12 @@ export async function runAiPlanner(
 		maxHypotheses,
 	});
 
-	const planResult = await requestValidatedPlan(options.llm, messages, {
+	const cacheCtx: PlannerCacheContext = { cache: options.cache, target: toCacheTarget(graph.target), log: options.log };
+	const planResult = await requestCachedPlan(options.llm, messages, {
 		timeoutMs: options.llmTimeoutMs ?? options.timeoutMs,
 		fetchFn: options.llmFetchFn,
 		log: options.log,
-	});
+	}, cacheCtx);
 
 	const warnings: string[] = [];
 	if (planResult.reason) {
@@ -151,6 +160,7 @@ export async function runAiPlanner(
 			updatedGraph: graph,
 			hypothesesProposed: 0,
 			probesExecuted: 0,
+			probesCached: 0,
 			fallbackUsed: planResult.fallbackUsed,
 			usage: planResult.usage,
 			warnings,
@@ -161,17 +171,19 @@ export async function runAiPlanner(
 	const findings: VulnerabilityFinding[] = [];
 	const discoveredAuth: AuthContext[] = [];
 	let probesExecuted = 0;
+	let probesCached = 0;
 
 	for (const hypothesis of hypotheses) {
 		try {
-			const res = await executeHypothesisChain(hypothesis, {
+			const res = await executeCachedHypothesis(hypothesis, {
 				scope: options.scope,
 				timeoutMs: options.timeoutMs,
 				headers: options.headers,
 				nonHttpPorts,
 				fetchFn: options.fetchFn,
-			});
+			}, cacheCtx);
 			probesExecuted++;
+			if (res.cached) probesCached++;
 			warnings.push(...res.warnings);
 			if (res.authContext) {
 				discoveredAuth.push(res.authContext);
@@ -194,6 +206,7 @@ export async function runAiPlanner(
 		updatedGraph,
 		hypothesesProposed: hypotheses.length,
 		probesExecuted,
+		probesCached,
 		fallbackUsed: false,
 		usage: planResult.usage,
 		warnings,

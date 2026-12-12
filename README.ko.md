@@ -101,8 +101,9 @@ bun run dev -- scan --target example.com
 # 컴파일된 Nuclei 템플릿으로 재검증
 bun run dev -- verify --target localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
 
-# Recon/Graph 생략 후 Scan(Nuclei) -> Verify -> Compile -> Report 재실행
-bun run dev -- scan --use-cache
+# 재스캔: Recon/nuclei/프로브/LLM 결과를 캐시(<output>/cache, TTL 1시간)에서 재사용, --no-cache 지정 시 전부 새로 수행
+bun run dev -- scan --target localhost:8080
+bun run dev -- scan --target 10.0.0.5 --target 192.168.56.0/24 --cache-ttl 600000
 
 # Recon과 Nuclei 모두 생략 후 Verify(휴리스틱·LLM) -> Compile -> Report만 단독 실행
 bun run dev -- verify --graph ./difflux-output/graph.json
@@ -113,8 +114,10 @@ bun run dev -- report --list
 bun run dev -- report --diff <이전-run-id>
 ```
 
-`--use-cache` 또는 `--graph` 지정 시 `--target`을 생략하면 `graph.json`의 타겟으로 `TargetScope`를 자동
-복원하며, 함께 명시한 `--target`이 저장된 그래프의 타겟과 다르면 즉시 오류를 반환합니다.
+- **캐시**: 대상 호스트별 해시 이름 디렉터리에 저장됩니다. Recon은 실행·옵션 단위로, nuclei 대상·서비스, 검증 프로브,
+  LLM 플랜은 항목 단위로 캐시되어 새로 생기거나 바뀐 항목만 다시 검사합니다. 파일마다 TTL이 따로 적용되고,
+  타임아웃·실패가 있었던 결과는 캐시하지 않습니다.
+- **`--target` 없이 `--graph` 사용**: `graph.json`에서 `TargetScope`를 복원하며, 다른 `--target`을 주면 오류가 납니다.
 
 > [!WARNING]
 > `--template`에는 직접 확인한 로컬 YAML 파일만 지정하세요. 외부 템플릿에는 임의의 호스트나 요청 대상이 포함될
@@ -133,8 +136,9 @@ bun run dev -- report --diff <이전-run-id>
 
 | 옵션                     | 설명                                                      | 기본값                 |
 | ------------------------ | --------------------------------------------------------- | ---------------------- |
-| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL, IPv4 CIDR(`/24`–`/32`) | -                      |
-| `--use-cache [path]`     | 저장된 `graph.json` 재사용 (`Recon`/`Graph` 단계 생략)    | `<output>/graph.json`  |
+| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL, CIDR (반복 지정 가능)  | -                      |
+| `--no-cache`             | Recon·nuclei·검증·LLM 캐시 비활성화                       | `false`                |
+| `--cache-ttl <ms>`       | 캐시 파일별 유효 시간, 만료 시 삭제, `0`이면 캐시 안 함   | `3600000` (1h)         |
 | `--no-ai`                | LLM 호출 없이 결정론적 모드로만 실행                      | `false`                |
 | `--no-fuzz`              | 정찰 시 `ffuf` 경로 탐색 생략                             | `false`                |
 | `--wordlist <path>`      | `ffuf`에 전달할 커스텀 워드리스트 파일 경로               | `wordlists/common.txt` |
@@ -235,7 +239,8 @@ docker run --rm --network host \
 
 ```text
 difflux-output/
-├── graph.json               # 저장된 AttackSurfaceGraph (--use-cache / --graph로 재사용)
+├── graph.json               # 저장된 AttackSurfaceGraph (verify --graph로 재사용)
+├── cache/<target-hash>/     # meta.json + recon/(실행 단위), nuclei/ verify/ llm/(항목 단위), TTL 적용
 ├── report.md                # 심각도순 리포트, 차분 근거, 재현용 curl, 대응 방안
 ├── report.json              # 자동화 연동용 JSON 리포트
 ├── metrics.json             # 단계별 소요 시간, 프로브·가설 수, 토큰 사용량, 오탐 통계

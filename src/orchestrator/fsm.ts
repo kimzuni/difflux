@@ -3,9 +3,6 @@ import {
 } from "node:path";
 
 import {
-	writeAndValidateNucleiTemplate,
-} from "@/compiler/index.ts";
-import {
 	buildAttackSurfaceGraph,
 	enrichGraphPageContext,
 	writeAttackSurfaceGraph,
@@ -15,12 +12,8 @@ import {
 } from "@/reporter/index.ts";
 import {
 	buildNucleiHttpTargets,
-	extractServiceMetadataFindings,
 	mergeHttpxIntoGraph,
 	runHttpxScan,
-	runNucleiDastScan,
-	runNucleiNetworkScan,
-	runNucleiScan,
 } from "@/scanners/index.ts";
 import {
 	type AttackSurfaceGraph,
@@ -29,7 +22,6 @@ import {
 } from "@/types/index.ts";
 import {
 	createDebugLogger,
-	getErrorMessage,
 	runSubprocess,
 	shouldUseColor,
 	withCommandLogging,
@@ -42,6 +34,9 @@ import {
 } from "@/verifier/index.ts";
 
 import {
+	compileConfirmedFindings,
+} from "./compile.ts";
+import {
 	MetricsCollector,
 	type PipelineStage,
 	type ScanMetrics,
@@ -49,10 +44,16 @@ import {
 } from "./metrics.ts";
 import {
 	discoverHttpBaseUrls,
+} from "./recon-seeds.ts";
+import {
 	type ReconDependencies,
 	runCidrReconStage,
 	runReconStage,
 } from "./recon.ts";
+import {
+	deduplicateFindings,
+	runScanStage,
+} from "./scan-stage.ts";
 import {
 	buildHeadersWithCookies,
 	buildSeedEndpoint,
@@ -69,7 +70,7 @@ const DEFAULT_SCANNER_TIMEOUT_MS = 120_000;
 export interface OrchestratorDependencies extends ReconDependencies {
 	fetchFn?: FetchLike;
 	llmFetchFn?: FetchLike;
-	/** Optional pre-loaded `AttackSurfaceGraph` (`--use-cache`); skips `Recon` and `Graph` stages when set. */
+	/** Optional pre-loaded `AttackSurfaceGraph` for programmatic reuse; skips `Recon` and `Graph` stages when set. */
 	preloadedGraph?: AttackSurfaceGraph;
 	onStageStart?: (stage: PipelineStage) => void;
 	onStageComplete?: (stage: PipelineStage, summary: string) => void;
@@ -88,18 +89,6 @@ export interface OrchestratorResult {
 }
 
 
-
-function deduplicateFindings(findings: VulnerabilityFinding[]): VulnerabilityFinding[] {
-	const seen = new Set<string>();
-	const unique: VulnerabilityFinding[] = [];
-	for (const finding of findings) {
-		const key = `${finding.source}|${finding.category}|${finding.endpointUrl}|${finding.parameter ?? ""}|${finding.title}`;
-		if (seen.has(key)) continue;
-		seen.add(key);
-		unique.push(finding);
-	}
-	return unique;
-}
 
 /** Runs the full `Recon -> Graph -> Scan -> Verify -> Compile -> Report` FSM pipeline for single URLs or `/24`–`/32` CIDRs. */
 export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDependencies = {}): Promise<OrchestratorResult> {
@@ -152,7 +141,7 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 			return res;
 		}, (res) => (targetCidr
 			? `hosts=${res.activeHosts?.length ?? 0} (skipped=${res.skippedHosts?.length ?? 0}), services=${res.services.length}, endpoints=${res.endpoints.length}`
-			: `services=${res.services.length}, endpoints=${res.endpoints.length}`), isSubnetRange);
+			: `services=${res.services.length}, endpoints=${res.endpoints.length}`) + (res.cachedTargets ? `, cached=${res.cachedTargets}` : ""), isSubnetRange);
 
 		graph = await runStage("Graph", async () => {
 			const graphStartMs = performance.now();
@@ -173,25 +162,7 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 		}, (built) => `services=${built.services.length}, endpoints=${built.endpoints.length}, tech=${built.technologies.length}`);
 	}
 
-	const nucleiFindings = await runStage("Scan", async () => {
-		const scanCmd = loggedCmd("Scan");
-		const scanLog = log.bind(undefined, "Scan");
-		const collected: VulnerabilityFinding[] = [];
-		const baseHttpTargets = targetCidr ? discoverHttpBaseUrls(undefined, graph.services, config.scope) : [targetUrl!.toString()];
-		const httpTargets = buildNucleiHttpTargets(baseHttpTargets, graph.endpoints, undefined, config.scope);
-		if (httpTargets.length > 0) {
-			const res = await runNucleiScan(httpTargets, { timeoutMs: scannerTimeoutMs, technologies: graph.technologies, services: graph.services, headers: config.headers, cookies: config.cookies, runCmd: scanCmd, log: scanLog });
-			warnings.push(...res.warnings);
-			collected.push(...res.findings);
-		} else {
-			log("Scan", "skipped nuclei HTTP scan (0 HTTP targets)");
-		}
-		const netRes = await runNucleiNetworkScan(graph.services, { timeoutMs: scannerTimeoutMs, runCmd: scanCmd, log: scanLog });
-		warnings.push(...netRes.warnings);
-		const dastRes = await runNucleiDastScan(graph.endpoints, { timeoutMs: scannerTimeoutMs, headers: config.headers, cookies: config.cookies, runCmd: scanCmd, log: scanLog });
-		warnings.push(...dastRes.warnings);
-		return deduplicateFindings([...collected, ...netRes.findings, ...dastRes.findings, ...extractServiceMetadataFindings(graph.services)]);
-	}, (findings) => `findings=${findings.length}`);
+	const nucleiFindings = await runStage("Scan", () => runScanStage(graph, { config, targetUrl, scannerTimeoutMs, runCmd: loggedCmd("Scan"), log, warnings }), (findings) => `findings=${findings.length}`);
 
 	const allFindings = await runStage("Verify", async () => {
 		if (graph.endpoints.length === 0) {
@@ -206,21 +177,7 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 
 	const templatesDir = join(config.outputDir, "templates");
 	const compiledTemplates = await runStage("Compile", async () => {
-		const compiled: string[] = [];
-		const compileCmd = loggedCmd("Compile");
-		for (const finding of allFindings) {
-			if (finding.status !== "Confirmed" || !finding.evidence) continue;
-			try {
-				const compileStartMs = performance.now();
-				const written = await writeAndValidateNucleiTemplate(finding, templatesDir, { timeoutMs: config.timeoutMs, runCmd: compileCmd });
-				finding.nucleiTemplatePath = written.filePath;
-				compiled.push(written.filePath);
-				warnings.push(...written.validation.warnings);
-				log("Compile", `nuclei -validate completed for ${written.filePath}: valid=${written.validation.valid}, warnings=${written.validation.warnings.length}`, performance.now() - compileStartMs);
-			} catch (error) {
-				warnings.push(`Template compilation failed for ${finding.id}: ${getErrorMessage(error)}`);
-			}
-		}
+		const compiled = await compileConfirmedFindings(allFindings, templatesDir, { timeoutMs: config.timeoutMs, runCmd: loggedCmd("Compile"), log, warnings });
 		return compiled;
 	}, (compiled) => `templates=${compiled.length}`);
 

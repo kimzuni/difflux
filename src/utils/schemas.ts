@@ -76,6 +76,11 @@ export const ScanConfigSchema: z.ZodType<ScanConfig> = z.object({
 	wordlistPath: nonEmptyString.optional(),
 	nmap: NmapPortConfigSchema.optional(),
 	llm: LLMConfigSchema.optional(),
+	cache: z.object({
+		dir: nonEmptyString,
+		ttlMs: z.number().int().positive(),
+		toolVersion: nonEmptyString,
+	}).optional(),
 });
 
 /** Zod schema validating `ServiceScriptMetadata`. */

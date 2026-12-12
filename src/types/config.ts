@@ -39,6 +39,16 @@ export interface NmapPortConfig {
 	ports?: string;
 }
 
+/** Per-target cache settings (run-level `Recon`, item-level nuclei/verify/LLM); omitted when disabled (`--no-cache` or `--cache-ttl 0`). */
+export interface ReconCacheConfig {
+	/** Root holding one hash-named `<target hash>/` directory per host with `meta.json`, `recon/`, `nuclei/`, `verify/`, and `llm/`. */
+	dir: string;
+	/** Maximum age in milliseconds of each cached file; older files are deleted instead of reused. */
+	ttlMs: number;
+	/** `difflux` version recorded in each entry; a mismatch invalidates the entry. */
+	toolVersion: string;
+}
+
 /** Normalized runtime configuration for a `difflux` scan or verification run. */
 export interface ScanConfig {
 	target: string;
@@ -66,4 +76,6 @@ export interface ScanConfig {
 	wordlistPath?: string;
 	nmap?: NmapPortConfig;
 	llm?: LLMConfig;
+	/** Per-target cache; `undefined` disables cache reads and writes. */
+	cache?: ReconCacheConfig;
 }

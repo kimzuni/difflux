@@ -104,8 +104,9 @@ Re-run a compiled template after patching, or skip `nmap`/`ffuf`/`katana`/`httpx
 # Re-verify with a compiled Nuclei template
 bun run dev -- verify --target localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
 
-# Skip Recon/Graph and re-run Scan (Nuclei) -> Verify -> Compile -> Report
-bun run dev -- scan --use-cache
+# Re-scan: cached Recon/nuclei/probe/LLM results are reused (<output>/cache, 1h TTL); --no-cache rescans everything
+bun run dev -- scan --target localhost:8080
+bun run dev -- scan --target 10.0.0.5 --target 192.168.56.0/24 --cache-ttl 600000
 
 # Skip Recon and Nuclei; re-run Verify (heuristics + LLM) -> Compile -> Report only
 bun run dev -- verify --graph ./difflux-output/graph.json
@@ -116,8 +117,10 @@ bun run dev -- report --list
 bun run dev -- report --diff <prev-run-id>
 ```
 
-When `--use-cache` or `--graph` is provided without `--target`, `difflux` restores `TargetScope` from `graph.json`.
-Passing an explicit `--target` that differs from the saved graph target fails immediately.
+- **Cache**: one hash-named directory per target host. Recon is cached per run and option set; nuclei targets/services,
+  verify probes, and LLM plans are cached per item, so only new or changed items are rescanned. Each file expires on
+  its own TTL, and partial (timed-out/failed) results are never cached.
+- **`--graph` without `--target`**: restores `TargetScope` from `graph.json`; a mismatching `--target` fails.
 
 > [!WARNING]
 > Only pass trusted local YAML files to `--template`. Third-party templates can define arbitrary host headers or
@@ -136,8 +139,9 @@ Passing an explicit `--target` that differs from the saved graph target fails im
 
 | Flag                     | Description                                                        | Default                |
 | ------------------------ | ------------------------------------------------------------------ | ---------------------- |
-| `-t, --target <target>`  | Target host, IP, `host:port`, URL, or CIDR (`/24`–`/32`)           | -                      |
-| `--use-cache [path]`     | Reuse a saved `graph.json` and skip `Recon`/`Graph` stages         | `<output>/graph.json`  |
+| `-t, --target <target>`  | Host, IP, `host:port`, URL, or CIDR (`/24`–`/32`); repeatable      | -                      |
+| `--no-cache`             | Disable all caches: Recon, nuclei, verify, LLM (no reads/writes)   | `false`                |
+| `--cache-ttl <ms>`       | Per-file cache lifetime; expired files are deleted, `0` disables   | `3600000` (1h)         |
 | `--no-ai`                | Run deterministic mode only (skip LLM calls)                       | `false`                |
 | `--no-fuzz`              | Skip `ffuf` hidden path discovery during recon                     | `false`                |
 | `--wordlist <path>`      | Custom wordlist file path for `ffuf`                               | `wordlists/common.txt` |
@@ -238,7 +242,8 @@ pass `--build-arg PRELOAD_NUCLEI_TEMPLATES=true` when running `docker build`.
 
 ```text
 difflux-output/
-├── graph.json               # Saved AttackSurfaceGraph (reusable via --use-cache / --graph)
+├── graph.json               # Saved AttackSurfaceGraph (reusable via verify --graph)
+├── cache/<target-hash>/     # meta.json + recon/ (per run), nuclei/ verify/ llm/ (per item), TTL-bound
 ├── report.md                # Severity-sorted findings, diff evidence, curl PoCs, remediations
 ├── report.json              # Structured JSON report
 ├── metrics.json             # Stage timings, probe/hypothesis counts, token usage, FP stats

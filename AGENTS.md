@@ -44,7 +44,9 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── doctor.ts         # External scanner & LLM connectivity diagnostics
 │   │   ├── models.ts         # LLM `/v1/models` fetcher & model list formatter
 │   │   ├── options.ts        # Shared CLI constants, flag types, parsers & normalizers
-│   │   └── runner.ts         # Subcommand routing (`runCli`)
+│   │   ├── progress.ts       # Live stage progress reporter & result tree printer
+│   │   ├── runner.ts         # Subcommand routing (`runCli`)
+│   │   └── scan.ts           # `scan` command runner for single or repeatable `--target` values
 │   ├── types/                # Domain interfaces split by concern + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting domain types
 │   │   ├── config.ts         # TargetScope, LLMConfig, ScanConfig, ValidationResult
@@ -57,12 +59,17 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── finding-schemas.ts # Captured request, evidence & finding schemas
 │   │   ├── guards.ts         # Type guard wrappers & ScanConfig validator
 │   │   ├── helpers.ts        # Shared error, string/slug, shell-quoting, snippet, header & CLI-flag helpers
+│   │   ├── item-cache.ts     # Hash-named per-target cache dirs (`meta.json`, namespaces), item-level TTL store & pruner
 │   │   ├── json.ts           # Markdown fence stripper, JSONL & LLM JSON parsers
 │   │   └── spawn.ts          # Timeout-bounded Bun.spawn runner, verbose command logger & warning evaluator
 │   ├── orchestrator/         # FSM pipeline & scan metrics collector + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting orchestrator modules
+│   │   ├── cache.ts          # Run-level Recon cache (`<target hash>/recon/<options hash>.json`, prune, replay)
+│   │   ├── compile.ts        # Confirmed finding -> validated Nuclei template compile loop
 │   │   ├── fsm.ts            # Recon->Graph->Scan->Verify->Compile->Report FSM runner
-│   │   ├── recon.ts          # Chained nmap -> ffuf -> katana recon stage & seed builder
+│   │   ├── recon-seeds.ts    # HTTP base URL, katana seed & ffuf subdirectory target builders
+│   │   ├── recon.ts          # Chained nmap -> ffuf -> katana recon stage with cache replay
+│   │   ├── scan-stage.ts     # Nuclei HTTP/network/DAST Scan stage with per-target/service/URL item cache
 │   │   ├── verify.ts         # Targeted `difflux verify` pipeline & seed helpers
 │   │   └── metrics.ts        # Stage timing, token usage & A/B metrics.json collector
 │   ├── scanners/             # Subprocess wrappers & parsers + `index.ts` barrel
@@ -88,6 +95,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   ├── ai/                   # OpenAI-compatible LLM client & planner + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting AI modules
 │   │   ├── client.ts         # OpenAI-compatible /v1/chat/completions client & fallback validator
+│   │   ├── plan-cache.ts     # Item-level LLM plan (`llm/`) & hypothesis chain (`verify/`) cache wrappers
 │   │   ├── prompts.ts        # Compact AttackSurfaceGraph prompt builder
 │   │   ├── chainer.ts        # Multi-step HTTP chain executor & token/cookie extractor
 │   │   └── planner.ts        # AI hypothesis planner & AuthContext graph updater
