@@ -1,6 +1,6 @@
 {
 	"name": "difflux",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "Autonomous differential black-box pentest CLI",
 	"private": true,
 	"module": "src/index.ts",
