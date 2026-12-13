@@ -76,6 +76,8 @@ export interface ParsedCliOptions {
 	noColor: boolean;
 	showAll: boolean;
 	nmap: NmapPortConfig;
+	/** List scan targets only (`--ping-only`): discovered alive hosts for a CIDR, or the single target otherwise. */
+	pingOnly?: boolean;
 	/** Update the local Nuclei template database before running (`update --templates` or `scan --update template`). */
 	updateTemplates?: boolean;
 	noCache?: boolean;
@@ -110,6 +112,7 @@ export interface SharedFlagValues {
 	fullPorts?: boolean;
 	ports?: string;
 	skipNmap?: boolean;
+	pingOnly?: boolean;
 	update?: string;
 	templates?: boolean;
 	cache?: boolean;

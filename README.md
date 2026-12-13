@@ -101,6 +101,13 @@ bun run dev scan --target 192.168.56.0/24 --no-ai
 By default, the terminal tree shows only items with `Confirmed` or `Suspected` findings; pass `--show-all` to list
 every discovered host, service, and endpoint.
 
+To only enumerate the alive hosts without scanning them, pass `--ping-only`: `difflux` prints one host per line and
+exits, so you can pick a host and re-run `scan` against it.
+
+```bash
+bun run dev scan --target 192.168.56.0/24 --ping-only
+```
+
 ### Hybrid mode (Ollama / OpenAI-compatible API)
 
 Point `difflux` at any `/v1/chat/completions` endpoint to propose and verify multi-step HTTP chains:
@@ -171,6 +178,7 @@ bun run dev report --diff <prev-run-id>
 | `--full-ports`           | Scan all 65,535 TCP ports via `nmap -p-`                           | `false`                |
 | `--ports <spec>`         | Explicit `nmap -p` port spec (e.g., `80,443`, `1-1000`)            | -                      |
 | `--skip-nmap`            | Skip `nmap` and inspect only the target port                       | `false`                |
+| `--ping-only`            | Discover a CIDR's alive hosts only                                 | `false`                |
 | `--update <target>`      | Update resources before scanning (supported: `template`)           | -                      |
 | `--cookie <k=v>`         | Cookie header entry (repeatable)                                   | `[]`                   |
 | `--header <Key: Val>`    | Custom HTTP header (repeatable)                                    | `{}`                   |

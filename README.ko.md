@@ -99,6 +99,13 @@ bun run dev scan --target 192.168.56.0/24 --no-ai
 기본 터미널 트리는 `Confirmed`·`Suspected` 결과가 있는 항목만 표시하며, 탐지된 모든 호스트·서비스·엔드포인트를
 보려면 `--show-all`을 함께 지정합니다.
 
+스캔 없이 활성 호스트만 확인하려면 `--ping-only`를 지정하세요. 호스트를 한 줄에 하나씩 출력하고 종료하므로, 원하는
+호스트를 골라 해당 대상으로 `scan`을 다시 실행할 수 있습니다.
+
+```bash
+bun run dev scan --target 192.168.56.0/24 --ping-only
+```
+
 ### 하이브리드 모드 (Ollama / OpenAI 호환 API)
 
 OpenAI 호환 `/v1/chat/completions` 엔드포인트를 연결하면 다단계 인증·토큰 체이닝 가설까지 함께 검증합니다.
@@ -168,6 +175,7 @@ bun run dev report --diff <이전-run-id>
 | `--full-ports`           | `nmap -p-` 전체 65,535포트 스캔                           | `false`                |
 | `--ports <spec>`         | `nmap -p` 포트 지정 (예: `80,443`, `1-1000`)              | -                      |
 | `--skip-nmap`            | `nmap` 생략, 대상 URL 단일 포트만 점검                    | `false`                |
+| `--ping-only`            | CIDR 활성 호스트만 식별 후 종료                           | `false`                |
 | `--update <target>`      | 스캔 전에 리소스 업데이트 (지원: `template`)              | -                      |
 | `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`                   |
 | `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`                   |

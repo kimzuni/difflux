@@ -3,6 +3,7 @@ import {
 } from "node:path";
 
 import {
+	type discoverScanTargetHosts,
 	type OrchestratorResult,
 	type runScanPipeline,
 } from "@/orchestrator/index.ts";
@@ -30,6 +31,7 @@ import {
 /** Runtime collaborators shared by single- and multi-target `scan` runs. */
 export interface ScanCommandContext {
 	scanFn: typeof runScanPipeline;
+	discoverHostsFn: typeof discoverScanTargetHosts;
 	progress: StageProgressReporter;
 	useColor: boolean;
 	isQuiet: boolean;
@@ -48,6 +50,27 @@ export function buildTargetOutputDirs(outputDir: string, targets: string[]): str
 		used.add(slug);
 		return join(outputDir, slug);
 	});
+}
+
+/**
+ * Handles `scan --ping-only`: for each `--target`, prints the alive hosts of a CIDR (or the single host otherwise),
+ * one per line so operators can copy a host and re-run `scan` against it. Never runs Graph/Scan/Verify/Compile/Report.
+ */
+async function runPingOnly(options: ParsedCliOptions, ctx: ScanCommandContext): Promise<number> {
+	const c = createChalk(ctx.useColor);
+	const warnings: string[] = [];
+	let total = 0;
+	for (const target of options.targets) {
+		const config = buildScanConfig({ ...options, targets: [target] });
+		if (!ctx.isQuiet) console.log(c.bold(`[difflux] Host discovery for ${config.targetCidr ?? config.target}`));
+		const res = await ctx.discoverHostsFn(config, config.scannerTimeoutMs, {});
+		warnings.push(...res.warnings);
+		for (const host of res.hosts) console.log(host);
+		total += res.hosts.length;
+	}
+	for (const warning of warnings) console.error(`${c.yellow("[WARN]")} ${warning}`);
+	if (!ctx.isQuiet) console.log(`${c.green("[DONE]")} Hosts=${total}`);
+	return 0;
 }
 
 async function runSingleScan(options: ParsedCliOptions, ctx: ScanCommandContext, cacheRoot = options.outputDir): Promise<OrchestratorResult> {
@@ -80,6 +103,10 @@ async function runSingleScan(options: ParsedCliOptions, ctx: ScanCommandContext,
  * @returns `0` when every target completed, otherwise `1`.
  */
 export async function runScanCommand(options: ParsedCliOptions, ctx: ScanCommandContext): Promise<number> {
+	if (options.pingOnly) {
+		return runPingOnly(options, ctx);
+	}
+
 	const targets = options.targets;
 	if (targets.length <= 1) {
 		await runSingleScan(options, ctx);

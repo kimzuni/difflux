@@ -17,6 +17,7 @@ import {
 } from "bun:test";
 
 import {
+	discoverScanTargetHosts,
 	runCidrReconStage,
 	runReconStage,
 } from "@/orchestrator/index.ts";
@@ -280,5 +281,50 @@ describe("recon stage (nmap -> ffuf -> katana)", () => {
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
+	});
+
+	it("discoverScanTargetHosts lists CIDR alive hosts and passes a single non-CIDR target through unchanged", async () => {
+		const cidrScope: TargetScope = {
+			rawTarget: "192.168.56.0/24",
+			allowedHosts: [],
+			allowedCidrs: ["192.168.56.0/24"],
+			allowedPorts: [],
+			allowSubdomains: false,
+		};
+		const discovered: string[][] = [];
+		const cidrRes = await discoverScanTargetHosts(
+			makeConfig({ target: "192.168.56.0/24", targetCidr: "192.168.56.0/24", scope: cidrScope }),
+			30_000,
+			{
+				localIps: new Set(["192.168.56.1"]),
+				onHostsStart: () => discovered.push([]),
+				onHostsDiscovered: (hosts) => discovered.push(hosts),
+				runCmd: (cmd) => {
+					expect(cmd).toContain("-sn");
+					return Promise.resolve({
+						exitCode: 0,
+						stdout: `<nmaprun>
+							<host><status state="up"/><address addr="192.168.56.1" addrtype="ipv4"/></host>
+							<host><status state="up"/><address addr="192.168.56.114" addrtype="ipv4"/></host>
+						</nmaprun>`,
+						stderr: "",
+						timedOut: false,
+					});
+				},
+			},
+		);
+		expect(cidrRes.hosts).toEqual(["192.168.56.114"]);
+		expect(cidrRes.warnings).toEqual([]);
+		expect(discovered).toEqual([[], ["192.168.56.114"]]);
+
+		let ran = false;
+		const urlRes = await discoverScanTargetHosts(makeConfig({ target: "app.local:8080" }), undefined, {
+			runCmd: () => {
+				ran = true;
+				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+			},
+		});
+		expect(urlRes.hosts).toEqual(["app.local:8080"]);
+		expect(ran).toBe(false);
 	});
 });

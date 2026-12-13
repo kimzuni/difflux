@@ -169,6 +169,24 @@ export async function runReconStage(targetUrl: URL, config: ScanConfig, scannerT
 	return { services: res.services, endpoints: res.endpoints, cachedTargets: res.cached ? 1 : 0, warnings: res.warnings };
 }
 
+/**
+ * Enumerates the scan targets for `--ping-only`: alive hosts via `nmap -sn` when `config.targetCidr` is set,
+ * or the single `config.target` unchanged otherwise.
+ */
+export async function discoverScanTargetHosts(config: ScanConfig, scannerTimeoutMs: number | undefined, rawDeps: ReconDependencies = {}): Promise<{ hosts: string[]; warnings: string[] }> {
+	if (!config.targetCidr) return { hosts: [config.target], warnings: [] };
+
+	const log = resolveReconLogger(config, rawDeps);
+	const deps = withReconCommandLogging(rawDeps, log);
+	const startMs = performance.now();
+	deps.onHostsStart?.();
+	const discovery = await discoverAliveHosts(config.targetCidr, { timeoutMs: scannerTimeoutMs, localIps: deps.localIps, runCmd: deps.runCmd });
+	const hostListText = discovery.hosts.length > 0 ? `: ${discovery.hosts.join(", ")}` : "";
+	log("Recon", `nmap host discovery completed for ${discovery.cidr}: alive=${discovery.hosts.length}${hostListText}, excludedLocal=${discovery.excludedLocalHosts.length}`, performance.now() - startMs);
+	deps.onHostsDiscovered?.(discovery.hosts);
+	return { hosts: discovery.hosts, warnings: discovery.warnings };
+}
+
 /** Discovers alive hosts within `cidr` (`nmap -sn`), skips portless hosts, and runs `ffuf -> katana` on HTTP services. */
 export async function runCidrReconStage(cidr: string, config: ScanConfig, scannerTimeoutMs: number | undefined, rawDeps: ReconDependencies = {}): Promise<ReconStageResult> {
 	const log = resolveReconLogger(config, rawDeps);

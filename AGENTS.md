@@ -179,6 +179,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 - **CIDR Prefix Guard (`src/cli/args.ts`, `src/cli/options.ts`, `src/verifier/scope.ts`):** Accept IPv4 CIDR notation strictly within `/24` to `/32` (max 256 addresses). Reject broader prefixes (`/23` or lower) immediately with a usage error to prevent accidental wide-network scans.
 - **Host Discovery First (`src/scanners/nmap-discovery.ts`):** When `--target` is a CIDR range, run `nmap -sn -oX - <cidr>` first to enumerate alive hosts before executing port scans, excluding local host interfaces.
 - **Skip Portless Hosts (`src/orchestrator/fsm.ts`):** If an alive host yields zero open ports during `Recon` (such as VirtualBox's built-in DHCP server at `.100`), skip `Graph`, `Scan`, `Verify`, and `Compile` stages for that IP so pipeline execution focuses only on active targets.
+- **Ping-Only Enumeration (`--ping-only`, `src/cli/scan.ts` -> `discoverScanTargetHosts` in `src/orchestrator/recon.ts`):** Print alive hosts (one per line) for a CIDR target and exit without running any later stage, so operators can select hosts and re-run `scan`. A non-CIDR target prints itself unchanged (no error).
 
 ### Hybrid Verification Boundaries (Nuclei + Built-in Heuristics + LLM)
 

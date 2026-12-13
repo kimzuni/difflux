@@ -102,6 +102,7 @@ function buildProgram(
 			noColor: opts.color === false,
 			showAll: opts.showAll === true,
 			nmap: resolveNmapConfig(opts),
+			pingOnly: opts.pingOnly === true,
 			updateTemplates: Boolean(opts.update) || opts.templates === true,
 			noCache: opts.cache === false,
 			cacheTtlMs: opts.cacheTtl,
@@ -128,6 +129,7 @@ function buildProgram(
 			.option("--full-ports", "Scan all 65,535 TCP ports with nmap (-p-)")
 			.option("--ports <spec>", "Explicit nmap port specification (e.g., 80,443,8080 or 1-1000)", parsePortSpec)
 			.option("--skip-nmap", "Skip nmap port scanning and inspect only the target URL port")
+			.option("--ping-only", "For a CIDR target, only discover and print alive hosts (no scan)")
 			.option("--update <target>", "Update resources before scanning (supported: template)", parseUpdateTarget),
 	).action((opts: SharedFlagValues) => {
 		if (!opts.target) {

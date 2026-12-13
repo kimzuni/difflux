@@ -2,6 +2,7 @@ import {
 	loadAttackSurfaceGraph,
 } from "@/graph/index.ts";
 import {
+	discoverScanTargetHosts,
 	runScanPipeline,
 	runVerifyPipeline,
 } from "@/orchestrator/index.ts";
@@ -82,6 +83,7 @@ export interface CliRunnerDependencies {
 	runDoctorFn?: typeof runDoctor;
 	fetchLlmModelsFn?: typeof fetchLlmModels;
 	runScanFn?: typeof runScanPipeline;
+	discoverHostsFn?: typeof discoverScanTargetHosts;
 	runVerifyFn?: typeof runVerifyPipeline;
 	updateNucleiTemplatesFn?: typeof updateNucleiTemplates;
 	syncBundledWordlistFn?: typeof syncBundledWordlist;
@@ -103,6 +105,7 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 	const doctorFn = deps.runDoctorFn ?? runDoctor;
 	const modelsFn = deps.fetchLlmModelsFn ?? fetchLlmModels;
 	const scanFn = deps.runScanFn ?? runScanPipeline;
+	const discoverHostsFn = deps.discoverHostsFn ?? discoverScanTargetHosts;
 	const verifyFn = deps.runVerifyFn ?? runVerifyPipeline;
 	const updateTemplatesFn = deps.updateNucleiTemplatesFn ?? updateNucleiTemplates;
 	const syncWordlistFn = deps.syncBundledWordlistFn ?? syncBundledWordlist;
@@ -156,7 +159,7 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 			}
 			case "scan":
 				if (options.updateTemplates) await runTemplateUpdate(options, updateTemplatesFn, useColor);
-				return await runScanCommand(options, { scanFn, progress, useColor, isQuiet, showAll: options.showAll });
+				return await runScanCommand(options, { scanFn, discoverHostsFn, progress, useColor, isQuiet, showAll: options.showAll });
 			case "verify": {
 				const preloadedGraph = options.graphPath ? await loadAttackSurfaceGraph(options.graphPath) : undefined;
 				const target = preloadedGraph ? resolveTargetWithGraph(options.targets[0], preloadedGraph) : options.targets[0];

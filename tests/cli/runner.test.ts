@@ -165,6 +165,33 @@ describe("CLI runner", () => {
 		expect(scanRan).toBe(true);
 	});
 
+	it("scan --ping-only prints discovered hosts and skips the scan pipeline", async () => {
+		const logs: string[] = [];
+		const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+			logs.push(args.map(String).join(" "));
+		});
+		let scanRan = false;
+		try {
+			const code = await runCli(["scan", "-t", "192.168.56.0/24", "--ping-only", "--no-ai", "--no-color"], {
+				discoverHostsFn: (config) => {
+					expect(config.targetCidr).toBe("192.168.56.0/24");
+					return Promise.resolve({ hosts: ["192.168.56.114", "192.168.56.115"], warnings: [] });
+				},
+				runScanFn: () => {
+					scanRan = true;
+					return Promise.resolve(createMockScanResult());
+				},
+			});
+			expect(code).toBe(0);
+			expect(scanRan).toBe(false);
+			expect(logs).toContain("192.168.56.114");
+			expect(logs).toContain("192.168.56.115");
+			expect(logs.some((l) => l.includes("[DONE]") && l.includes("Hosts=2"))).toBe(true);
+		} finally {
+			logSpy.mockRestore();
+		}
+	});
+
 	it("overwrites live stage indicators in TTY mode, prints separate lines in non-TTY mode, and suppresses them in quiet mode", async () => {
 		const logs: string[] = [];
 		const warns: string[] = [];
