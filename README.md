@@ -123,8 +123,8 @@ Re-run a compiled template after patching, or skip `nmap`/`ffuf`/`katana`/`httpx
 (which already includes fingerprinted technologies and page context):
 
 ```bash
-# Re-verify with a compiled Nuclei template
-bun run dev verify --target localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
+# Update the local Nuclei template database (nuclei -ut) on demand
+bun run dev update --templates
 
 # Re-scan: cached Recon/nuclei/probe/LLM results are reused (<output>/cache, 1h TTL); --no-cache rescans everything
 bun run dev scan --target localhost:8080
@@ -143,10 +143,8 @@ bun run dev report --diff <prev-run-id>
   verify probes, and LLM plans are cached per item, so only new or changed items are rescanned. Each file expires on
   its own TTL, and partial (timed-out/failed) results are never cached.
 - **`--graph` without `--target`**: restores `TargetScope` from `graph.json`; a mismatching `--target` fails.
-
-> [!WARNING]
-> Only pass trusted local YAML files to `--template`. Third-party templates can define arbitrary host headers or
-> targets.
+- **`update --templates`**: refreshes the local Nuclei template database (`nuclei -ut`); `scan --update template` runs
+  the same refresh before the scan.
 
 ### CLI Options
 
@@ -173,6 +171,7 @@ bun run dev report --diff <prev-run-id>
 | `--full-ports`           | Scan all 65,535 TCP ports via `nmap -p-`                           | `false`                |
 | `--ports <spec>`         | Explicit `nmap -p` port spec (e.g., `80,443`, `1-1000`)            | -                      |
 | `--skip-nmap`            | Skip `nmap` and inspect only the target port                       | `false`                |
+| `--update <target>`      | Update resources before scanning (supported: `template`)           | -                      |
 | `--cookie <k=v>`         | Cookie header entry (repeatable)                                   | `[]`                   |
 | `--header <Key: Val>`    | Custom HTTP header (repeatable)                                    | `{}`                   |
 | `--concurrency <n>`      | Max concurrent outbound HTTP probes                                | `5`                    |
@@ -197,7 +196,6 @@ bun run dev report --diff <prev-run-id>
 | ------------------------ | ------------------------------------------------------------------ | --------------------- |
 | `-t, --target <target>`  | Target host, IP, `host:port`, or URL (optional with `--graph`)     | -                     |
 | `--graph [path]`         | Verify endpoints from a saved `graph.json` (skips Recon & Nuclei)  | `<output>/graph.json` |
-| `--template <path>`      | Trusted local Nuclei YAML template path                            | -                     |
 | `--no-ai`                | Run deterministic mode only (skip LLM calls)                       | `false`               |
 | `--no-probe-policy`      | Disable the safety gate & request caps; authorized targets only    | `false`               |
 | `-o, --output <dir>`     | Directory for reports, metrics, and templates (`--graph` mode)     | `./difflux-output`    |
@@ -234,6 +232,16 @@ bun run dev report --diff <prev-run-id>
 | Flag                  | Description           | Default |
 | --------------------- | --------------------- | ------- |
 | `--http-timeout <ms>` | Request timeout in ms | `10000` |
+
+#### `update`
+
+| Flag                     | Description                                                    | Default |
+| ------------------------ | -------------------------------------------------------------- | ------- |
+| `--templates`            | Update the local Nuclei template database (`nuclei -ut`)       | -       |
+| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms                      | `none`  |
+| `-v, --verbose`          | Print `[debug][Update]` logs to stderr                         | `false` |
+| `-q, --quiet`            | Suppress progress; emit only warnings/errors and `[DONE]`      | `false` |
+| `--no-color`             | Disable ANSI color output (also respects `NO_COLOR` / non-TTY) | `false` |
 
 ## Docker
 

@@ -12,9 +12,6 @@ import {
 	writeScanReports,
 } from "@/reporter/index.ts";
 import {
-	runNucleiScan,
-} from "@/scanners/index.ts";
-import {
 	type AttackSurfaceGraph,
 	type EndpointNode,
 	type ScanConfig,
@@ -213,10 +210,9 @@ async function runGraphVerifyPipeline(
 	return { graph, findings, compiledTemplates, reportPaths: [written.markdownPath, written.jsonPath], metrics, metricsPath, warnings };
 }
 
-/** Runs targeted verification for `difflux verify` using a saved graph, a specific Nuclei template, or deterministic heuristics. */
+/** Runs targeted verification for `difflux verify` using a saved graph or deterministic heuristics. */
 export async function runVerifyPipeline(
 	config: ScanConfig,
-	templatePath?: string,
 	deps: VerifyPipelineDependencies = {},
 ): Promise<VerifyPipelineResult> {
 	config = { ...config, scope: { ...config.scope } };
@@ -228,14 +224,6 @@ export async function runVerifyPipeline(
 
 	const targetUrl = assertInScope(toTargetBaseUrl(config.target), config.scope);
 	const graph = buildAttackSurfaceGraph({ target: config.target, endpoints: [buildSeedEndpoint(targetUrl.toString())] });
-
-	if (templatePath?.trim()) {
-		deps.onStageStart?.("Verify");
-		const res = await runNucleiScan(targetUrl.toString(), { templatePath: templatePath.trim(), timeoutMs: config.scannerTimeoutMs, headers: config.headers, cookies: config.cookies, runCmd: withCommandLogging(deps.runCmd ?? runSubprocess, log, "Verify"), log: log.bind(undefined, "Verify") });
-		const filtered = await filterVerificationFindings(res.findings, { scope: config.scope, timeoutMs: config.timeoutMs, fetchFn: deps.fetchFn }, log.bind(undefined, "Verify"));
-		deps.onStageComplete?.("Verify", `findings=${res.findings.length}`);
-		return { graph, findings: filtered.findings, warnings: [...res.warnings, ...filtered.warnings] };
-	}
 
 	deps.onStageStart?.("Verify");
 	const startMs = performance.now();

@@ -15,9 +15,11 @@ import {
 } from "@/reporter/index.ts";
 import {
 	syncBundledWordlist,
+	updateNucleiTemplates,
 } from "@/scanners/index.ts";
 import {
 	createChalk,
+	createDebugLogger,
 	getErrorMessage,
 	shouldUseColor,
 } from "@/utils/index.ts";
@@ -41,6 +43,7 @@ import {
 import {
 	DIFFLUX_VERSION,
 	emitProbePolicyBypassWarning,
+	type ParsedCliOptions,
 } from "./options.ts";
 import {
 	createStageProgressReporter,
@@ -56,12 +59,31 @@ const DEFAULT_SPINNER_INTERVAL_MS = 500;
 
 
 
+/** Runs a Nuclei template database update, printing progress unless quiet; returns subprocess warnings. */
+async function runTemplateUpdate(
+	options: ParsedCliOptions,
+	updateFn: typeof updateNucleiTemplates,
+	useColor: boolean,
+): Promise<string[]> {
+	const c = createChalk(useColor);
+	const isQuiet = options.outputMode === "quiet";
+	const debug = createDebugLogger(options.outputMode === "verbose", console.error, useColor);
+	if (!isQuiet) console.log(c.bold("[difflux] Updating Nuclei templates"));
+	const warnings = await updateFn({ timeoutMs: options.scannerTimeoutMs, log: debug.bind(undefined, "Update") });
+	for (const warning of warnings) console.error(`${c.yellow("[WARN]")} ${warning}`);
+	if (!isQuiet) console.log(`${c.green("[DONE]")} Nuclei templates updated${warnings.length > 0 ? ` (warnings=${warnings.length})` : ""}`);
+	return warnings;
+}
+
+
+
 /** Optional handler overrides for testing `runCli` subcommand routing without spawning external tools. */
 export interface CliRunnerDependencies {
 	runDoctorFn?: typeof runDoctor;
 	fetchLlmModelsFn?: typeof fetchLlmModels;
 	runScanFn?: typeof runScanPipeline;
 	runVerifyFn?: typeof runVerifyPipeline;
+	updateNucleiTemplatesFn?: typeof updateNucleiTemplates;
 	syncBundledWordlistFn?: typeof syncBundledWordlist;
 	/** Optional stdout stream writer override for testing live stage progress output. */
 	writeOut?: (chunk: string) => void;
@@ -82,6 +104,7 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 	const modelsFn = deps.fetchLlmModelsFn ?? fetchLlmModels;
 	const scanFn = deps.runScanFn ?? runScanPipeline;
 	const verifyFn = deps.runVerifyFn ?? runVerifyPipeline;
+	const updateTemplatesFn = deps.updateNucleiTemplatesFn ?? updateNucleiTemplates;
 	const syncWordlistFn = deps.syncBundledWordlistFn ?? syncBundledWordlist;
 	const writeOut = deps.writeOut ?? process.stdout.write.bind(process.stdout);
 	const isTTY = deps.isTTY ?? Boolean(process.stdout.isTTY);
@@ -127,20 +150,23 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 				console.log(formatModelsOutput(llm));
 				return llm.configured && !llm.reachable ? 1 : 0;
 			}
+			case "update": {
+				const warnings = await runTemplateUpdate(options, updateTemplatesFn, useColor);
+				return warnings.length > 0 ? 1 : 0;
+			}
 			case "scan":
+				if (options.updateTemplates) await runTemplateUpdate(options, updateTemplatesFn, useColor);
 				return await runScanCommand(options, { scanFn, progress, useColor, isQuiet, showAll: options.showAll });
 			case "verify": {
 				const preloadedGraph = options.graphPath ? await loadAttackSurfaceGraph(options.graphPath) : undefined;
 				const target = preloadedGraph ? resolveTargetWithGraph(options.targets[0], preloadedGraph) : options.targets[0];
 				const config = buildScanConfig({ ...options, targets: target ? [target] : [] });
-				const note = options.graphPath
-					? ` using graph ${options.graphPath}`
-					: (options.templatePath ? ` using template ${options.templatePath}` : "");
+				const note = options.graphPath ? ` using graph ${options.graphPath}` : "";
 				if (!isQuiet) {
 					console.log(c.bold(`[difflux] Verifying ${config.target}${note}`));
 					if (config.scope.relaxPolicy) await emitProbePolicyBypassWarning(useColor);
 				}
-				const result = await verifyFn(config, options.templatePath, {
+				const result = await verifyFn(config, {
 					preloadedGraph,
 					onStageStart: progress.onStageStart,
 					onStageComplete: progress.onStageComplete,

@@ -50,7 +50,7 @@ let probePolicyBypassDelayMs = PROBE_POLICY_BYPASS_DELAY_MS;
 
 
 /** Top-level subcommands accepted by the CLI. */
-export type CliCommand = "scan" | "verify" | "report" | "doctor" | "models" | "help" | "version";
+export type CliCommand = "scan" | "verify" | "report" | "doctor" | "models" | "update" | "help" | "version";
 
 /** Parsed command and normalized flag values from `process.argv`. */
 export interface ParsedCliOptions {
@@ -76,7 +76,8 @@ export interface ParsedCliOptions {
 	noColor: boolean;
 	showAll: boolean;
 	nmap: NmapPortConfig;
-	templatePath?: string;
+	/** Update the local Nuclei template database before running (`update --templates` or `scan --update template`). */
+	updateTemplates?: boolean;
 	noCache?: boolean;
 	/** `Recon` cache lifetime in milliseconds (`--cache-ttl`); `0` or `noCache` disables caching. */
 	cacheTtlMs?: number;
@@ -109,7 +110,8 @@ export interface SharedFlagValues {
 	fullPorts?: boolean;
 	ports?: string;
 	skipNmap?: boolean;
-	template?: string;
+	update?: string;
+	templates?: boolean;
 	cache?: boolean;
 	cacheTtl?: number;
 	graph?: boolean | string;
@@ -177,6 +179,13 @@ export function parseWordlistPath(raw: string): string {
 	const trimmed = raw.trim();
 	if (trimmed.length === 0) throw new InvalidArgumentError("Expected non-empty path for --wordlist");
 	return trimmed;
+}
+
+/** Normalizes the `scan --update <what>` value; only `template`/`templates` is accepted. */
+export function parseUpdateTarget(raw: string): "templates" {
+	const normalized = raw.trim().toLowerCase();
+	if (normalized === "template" || normalized === "templates") return "templates";
+	throw new InvalidArgumentError(`Unknown --update target "${raw}" (supported: template)`);
 }
 
 /** Validates a non-empty `graph.json` file path for `--graph`. */

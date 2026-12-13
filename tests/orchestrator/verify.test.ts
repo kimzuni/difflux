@@ -108,36 +108,22 @@ describe("verify pipeline and helpers", () => {
 		expect(seed.source).toBe("manual");
 	});
 
-	it("supports verify pipeline both with a template path and direct heuristic probing", async () => {
-		let capturedCmd: string[] = [];
+	it("supports verify pipeline direct heuristic probing", async () => {
 		const started: string[] = [];
 		const stages: string[] = [];
-		const tplRes = await runVerifyPipeline(baseConfig, "./poc.yaml", {
-			runCmd: (cmd) => {
-				capturedCmd = cmd;
-				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
-			},
-			onStageStart: (stage) => started.push(stage),
-			onStageComplete: (stage) => stages.push(stage),
-		});
-		expect(capturedCmd).toContain("-t");
-		expect(capturedCmd).toContain("./poc.yaml");
-		expect(tplRes.findings).toEqual([]);
-		expect(tplRes.graph.endpoints).toHaveLength(1);
-
 		const directRes = await runVerifyPipeline({
 			...baseConfig,
 			target: `${baseUrl}/search?q=test`,
 			cookies: ["sid=abc"],
 			headers: { "X-Test": "1" },
-		}, undefined, {
+		}, {
 			onStageStart: (stage) => started.push(stage),
 			onStageComplete: (stage) => stages.push(stage),
 		});
 		expect(directRes.findings.some((f) => f.status === "Confirmed")).toBe(true);
 		expect(directRes.graph.target).toContain("/search?q=test");
-		expect(started).toEqual(["Verify", "Verify"]);
-		expect(stages).toEqual(["Verify", "Verify"]);
+		expect(started).toEqual(["Verify"]);
+		expect(stages).toEqual(["Verify"]);
 	});
 
 	it("runs LLM planner in default verify mode when configured and captures verification evidence", async () => {
@@ -150,7 +136,6 @@ describe("verify pipeline and helpers", () => {
 				noAi: false,
 				llm: { baseUrl: "http://mock-llm.local", model: "test-model" },
 			},
-			undefined,
 			{
 				llmFetchFn: () => Promise.resolve(new Response(JSON.stringify({
 					choices: [{
@@ -227,7 +212,6 @@ describe("verify pipeline and helpers", () => {
 					noAi: false,
 					llm: { baseUrl: "http://mock-llm.local", model: "test-model" },
 				},
-				undefined,
 				{
 					preloadedGraph,
 					onStageStart: (stage) => graphStages.push(`start:${stage}`),
@@ -263,7 +247,6 @@ describe("verify pipeline and helpers", () => {
 					outputDir: join(outDir, "cidr"),
 					noAi: true,
 				},
-				undefined,
 				{
 					preloadedGraph: buildAttackSurfaceGraph({ target: "127.0.0.0/24", endpoints: [] }),
 					runCmd: () => Promise.reject(new Error("compile fail")),
@@ -276,7 +259,6 @@ describe("verify pipeline and helpers", () => {
 			await Bun.write(join(errDir, "templates"), "file-blocking-mkdir");
 			const compileErrRes = await runVerifyPipeline(
 				{ ...baseConfig, outputDir: errDir, noAi: true },
-				undefined,
 				{
 					preloadedGraph,
 					runCmd: () => Promise.resolve({ exitCode: 0, stdout: "ok", stderr: "", timedOut: false }),

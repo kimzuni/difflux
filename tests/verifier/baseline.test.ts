@@ -152,7 +152,7 @@ describe("missing-path controls", () => {
 					}] }) } }] }))),
 					runCmd: () => Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false }),
 				};
-				const result = mode === "scan" ? await runScanPipeline(config, dependencies) : await runVerifyPipeline(config, undefined, dependencies);
+				const result = mode === "scan" ? await runScanPipeline(config, dependencies) : await runVerifyPipeline(config, dependencies);
 				expect(result.findings).toHaveLength(1);
 				expect(result.findings[0]?.status).toBe("FalsePositive");
 				expect(result.metrics?.counts.falsePositivesFiltered).toBe(1);

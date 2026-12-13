@@ -23,6 +23,7 @@ import {
 	runNucleiDastScan,
 	runNucleiNetworkScan,
 	runNucleiScan,
+	updateNucleiTemplates,
 } from "@/scanners/index.ts";
 import {
 	type EndpointNode,
@@ -165,18 +166,28 @@ describe("nuclei targeted scanner", () => {
 		]);
 	});
 
-	it("supports explicit templatePath (-t) and handles execution errors gracefully", async () => {
-		let capturedCmd: string[] = [];
-		const okRes = await runNucleiScan("http://app.local:8080", {
-			templatePath: "./templates/difflux-poc.yaml",
+	it("updateNucleiTemplates forces nuclei -ut and reports warnings", async () => {
+		const capturedCmds: string[][] = [];
+		const logged: string[] = [];
+		const okWarnings = await updateNucleiTemplates({
+			templatesDir: emptyDir,
+			log: (message) => logged.push(message),
 			runCmd: (cmd) => {
-				capturedCmd = cmd;
+				capturedCmds.push(cmd);
 				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
 			},
 		});
-		expect(capturedCmd).toEqual(["nuclei", "-jsonl", "-silent", "-duc", "-u", "http://app.local:8080", "-t", "./templates/difflux-poc.yaml"]);
-		expect(okRes.findings).toEqual([]);
+		expect(capturedCmds).toEqual([["nuclei", "-ut", "-silent"]]);
+		expect(okWarnings).toEqual([]);
+		expect(logged[0]).toContain("nuclei template update completed");
 
+		const failWarnings = await updateNucleiTemplates({
+			runCmd: () => Promise.reject(new Error("offline")),
+		});
+		expect(failWarnings[0]).toContain("nuclei template bootstrap failed: offline");
+	});
+
+	it("handles execution errors gracefully", async () => {
 		const logged: string[] = [];
 		const errRes = await runNucleiScan("http://app.local:8080", {
 			templatesDir: populatedDir,

@@ -84,7 +84,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── katana.ts         # Katana JSONL parser, static asset filter & crawler wrapper
 │   │   ├── nuclei-tags.ts    # Tech-stack to Nuclei `-tags` dynamic mapper
 │   │   ├── nuclei-parser.ts  # Nuclei JSONL parser & raw request/response/curl tool evidence builder
-│   │   └── nuclei.ts         # Nuclei template bootstrap & targeted HTTP/network/DAST scan wrappers
+│   │   └── nuclei.ts         # Nuclei template bootstrap/update (`update --templates`) & targeted HTTP/network/DAST scan wrappers
 │   ├── graph/                # Attack Surface State Graph + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting graph modules
 │   │   ├── builder.ts        # Service/endpoint deduplication & graph builder

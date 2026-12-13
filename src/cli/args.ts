@@ -30,6 +30,7 @@ import {
 	parsePositiveInt,
 	parseScanTarget,
 	parseTopPorts,
+	parseUpdateTarget,
 	parseWordlistPath,
 	resolveGraphPath,
 	resolveNmapConfig,
@@ -81,7 +82,7 @@ function buildProgram(
 			writeErr: () => undefined,
 		});
 
-	const toOptions = (command: "scan" | "verify" | "report" | "doctor" | "models", opts: SharedFlagValues): ParsedCliOptions => {
+	const toOptions = (command: "scan" | "verify" | "report" | "doctor" | "models" | "update", opts: SharedFlagValues): ParsedCliOptions => {
 		const outputDir = opts.output ?? DEFAULT_OUTPUT_DIR;
 		return {
 			command,
@@ -101,7 +102,7 @@ function buildProgram(
 			noColor: opts.color === false,
 			showAll: opts.showAll === true,
 			nmap: resolveNmapConfig(opts),
-			templatePath: opts.template,
+			updateTemplates: Boolean(opts.update) || opts.templates === true,
 			noCache: opts.cache === false,
 			cacheTtlMs: opts.cacheTtl,
 			graphPath: resolveGraphPath(opts.graph, outputDir),
@@ -126,7 +127,8 @@ function buildProgram(
 			.option("--top-ports [count]", `Scan top N common ports with nmap (default: ${DEFAULT_TOP_PORTS})`, parseTopPorts)
 			.option("--full-ports", "Scan all 65,535 TCP ports with nmap (-p-)")
 			.option("--ports <spec>", "Explicit nmap port specification (e.g., 80,443,8080 or 1-1000)", parsePortSpec)
-			.option("--skip-nmap", "Skip nmap port scanning and inspect only the target URL port"),
+			.option("--skip-nmap", "Skip nmap port scanning and inspect only the target URL port")
+			.option("--update <target>", "Update resources before scanning (supported: template)", parseUpdateTarget),
 	).action((opts: SharedFlagValues) => {
 		if (!opts.target) {
 			throw new InvalidArgumentError("required option '-t, --target <target>' not specified");
@@ -137,10 +139,9 @@ function buildProgram(
 	attachRequestOptions(
 		program
 			.command("verify")
-			.description("Verify a target using a specific Nuclei template, differential probe, or saved graph.json")
+			.description("Verify a target using a differential probe or saved graph.json")
 			.option("-t, --target <target>", "Target host, IP, host:port, or URL (optional when --graph is set)", parseScanTarget)
 			.option("--graph [path]", "Verify endpoints from a saved graph.json (default: <output>/graph.json; skips Recon and Nuclei)", parseGraphPath)
-			.option("--template <path>", "Trusted local Nuclei YAML template path")
 			.option("--no-ai", "Run in deterministic heuristic mode without LLM calls")
 			.option("--no-probe-policy", "Disable probe content/method/payload policy and request caps (authorized targets only; scope still enforced)")
 			.option("-o, --output <dir>", "Output directory for reports/templates", DEFAULT_OUTPUT_DIR)
@@ -190,11 +191,26 @@ function buildProgram(
 			onParsed?.(toOptions("models", opts));
 		});
 
+	program
+		.command("update")
+		.description("Update local scanner resources (Nuclei template database via nuclei -ut)")
+		.option("--templates", "Update the local Nuclei template database (nuclei -ut)")
+		.option("--scanner-timeout <ms>", "External scanner subprocess timeout in ms (default: no timeout)", parsePositiveInt)
+		.option("-v, --verbose", "Print detailed [debug][Update] logs")
+		.option("-q, --quiet", "Suppress progress output; emit only warnings/errors and [DONE]")
+		.option("--no-color", "Disable ANSI color output")
+		.action((opts: SharedFlagValues) => {
+			if (!opts.templates) {
+				throw new InvalidArgumentError("required option '--templates' not specified");
+			}
+			onParsed?.(toOptions("update", opts));
+		});
+
 	return program;
 }
 
 /** Formats the CLI help text for the root program or a specific subcommand. */
-export function getUsageText(subcommand?: "scan" | "verify" | "report" | "doctor" | "models"): string {
+export function getUsageText(subcommand?: "scan" | "verify" | "report" | "doctor" | "models" | "update"): string {
 	const program = buildProgram();
 	if (subcommand) {
 		const cmd = program.commands.find((c) => c.name() === subcommand);

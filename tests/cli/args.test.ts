@@ -126,12 +126,12 @@ describe("CLI argument parsing", () => {
 			"verify",
 			"-t",
 			"http://127.0.0.1:3000",
-			"--template",
-			"./templates/poc.yaml",
+			"--graph",
+			"./out/graph.json",
 		]);
 		expect(verifyParsed.command).toBe("verify");
 		expect(verifyParsed.targets).toEqual(["http://127.0.0.1:3000"]);
-		expect(verifyParsed.templatePath).toBe("./templates/poc.yaml");
+		expect(verifyParsed.graphPath).toBe("./out/graph.json");
 
 		const cacheDefault = parseCliArgs(["scan", "-t", "10.0.0.5"]);
 		expect(cacheDefault.noCache).toBe(false);
@@ -150,6 +150,19 @@ describe("CLI argument parsing", () => {
 
 		const verifyGraphDefault = parseCliArgs(["verify", "--graph"]);
 		expect(verifyGraphDefault.graphPath).toBe("difflux-output/graph.json");
+
+		const updateParsed = parseCliArgs(["update", "--templates"]);
+		expect(updateParsed.command).toBe("update");
+		expect(updateParsed.updateTemplates).toBe(true);
+		expect(() => parseCliArgs(["update"])).toThrow("--templates");
+		const updateHelp = parseCliArgs(["update", "--help"]);
+		expect(updateHelp.helpText).toContain("--templates");
+
+		const scanUpdate = parseCliArgs(["scan", "-t", "10.0.0.5", "--update", "template"]);
+		expect(scanUpdate.updateTemplates).toBe(true);
+		expect(parseCliArgs(["scan", "-t", "10.0.0.5", "--update", "templates"]).updateTemplates).toBe(true);
+		expect(parseCliArgs(["scan", "-t", "10.0.0.5"]).updateTemplates).toBe(false);
+		expect(() => parseCliArgs(["scan", "-t", "10.0.0.5", "--update", "wordlist"])).toThrow("Unknown --update target");
 
 		const reportParsed = parseCliArgs(["report", "run_1", "-o", "./saved", "--show-all", "--no-color"]);
 		expect(reportParsed.command).toBe("report");
@@ -188,7 +201,7 @@ describe("CLI argument parsing", () => {
 
 		const verifyHelp = parseCliArgs(["verify", "--help"]);
 		expect(verifyHelp.command).toBe("help");
-		expect(verifyHelp.helpText).toContain("--template");
+		expect(verifyHelp.helpText).toContain("--graph");
 		expect(verifyHelp.helpText).toContain("--verbose");
 		expect(verifyHelp.helpText).toContain("--quiet");
 		expect(verifyHelp.helpText).toContain("--no-color");

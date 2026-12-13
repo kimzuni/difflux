@@ -120,8 +120,8 @@ bun run dev scan --target example.com
 모두 생략하고(이미 핑거프린팅된 기술 스택·컨텍스트 재사용) 검증만 다시 실행할 수 있습니다.
 
 ```bash
-# 컴파일된 Nuclei 템플릿으로 재검증
-bun run dev verify --target localhost:8080 --template ./difflux-output/templates/difflux-xss-*.yaml
+# 로컬 Nuclei 템플릿 데이터베이스 수동 업데이트(nuclei -ut)
+bun run dev update --templates
 
 # 재스캔: Recon/nuclei/프로브/LLM 결과를 캐시(<output>/cache, TTL 1시간)에서 재사용, --no-cache 지정 시 전부 새로 수행
 bun run dev scan --target localhost:8080
@@ -140,10 +140,8 @@ bun run dev report --diff <이전-run-id>
   LLM 플랜은 항목 단위로 캐시되어 새로 생기거나 바뀐 항목만 다시 검사합니다. 파일마다 TTL이 따로 적용되고,
   타임아웃·실패가 있었던 결과는 캐시하지 않습니다.
 - **`--target` 없이 `--graph` 사용**: `graph.json`에서 `TargetScope`를 복원하며, 다른 `--target`을 주면 오류가 납니다.
-
-> [!WARNING]
-> `--template`에는 직접 확인한 로컬 YAML 파일만 지정하세요. 외부 템플릿에는 임의의 호스트나 요청 대상이 포함될
-> 수 있습니다.
+- **`update --templates`**: 로컬 Nuclei 템플릿 데이터베이스를 갱신합니다(`nuclei -ut`). `scan --update template`은
+  스캔 전에 동일한 갱신을 먼저 수행합니다.
 
 ### CLI 옵션
 
@@ -170,6 +168,7 @@ bun run dev report --diff <이전-run-id>
 | `--full-ports`           | `nmap -p-` 전체 65,535포트 스캔                           | `false`                |
 | `--ports <spec>`         | `nmap -p` 포트 지정 (예: `80,443`, `1-1000`)              | -                      |
 | `--skip-nmap`            | `nmap` 생략, 대상 URL 단일 포트만 점검                    | `false`                |
+| `--update <target>`      | 스캔 전에 리소스 업데이트 (지원: `template`)              | -                      |
 | `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`                   |
 | `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`                   |
 | `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                                  | `5`                    |
@@ -193,7 +192,6 @@ bun run dev report --diff <이전-run-id>
 | ------------------------ | --------------------------------------------------------- | --------------------- |
 | `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL (`--graph` 시 생략 가능)| -                     |
 | `--graph [path]`         | 저장된 `graph.json` 대상 검증 (`Recon`·`Nuclei` 생략)     | `<output>/graph.json` |
-| `--template <path>`      | 로컬 Nuclei YAML 템플릿 경로                              | -                     |
 | `--no-ai`                | LLM 호출 없이 결정론적 모드로만 실행                      | `false`               |
 | `--no-probe-policy`      | 안전장치·요청 상한 전체 해제 — 인가 대상 전용             | `false`               |
 | `-o, --output <dir>`     | 리포트, 메트릭, 템플릿 저장 경로 (`--graph` 모드)         | `./difflux-output`    |
@@ -230,6 +228,16 @@ bun run dev report --diff <이전-run-id>
 | 옵션                  | 설명               | 기본값  |
 | --------------------- | ------------------ | ------- |
 | `--http-timeout <ms>` | 요청 타임아웃 (ms) | `10000` |
+
+#### `update`
+
+| 옵션                     | 설명                                               | 기본값  |
+| ------------------------ | -------------------------------------------------- | ------- |
+| `--templates`            | 로컬 Nuclei 템플릿 데이터베이스 갱신(`nuclei -ut`) | -       |
+| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)             | `none`  |
+| `-v, --verbose`          | stderr에 `[debug][Update]` 로그 출력               | `false` |
+| `-q, --quiet`            | 진행 표시 억제, 경고/오류와 `[DONE]`만 출력        | `false` |
+| `--no-color`             | ANSI 색상 비활성화(`NO_COLOR`/비 TTY도 반영)       | `false` |
 
 ## Docker
 

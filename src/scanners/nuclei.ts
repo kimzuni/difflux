@@ -59,7 +59,6 @@ export interface NucleiScanOptions extends NucleiBaseOptions {
 	technologies?: string[];
 	services?: ServiceNode[];
 	tags?: string[];
-	templatePath?: string;
 	headers?: Record<string, string>;
 	cookies?: string[];
 }
@@ -92,14 +91,12 @@ async function readTemplateDirEntries(dir: string): Promise<Set<string>> {
 	}
 }
 
-async function ensureNucleiTemplates(
+async function runTemplateUpdate(
 	templatesDir: string,
 	timeoutMs: number | undefined,
 	runCmd: SubprocessRunner,
 	log: NucleiLog = () => undefined,
 ): Promise<string[]> {
-	const entries = await readTemplateDirEntries(templatesDir);
-	if (REQUIRED_TEMPLATE_DIRS.every((dir) => entries.has(dir))) return [];
 	const startMs = performance.now();
 	try {
 		const res = await runCmd(["nuclei", "-ut", "-silent"], timeoutMs);
@@ -110,6 +107,23 @@ async function ensureNucleiTemplates(
 		log(`nuclei template update failed for ${templatesDir}: ${getErrorMessage(error)}`, performance.now() - startMs);
 		return [`nuclei template bootstrap failed: ${getErrorMessage(error)}`];
 	}
+}
+
+/** Forces a Nuclei template database update via `nuclei -ut`, returning subprocess warnings (empty on success). */
+export async function updateNucleiTemplates(options: NucleiBaseOptions = {}): Promise<string[]> {
+	const templatesDir = options.templatesDir ?? join(homedir(), "nuclei-templates");
+	return runTemplateUpdate(templatesDir, options.timeoutMs, options.runCmd ?? runSubprocess, options.log);
+}
+
+async function ensureNucleiTemplates(
+	templatesDir: string,
+	timeoutMs: number | undefined,
+	runCmd: SubprocessRunner,
+	log: NucleiLog = () => undefined,
+): Promise<string[]> {
+	const entries = await readTemplateDirEntries(templatesDir);
+	if (REQUIRED_TEMPLATE_DIRS.every((dir) => entries.has(dir))) return [];
+	return runTemplateUpdate(templatesDir, timeoutMs, runCmd, log);
 }
 
 function describeTargets(targets: string[]): string {
@@ -149,19 +163,15 @@ export async function runNucleiScan(targetUrl: string | string[], options: Nucle
 	const timeoutMs = options.timeoutMs;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const templatesDir = options.templatesDir ?? join(homedir(), "nuclei-templates");
-	const bootstrapWarnings = options.templatePath?.trim() ? [] : await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd, options.log);
+	const bootstrapWarnings = await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd, options.log);
 
 	const args = ["nuclei", "-jsonl", "-silent", "-duc"];
 	for (const target of targets) args.push("-u", target);
-	if (options.templatePath?.trim()) args.push("-t", options.templatePath.trim());
-	else {
-		if (tags.length > 0) args.push("-tags", tags.join(","));
-		args.push("-etags", EXCLUDED_HTTP_TAGS, "-mhe", "10");
-	}
+	if (tags.length > 0) args.push("-tags", tags.join(","));
+	args.push("-etags", EXCLUDED_HTTP_TAGS, "-mhe", "10");
 	appendHeaderFlags(args, options.headers, options.cookies);
 
-	const kind = options.templatePath?.trim() ? "template" : "HTTP";
-	return executeNucleiCommand(args, targets.join(", "), tags, bootstrapWarnings, timeoutMs, runCmd, { kind, target: describeTargets(targets), log: options.log });
+	return executeNucleiCommand(args, targets.join(", "), tags, bootstrapWarnings, timeoutMs, runCmd, { kind: "HTTP", target: describeTargets(targets), log: options.log });
 }
 
 /** Runs service-targeted `nuclei -nh` network/SSL scans (excluding brute-force) per non-HTTP `host:port` service. */

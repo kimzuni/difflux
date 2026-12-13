@@ -133,6 +133,38 @@ describe("CLI runner", () => {
 		expect(await runCli(["unknown-cmd"])).toBe(1);
 	});
 
+	it("runs the update command and scan --update template before scanning", async () => {
+		let updateCalls = 0;
+		const okUpdate = await runCli(["update", "--templates", "--no-color"], {
+			updateNucleiTemplatesFn: () => {
+				updateCalls++;
+				return Promise.resolve([]);
+			},
+		});
+		expect(okUpdate).toBe(0);
+		expect(updateCalls).toBe(1);
+
+		const warnUpdate = await runCli(["update", "--templates", "-q", "--no-color"], {
+			updateNucleiTemplatesFn: () => Promise.resolve(["nuclei template bootstrap failed: offline"]),
+		});
+		expect(warnUpdate).toBe(1);
+
+		let scanRan = false;
+		const scanUpdate = await runCli(["scan", "-t", "http://127.0.0.1:8080", "--update", "template", "--no-ai", "--no-color", "-q"], {
+			updateNucleiTemplatesFn: () => {
+				updateCalls++;
+				return Promise.resolve([]);
+			},
+			runScanFn: () => {
+				scanRan = true;
+				return Promise.resolve(createMockScanResult());
+			},
+		});
+		expect(scanUpdate).toBe(0);
+		expect(updateCalls).toBe(2);
+		expect(scanRan).toBe(true);
+	});
+
 	it("overwrites live stage indicators in TTY mode, prints separate lines in non-TTY mode, and suppresses them in quiet mode", async () => {
 		const logs: string[] = [];
 		const warns: string[] = [];
@@ -242,7 +274,7 @@ describe("CLI runner", () => {
 			const verifyDefault = await runCli(["verify", "--target", "http://127.0.0.1:8080", "--no-color"], {
 				isTTY: true,
 				writeOut: (chunk) => writes.push(chunk),
-				runVerifyFn: (_cfg, _tpl, deps) => {
+				runVerifyFn: (_cfg, deps) => {
 					deps?.onStageStart?.("Verify");
 					deps?.onStageComplete?.("Verify", "probes=1, findings=1");
 					return Promise.resolve(createMockVerifyResult());
@@ -271,7 +303,7 @@ describe("CLI runner", () => {
 			logs.length = 0;
 			warns.length = 0;
 			const verifyQuiet = await runCli(["verify", "--target", "http://127.0.0.1:8080", "-q", "--no-color"], {
-				runVerifyFn: (_cfg, _tpl, deps) => {
+				runVerifyFn: (_cfg, deps) => {
 					expect(deps?.onStageStart).toBeUndefined();
 					expect(deps?.onStageComplete).toBeUndefined();
 					return Promise.resolve(createMockVerifyResult());
@@ -310,7 +342,7 @@ describe("CLI runner", () => {
 				logs.length = 0;
 				let receivedVerifyGraph = false;
 				const verifyGraphExit = await runCli(["verify", "--graph", graphPath, "--no-ai", "--no-color"], {
-					runVerifyFn: (cfg, _tpl, deps) => {
+					runVerifyFn: (cfg, deps) => {
 						expect(cfg.target).toBe("127.0.0.1:8080");
 						receivedVerifyGraph = Boolean(deps?.preloadedGraph);
 						return Promise.resolve({
