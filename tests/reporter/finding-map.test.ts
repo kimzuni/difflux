@@ -29,7 +29,7 @@ function makeFinding(id: string, endpointUrl: string): VulnerabilityFinding {
 		endpointUrl,
 		description: "Test finding",
 		source: "nuclei",
-		detectedAt: "2026-12-11T00:00:00.000Z",
+		detectedAt: 1796947200000,
 	};
 }
 

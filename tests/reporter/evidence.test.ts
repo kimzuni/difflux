@@ -24,7 +24,7 @@ function makeFinding(overrides: Partial<VulnerabilityFinding> = {}): Vulnerabili
 		parameter: "q",
 		description: "Sample finding description.",
 		source: "heuristic",
-		detectedAt: "2026-12-12T00:00:00.000Z",
+		detectedAt: 1797033600000,
 		...overrides,
 	};
 }

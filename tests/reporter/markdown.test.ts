@@ -23,8 +23,8 @@ const SAMPLE_METRICS: ScanMetrics = {
 	target: "http://app.local:8080",
 	mode: "ai-hybrid",
 	probePolicyBypassed: false,
-	startedAt: "2026-12-11T00:00:00.000Z",
-	finishedAt: "2026-12-11T00:00:05.000Z",
+	startedAt: 1796947200000,
+	finishedAt: 1796947205000,
 	totalDurationMs: 5000,
 	stages: [{ stage: "Recon", durationMs: 1000, status: "ok" }],
 	hypothesesProposed: 2,
@@ -48,7 +48,7 @@ const SAMPLE_FINDINGS: VulnerabilityFinding[] = [
 		endpointUrl: "http://app.local:8080/",
 		description: "Server banner discloses nginx version.",
 		source: "nuclei",
-		detectedAt: "2026-12-11T00:00:02.000Z",
+		detectedAt: 1796947202000,
 	},
 	{
 		id: "f-high",
@@ -61,7 +61,7 @@ const SAMPLE_FINDINGS: VulnerabilityFinding[] = [
 		description: "Differential probe triggered database syntax error.",
 		source: "heuristic",
 		nucleiTemplatePath: "/tmp/templates/difflux-sqli-1.yaml",
-		detectedAt: "2026-12-11T00:00:03.000Z",
+		detectedAt: 1796947203000,
 		evidence: {
 			baseline: { status: 200, bodyLength: 40, latencyMs: 10, structureHash: "h1", headers: {} },
 			probeRequest: { method: "GET", url: "http://app.local:8080/items?id=1'", headers: {} },
@@ -146,7 +146,7 @@ describe("renderMarkdownReport", () => {
 				commands: ["nmap -Pn -p 21 --script ftp-anon 10.0.0.5"],
 				verificationCriteria: { pass: ["ftp-anon reports code 230"], fail: ["FTP code 530"] },
 			},
-			detectedAt: "2026-12-12T00:00:00.000Z",
+			detectedAt: 1797033600000,
 		};
 		const filtered: VulnerabilityFinding = { ...scannerFinding, id: "fp", title: "Filtered Catch-all Exposure", status: "FalsePositive" };
 		const md = renderMarkdownReport({ graph, findings: [filtered, scannerFinding], metrics: SAMPLE_METRICS });
@@ -165,6 +165,13 @@ describe("renderMarkdownReport", () => {
 		expect(md).toContain("No differentially verified findings were detected.");
 		expect(md).toContain("## Scanner & Service Matches");
 		expect(md).toContain("No scanner or service matches were detected.");
+	});
+
+	it("renders the generated-at line as a local timestamp plus a UTC unix timestamp", () => {
+		const graph = buildAttackSurfaceGraph({ target: "app.local:8080" });
+		const md = renderMarkdownReport({ graph, findings: [], metrics: SAMPLE_METRICS });
+		const line = md.split("\n").find((l) => l.startsWith("Generated at:"));
+		expect(line).toMatch(/^Generated at: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} \(unix `1796947205`\)$/);
 	});
 
 	it("records probe policy status in the summary metadata", () => {

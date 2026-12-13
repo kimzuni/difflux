@@ -28,7 +28,7 @@ const CONFIRMED_FINDING: VulnerabilityFinding = {
 	parameter: "q",
 	description: "Diagnostic reflection token appeared exclusively in probe response.",
 	source: "heuristic",
-	detectedAt: "2026-12-11T00:00:00.000Z",
+	detectedAt: 1796947200000,
 	evidence: {
 		baseline: {
 			status: 200,

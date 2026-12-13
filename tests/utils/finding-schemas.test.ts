@@ -42,7 +42,7 @@ const finding: VulnerabilityFinding = {
 	endpointUrl: request.url,
 	description: "Review captured data",
 	source: "heuristic",
-	detectedAt: "2026-12-12T00:00:00Z",
+	detectedAt: 1797033600000,
 	evidence,
 };
 

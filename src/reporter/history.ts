@@ -29,7 +29,7 @@ export interface HistoryRunSummary {
 	runId: string;
 	target: string;
 	mode: string;
-	generatedAt: string;
+	generatedAt: number;
 	confirmed: number;
 	suspected: number;
 	durationMs: number;
@@ -93,7 +93,7 @@ export async function listHistoryRuns(outputDir: string): Promise<HistoryRunSumm
 			const data = await reportFile.json() as {
 				target?: string;
 				mode?: string;
-				generatedAt?: string;
+				generatedAt?: number;
 				summary?: { confirmed?: number; suspected?: number };
 				metrics?: { totalDurationMs?: number };
 			};
@@ -101,7 +101,7 @@ export async function listHistoryRuns(outputDir: string): Promise<HistoryRunSumm
 				runId,
 				target: data.target ?? "unknown",
 				mode: data.mode ?? "unknown",
-				generatedAt: data.generatedAt ?? "",
+				generatedAt: data.generatedAt ?? 0,
 				confirmed: data.summary?.confirmed ?? 0,
 				suspected: data.summary?.suspected ?? 0,
 				durationMs: data.metrics?.totalDurationMs ?? 0,

@@ -13,6 +13,7 @@ import {
 	nonEmpty,
 	parseJsonlWithSchema,
 	shellArg,
+	toEpochMs,
 	toEvidenceSnippet,
 } from "@/utils/index.ts";
 
@@ -158,7 +159,7 @@ export function parseNucleiJsonl(jsonl: string): VulnerabilityFinding[] {
 			remediation: nonEmpty(item.info.remediation),
 			source: "nuclei",
 			toolEvidence: buildNucleiToolEvidence(item, endpointUrl),
-			detectedAt: nonEmpty(item.timestamp) ?? new Date().toISOString(),
+			detectedAt: toEpochMs(item.timestamp) ?? Date.now(),
 		});
 	}
 

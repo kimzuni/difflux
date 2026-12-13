@@ -37,7 +37,7 @@ const TEMPLATES_DIR_ARGS = ["nuclei", "-ut", "-silent"];
 
 
 function finding(endpointUrl: string, title = "t"): VulnerabilityFinding {
-	return { id: title, title, severity: "low", status: "Confirmed", category: "nuclei", endpointUrl, description: "d", source: "nuclei", detectedAt: "2026-12-12T00:00:00.000Z" };
+	return { id: title, title, severity: "low", status: "Confirmed", category: "nuclei", endpointUrl, description: "d", source: "nuclei", detectedAt: 1797033600000 };
 }
 
 function nucleiLine(templateId: string, matchedAt: string): string {
@@ -60,7 +60,7 @@ function makeConfig(dir: string): ScanConfig {
 
 const GRAPH: AttackSurfaceGraph = {
 	target: "http://app.local/",
-	generatedAt: "2026-12-12T00:00:00.000Z",
+	generatedAt: 1797033600000,
 	technologies: [],
 	authContexts: [],
 	services: [

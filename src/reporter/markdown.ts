@@ -6,6 +6,9 @@ import {
 	type VulnerabilityFinding,
 } from "@/types/index.ts";
 import {
+	formatLocalDateTime,
+} from "@/utils/index.ts";
+import {
 	isCidrTargetInput,
 } from "@/verifier/index.ts";
 
@@ -160,7 +163,7 @@ export function renderMarkdownReport(input: ReportInput): string {
 	const lines: string[] = [
 		"# difflux Scan Report",
 		"",
-		`Generated at: \`${input.metrics.finishedAt}\``,
+		`Generated at: ${formatLocalDateTime(input.metrics.finishedAt)} (unix \`${Math.floor(input.metrics.finishedAt / 1000)}\`)`,
 		"",
 		...renderSummarySection(input, differential.length, scanner.length),
 		...renderDiscoveredHosts(input.graph),

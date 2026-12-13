@@ -37,7 +37,7 @@ const CONFIRMED_FINDING: VulnerabilityFinding = {
 	parameter: "q",
 	description: "Diagnostic reflection token appeared exclusively in probe response.",
 	source: "heuristic",
-	detectedAt: "2026-12-11T00:00:00.000Z",
+	detectedAt: 1796947200000,
 	evidence: {
 		baseline: { status: 200, bodyLength: 42, latencyMs: 5, structureHash: "h1", headers: {} },
 		probeRequest: { method: "GET", url: "http://app.local:8080/search?q=difflux_canary_1", headers: {} },

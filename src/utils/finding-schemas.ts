@@ -133,5 +133,5 @@ export const VulnerabilityFindingSchema: z.ZodType<VulnerabilityFinding> = z.obj
 	evidence: VerificationEvidenceSchema.optional(),
 	toolEvidence: ToolEvidenceSchema.optional(),
 	nucleiTemplatePath: z.string().optional(),
-	detectedAt: nonEmptyString,
+	detectedAt: z.number(),
 });

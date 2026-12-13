@@ -131,5 +131,6 @@ export interface VulnerabilityFinding {
 	evidence?: VerificationEvidence;
 	toolEvidence?: ToolEvidence;
 	nucleiTemplatePath?: string;
-	detectedAt: string;
+	/** Detection time as epoch milliseconds. */
+	detectedAt: number;
 }

@@ -44,8 +44,8 @@ const BASE_METRICS: ScanMetrics = {
 	target: "http://192.168.56.114/",
 	mode: "deterministic",
 	probePolicyBypassed: false,
-	startedAt: "2026-12-12T00:00:00.000Z",
-	finishedAt: "2026-12-12T00:00:02.000Z",
+	startedAt: 1797033600000,
+	finishedAt: 1797033602000,
 	totalDurationMs: 2_000,
 	stages: [],
 	hypothesesProposed: 0,
@@ -63,7 +63,7 @@ function makeFinding(overrides: Partial<VulnerabilityFinding> & { id: string; ti
 		parameter: "s",
 		description: "Sample finding",
 		source: "heuristic",
-		detectedAt: "2026-12-12T00:00:01.000Z",
+		detectedAt: 1797033601000,
 		...overrides,
 	};
 }

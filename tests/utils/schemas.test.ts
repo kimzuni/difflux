@@ -44,7 +44,7 @@ describe("Zod runtime domain schemas", () => {
 	it("validates AttackSurfaceGraphSchema, VulnerabilityFindingSchema, and LLMPlanResponseSchema", () => {
 		expect(AttackSurfaceGraphSchema.safeParse({
 			target: "http://localhost:8080",
-			generatedAt: "2026-12-11T00:00:00.000Z",
+			generatedAt: 1796947200000,
 			services: [],
 			endpoints: [],
 			technologies: [],
@@ -60,7 +60,7 @@ describe("Zod runtime domain schemas", () => {
 			endpointUrl: "http://localhost:8080/",
 			description: "desc",
 			source: "heuristic",
-			detectedAt: "2026-12-11T00:00:00.000Z",
+			detectedAt: 1796947200000,
 		}).success).toBe(true);
 
 		expect(ExploitHypothesisSchema.safeParse({

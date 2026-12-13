@@ -116,7 +116,7 @@ describe("domain type guards", () => {
 		expect(isEndpointNode(validEndpoint)).toBe(true);
 		expect(isAttackSurfaceGraph({
 			target: "http://localhost:8080",
-			generatedAt: "2026-12-10T00:00:00.000Z",
+			generatedAt: 1796860800000,
 			services: [validService],
 			endpoints: [validEndpoint],
 			technologies: ["nginx"],
@@ -143,7 +143,7 @@ describe("domain type guards", () => {
 			description: "Differential response revealed SQL syntax error.",
 			source: "heuristic",
 			evidence: validEvidence,
-			detectedAt: "2026-12-10T00:00:00.000Z",
+			detectedAt: 1796860800000,
 		})).toBe(true);
 	});
 });

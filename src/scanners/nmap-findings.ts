@@ -64,7 +64,7 @@ function buildScriptEvidence(
 /** Converts allowlisted Nmap NSE metadata into findings carrying script output and read-only re-check commands. */
 export function extractServiceMetadataFindings(services: ServiceNode[]): VulnerabilityFinding[] {
 	const findings: VulnerabilityFinding[] = [];
-	const detectedAt = new Date().toISOString();
+	const detectedAt = Date.now();
 
 	for (const service of services) {
 		const meta = service.metadata;

@@ -39,8 +39,8 @@ const SavedMetricsSchema: z.ZodType<ScanMetrics> = z.object({
 	target: z.string(),
 	mode: z.enum(["deterministic", "ai-hybrid"]),
 	probePolicyBypassed: z.boolean().catch(false),
-	startedAt: z.string(),
-	finishedAt: z.string(),
+	startedAt: z.number(),
+	finishedAt: z.number(),
 	totalDurationMs: z.number().nonnegative(),
 	stages: z.array(z.object({
 		stage: z.enum(["Recon", "Graph", "Scan", "Verify", "Compile", "Report"]),

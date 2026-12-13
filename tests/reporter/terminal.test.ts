@@ -21,7 +21,7 @@ import {
 function createBaseGraph(overrides: Partial<AttackSurfaceGraph> = {}): AttackSurfaceGraph {
 	return {
 		target: "http://192.168.56.114",
-		generatedAt: "2026-12-11T00:00:00.000Z",
+		generatedAt: 1796947200000,
 		services: [],
 		endpoints: [],
 		technologies: [],
@@ -185,7 +185,7 @@ describe("Terminal tree renderer", () => {
 					},
 					curlCommand: "curl http://192.168.56.114/secret?s=canary",
 				},
-				detectedAt: "2026-12-11T00:00:00.000Z",
+				detectedAt: 1796947200000,
 			},
 			{
 				id: "f-suspected",
@@ -210,7 +210,7 @@ describe("Terminal tree renderer", () => {
 					},
 					curlCommand: "curl http://192.168.56.114/secret?id=2",
 				},
-				detectedAt: "2026-12-11T00:00:00.000Z",
+				detectedAt: 1796947200000,
 			},
 			{
 				id: "f-fp",
@@ -221,7 +221,7 @@ describe("Terminal tree renderer", () => {
 				endpointUrl: "http://192.168.56.114/secret",
 				description: "Suppressed.",
 				source: "heuristic",
-				detectedAt: "2026-12-11T00:00:00.000Z",
+				detectedAt: 1796947200000,
 			},
 			{
 				id: "f-unmapped",
@@ -232,7 +232,7 @@ describe("Terminal tree renderer", () => {
 				endpointUrl: "http://192.168.56.114/other-unmapped",
 				description: "Nuclei matched info template.",
 				source: "nuclei",
-				detectedAt: "2026-12-11T00:00:00.000Z",
+				detectedAt: 1796947200000,
 			},
 			{
 				id: "f-unmatched-port",
@@ -243,7 +243,7 @@ describe("Terminal tree renderer", () => {
 				endpointUrl: "http://192.168.56.114:9090/metrics",
 				description: "Matched on port outside discovered services.",
 				source: "nuclei",
-				detectedAt: "2026-12-11T00:00:00.000Z",
+				detectedAt: 1796947200000,
 			},
 		];
 
@@ -376,7 +376,7 @@ describe("Terminal tree renderer", () => {
 				parameter: "s",
 				description: "Reflected",
 				source: "heuristic",
-				detectedAt: "2026-12-11T00:00:00.000Z",
+				detectedAt: 1796947200000,
 			},
 			{
 				id: "f2",
@@ -388,7 +388,7 @@ describe("Terminal tree renderer", () => {
 				parameter: "s",
 				description: "Reflected",
 				source: "heuristic",
-				detectedAt: "2026-12-11T00:00:00.000Z",
+				detectedAt: 1796947200000,
 			},
 		];
 
@@ -497,7 +497,7 @@ describe("Terminal tree renderer", () => {
 						endpointUrl: "192.168.56.114:22",
 						description: "SSH banner detected",
 						source: "nuclei",
-						detectedAt: "2026-12-11T00:00:00.000Z",
+						detectedAt: 1796947200000,
 					},
 					{
 						id: "f-host1",
@@ -508,7 +508,7 @@ describe("Terminal tree renderer", () => {
 						endpointUrl: "http://192.168.56.114/secret",
 						description: "Reflected",
 						source: "heuristic",
-						detectedAt: "2026-12-11T00:00:00.000Z",
+						detectedAt: 1796947200000,
 					},
 					{
 						id: "f-host2-unmatched",
@@ -519,7 +519,7 @@ describe("Terminal tree renderer", () => {
 						endpointUrl: "http://192.168.56.115:9090/info",
 						description: "Host matched, port unmatched",
 						source: "nuclei",
-						detectedAt: "2026-12-11T00:00:00.000Z",
+						detectedAt: 1796947200000,
 					},
 				],
 			},
@@ -547,7 +547,7 @@ describe("Terminal tree renderer", () => {
 						endpointUrl: "http://192.168.56.115:8080/examples/servlets",
 						description: "Detected",
 						source: "nuclei",
-						detectedAt: "2026-12-11T00:00:00.000Z",
+						detectedAt: 1796947200000,
 					},
 					{
 						id: "f-dup-2",
@@ -558,7 +558,7 @@ describe("Terminal tree renderer", () => {
 						endpointUrl: "http://192.168.56.115:8080/examples/jsp",
 						description: "Detected",
 						source: "nuclei",
-						detectedAt: "2026-12-11T00:00:00.000Z",
+						detectedAt: 1796947200000,
 					},
 				],
 			},

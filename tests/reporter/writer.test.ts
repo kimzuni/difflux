@@ -44,8 +44,8 @@ const SAMPLE_METRICS: ScanMetrics = {
 	target: "http://app.local:8080",
 	mode: "deterministic",
 	probePolicyBypassed: false,
-	startedAt: "2026-12-11T00:00:00.000Z",
-	finishedAt: "2026-12-11T00:00:01.000Z",
+	startedAt: 1796947200000,
+	finishedAt: 1796947201000,
 	totalDurationMs: 1000,
 	stages: [],
 	hypothesesProposed: 0,
@@ -64,7 +64,7 @@ const SAMPLE_FINDINGS: VulnerabilityFinding[] = [
 		endpointUrl: "http://app.local:8080/",
 		description: "Server banner discloses nginx version.",
 		source: "nuclei",
-		detectedAt: "2026-12-11T00:00:01.000Z",
+		detectedAt: 1796947201000,
 	},
 ];
 
@@ -145,7 +145,7 @@ describe("writeScanReports", () => {
 			description: verification.reason,
 			source: "heuristic",
 			evidence: verification.evidence,
-			detectedAt: "2026-12-12T00:00:00.000Z",
+			detectedAt: 1797033600000,
 		};
 		const outputDir = join(TEMP_DIR, "live-probe-report");
 		const written = await writeScanReports(

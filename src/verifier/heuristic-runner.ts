@@ -142,7 +142,7 @@ export async function runHeuristicVerification(
 					source: "heuristic",
 					reproduction: captureFindingReproduction(result.evidence),
 					evidence: result.evidence,
-					detectedAt: new Date().toISOString(),
+					detectedAt: Date.now(),
 				});
 			}
 		} catch (error) {

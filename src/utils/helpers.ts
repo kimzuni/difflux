@@ -172,6 +172,24 @@ export function formatDurationMs(durationMs: number): string {
 	return `${minutes}m ${(seconds % 60).toFixed(1)}s`;
 }
 
+/** Parses an ISO-8601 (or any `Date`-parseable) timestamp string to epoch milliseconds; `undefined` if unparseable. */
+export function toEpochMs(value?: string): number | undefined {
+	if (!value) return undefined;
+	const ms = Date.parse(value);
+	return Number.isNaN(ms) ? undefined : ms;
+}
+
+/**
+ * Formats a timestamp in the local timezone (honoring the `TZ` env var) as `YYYY-MM-DD HH:MM:SS`
+ * via `Intl.DateTimeFormat`. Defaults to the current time.
+ */
+export function formatLocalDateTime(date: number | Date | Intl.FormattableTemporalObject = new Date()): string {
+	return new Intl.DateTimeFormat("sv-SE", {
+		dateStyle: "short",
+		timeStyle: "medium",
+	}).format(date);
+}
+
 /** Creates a stage-scoped stderr debug logger, returning a no-op when `enabled` is false. */
 export function createDebugLogger(
 	enabled = false,
@@ -187,11 +205,6 @@ export function createDebugLogger(
 		const body = /^skipped\b/i.test(message) ? c.dim(message) : message;
 		const elapsed = durationMs !== undefined ? ` ${c.dim(`(${formatDurationMs(durationMs)})`)}` : "";
 
-		const formatted = new Intl.DateTimeFormat("sv-SE", {
-			dateStyle: "short",
-			timeStyle: "medium",
-		}).format(date ?? new Date());
-
-		write(`${c.dim(`[${formatted}][${stage}]`)} ${body}${elapsed}`);
+		write(`${c.dim(`[${formatLocalDateTime(date)}][${stage}]`)} ${body}${elapsed}`);
 	};
 }

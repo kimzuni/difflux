@@ -139,7 +139,7 @@ export const AuthContextSchema: z.ZodType<AuthContext> = z.object({
 /** Zod schema validating `AttackSurfaceGraph`. */
 export const AttackSurfaceGraphSchema: z.ZodType<AttackSurfaceGraph> = z.object({
 	target: nonEmptyString,
-	generatedAt: nonEmptyString,
+	generatedAt: z.number(),
 	services: z.array(ServiceNodeSchema),
 	endpoints: z.array(EndpointNodeSchema),
 	technologies: z.array(z.string()),

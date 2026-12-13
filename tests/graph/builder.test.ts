@@ -89,7 +89,7 @@ describe("attack surface graph builder", () => {
 			target: "http://app.local:8080",
 			services,
 			endpoints,
-			generatedAt: "2026-12-10T00:00:00.000Z",
+			generatedAt: 1796860800000,
 		});
 
 		expect(graph.services).toHaveLength(1);

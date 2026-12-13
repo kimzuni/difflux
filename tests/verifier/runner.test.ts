@@ -187,7 +187,7 @@ describe("probe dispatch gate", () => {
 		const scope = createScope();
 		const probeRequest = { ...request, url: `${target}/docs/panel` };
 		const verified = await verifyDifferentialProbe({ scope, baselineRequest: request, probeRequest, expectedIndicators: ["Welcome"], fetchFn: (url) => Promise.resolve(new Response(url.includes("/docs/") ? "Welcome" : "Ready")) });
-		const finding: VulnerabilityFinding = { id: "ai", title: "Document exposure", status: verified.status, category: "misconfig", severity: "low", endpointUrl: probeRequest.url, description: verified.reason, source: "ai-chain", evidence: verified.evidence, detectedAt: new Date().toISOString() };
+		const finding: VulnerabilityFinding = { id: "ai", title: "Document exposure", status: verified.status, category: "misconfig", severity: "low", endpointUrl: probeRequest.url, description: verified.reason, source: "ai-chain", evidence: verified.evidence, detectedAt: Date.now() };
 		const fetchFn = mock(() => Promise.resolve(new Response("unrelated control")));
 		const logged: string[] = [];
 		const rejected = await filterVerificationFindings([{ ...finding, evidence: undefined }, { ...finding, evidence: structuredClone(verified.evidence) }], { scope, fetchFn }, (message) => logged.push(message));
@@ -206,7 +206,7 @@ describe("probe dispatch gate", () => {
 		const probeRequest = { ...request, url: `${target}/docs/panel` };
 		const fetchFn = (url: string) => Promise.resolve(new Response(url.includes("/docs/") ? "Welcome" : "Ready"));
 		const verified = await verifyDifferentialProbe({ scope, baselineRequest: request, probeRequest, expectedIndicators: ["Welcome"], fetchFn });
-		const finding: VulnerabilityFinding = { id: "path", title: "Document exposure", status: verified.status, category: "misconfig", severity: "low", endpointUrl: probeRequest.url, description: verified.reason, source: "ai-chain", evidence: verified.evidence, detectedAt: new Date().toISOString() };
+		const finding: VulnerabilityFinding = { id: "path", title: "Document exposure", status: verified.status, category: "misconfig", severity: "low", endpointUrl: probeRequest.url, description: verified.reason, source: "ai-chain", evidence: verified.evidence, detectedAt: Date.now() };
 		const logged: string[] = [];
 		const filtered = await filterVerificationFindings([finding], { scope, fetchFn }, (message) => logged.push(message));
 		expect(filtered.findings[0]?.status).toBe("FalsePositive");

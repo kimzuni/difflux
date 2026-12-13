@@ -41,7 +41,7 @@ function createMockScanResult(): OrchestratorResult {
 	return {
 		graph: {
 			target: "http://127.0.0.1:8080",
-			generatedAt: "2026-12-11T00:00:00.000Z",
+			generatedAt: 1796947200000,
 			services: [
 				{
 					host: "127.0.0.1",
@@ -65,8 +65,8 @@ function createMockScanResult(): OrchestratorResult {
 			target: "http://127.0.0.1:8080",
 			mode: "deterministic",
 			probePolicyBypassed: false,
-			startedAt: "2026-12-11T00:00:00.000Z",
-			finishedAt: "2026-12-11T00:00:01.000Z",
+			startedAt: 1796947200000,
+			finishedAt: 1796947201000,
 			totalDurationMs: 100,
 			stages: [],
 			hypothesesProposed: 0,
@@ -82,7 +82,7 @@ function createMockVerifyResult(): VerifyPipelineResult {
 	return {
 		graph: {
 			target: "http://127.0.0.1:8080",
-			generatedAt: "2026-12-11T00:00:00.000Z",
+			generatedAt: 1796947200000,
 			services: [],
 			endpoints: [],
 			technologies: [],
@@ -98,7 +98,7 @@ function createMockVerifyResult(): VerifyPipelineResult {
 				endpointUrl: "http://127.0.0.1:8080/",
 				description: "ok",
 				source: "heuristic",
-				detectedAt: "2026-12-11T00:00:00.000Z",
+				detectedAt: 1796947200000,
 			},
 		],
 		warnings: ["verify warning"],

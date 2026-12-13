@@ -66,7 +66,8 @@ export interface AuthContext {
 /** Normalized, deduplicated model of target services, endpoints, tech stacks, and auth contexts. */
 export interface AttackSurfaceGraph {
 	target: string;
-	generatedAt: string;
+	/** Build time as epoch milliseconds. */
+	generatedAt: number;
 	services: ServiceNode[];
 	endpoints: EndpointNode[];
 	technologies: string[];

@@ -17,7 +17,7 @@ export interface BuildGraphInput {
 	services?: ServiceNode[];
 	endpoints?: EndpointNode[];
 	authContexts?: AuthContext[];
-	generatedAt?: string;
+	generatedAt?: number;
 }
 
 
@@ -141,7 +141,7 @@ export function buildAttackSurfaceGraph(input: BuildGraphInput): AttackSurfaceGr
 
 	return {
 		target: input.target,
-		generatedAt: input.generatedAt ?? new Date().toISOString(),
+		generatedAt: input.generatedAt ?? Date.now(),
 		services,
 		endpoints,
 		technologies: [...technologies].sort(),

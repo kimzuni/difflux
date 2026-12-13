@@ -224,7 +224,7 @@ export async function executeHypothesisChain(
 				source: "ai-chain",
 				reproduction: captureFindingReproduction(verification.evidence),
 				evidence: verification.evidence,
-				detectedAt: new Date().toISOString(),
+				detectedAt: Date.now(),
 			}
 		: undefined;
 
