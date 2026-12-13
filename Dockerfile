@@ -37,9 +37,9 @@ FROM oven/bun:1-alpine AS runtime
 
 RUN apk add --no-cache nmap nmap-scripts ca-certificates
 
-COPY --from=projectdiscovery/katana:latest /usr/local/bin/katana /usr/local/bin/katana
-COPY --from=projectdiscovery/httpx:latest /usr/local/bin/httpx /usr/local/bin/httpx
-COPY --from=projectdiscovery/nuclei:latest /usr/local/bin/nuclei /usr/local/bin/nuclei
+COPY --from=projectdiscovery/katana:v1.9.0 /usr/local/bin/katana /usr/local/bin/katana
+COPY --from=projectdiscovery/httpx:v1.13.1 /usr/local/bin/httpx /usr/local/bin/httpx
+COPY --from=projectdiscovery/nuclei:v3.11.1 /usr/local/bin/nuclei /usr/local/bin/nuclei
 COPY --from=ffuf-builder /usr/local/bin/ffuf /usr/local/bin/ffuf
 COPY --from=ffuf-builder /wordlists/common.txt /usr/local/share/difflux/wordlists/common.txt
 COPY --from=builder /app/dist/index.js /app/dist/index.js
