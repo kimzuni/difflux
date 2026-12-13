@@ -37,6 +37,7 @@ function mockResult(config: ScanConfig, confirmed: number): OrchestratorResult {
 		metrics: {
 			target: config.target,
 			mode: "deterministic",
+			probePolicyBypassed: false,
 			startedAt: "2026-12-12T00:00:00.000Z",
 			finishedAt: "2026-12-12T00:00:01.000Z",
 			totalDurationMs: 1_000,
@@ -110,6 +111,32 @@ describe("multi-target scan", () => {
 		} finally {
 			logSpy.mockRestore();
 			errSpy.mockRestore();
+		}
+	});
+
+	it("prints a one-line --no-probe-policy warning unless quiet and flags the scope", async () => {
+		const logs: string[] = [];
+		const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => logs.push(args.join(" ")));
+		const configs: ScanConfig[] = [];
+		const run = (extra: string[]) => runCli(["scan", "-t", "192.168.56.130", "--no-probe-policy", "--no-ai", "--no-color", ...extra], {
+			isTTY: false,
+			writeOut: () => undefined,
+			syncBundledWordlistFn: () => Promise.resolve(null),
+			runScanFn: (config) => {
+				configs.push(config);
+				return Promise.resolve(mockResult(config, 0));
+			},
+		});
+		try {
+			await run([]);
+			expect(configs[0]?.scope.relaxPolicy).toBe(true);
+			expect(logs.some((l) => l.includes("--no-probe-policy") && l.includes("DISABLED"))).toBe(true);
+
+			logs.length = 0;
+			await run(["-q"]);
+			expect(logs.some((l) => l.includes("--no-probe-policy"))).toBe(false);
+		} finally {
+			logSpy.mockRestore();
 		}
 	});
 });

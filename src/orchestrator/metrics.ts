@@ -28,6 +28,8 @@ export interface StageTiming {
 export interface ScanMetrics {
 	target: string;
 	mode: "deterministic" | "ai-hybrid";
+	/** Whether the probe policy gate was bypassed for this run (`--no-probe-policy`). */
+	probePolicyBypassed: boolean;
 	startedAt: string;
 	finishedAt: string;
 	totalDurationMs: number;
@@ -49,6 +51,7 @@ export interface ScanMetrics {
 export class MetricsCollector {
 	private readonly target: string;
 	private readonly mode: "deterministic" | "ai-hybrid";
+	private readonly probePolicyBypassed: boolean;
 	private readonly startedAt: string;
 	private readonly startedMs: number;
 	private readonly stages: StageTiming[] = [];
@@ -56,9 +59,10 @@ export class MetricsCollector {
 	private probesExecuted = 0;
 	private llmUsage: LLMTokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
 
-	constructor(target: string, mode: "deterministic" | "ai-hybrid") {
+	constructor(target: string, mode: "deterministic" | "ai-hybrid", probePolicyBypassed = false) {
 		this.target = target;
 		this.mode = mode;
+		this.probePolicyBypassed = probePolicyBypassed;
 		this.startedAt = new Date().toISOString();
 		this.startedMs = performance.now();
 	}
@@ -124,6 +128,7 @@ export class MetricsCollector {
 		return {
 			target: this.target,
 			mode: this.mode,
+			probePolicyBypassed: this.probePolicyBypassed,
 			startedAt: this.startedAt,
 			finishedAt: new Date().toISOString(),
 			totalDurationMs: Math.round((performance.now() - this.startedMs) * 100) / 100,

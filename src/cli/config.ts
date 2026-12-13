@@ -70,9 +70,10 @@ export function resolveTargetWithGraph(rawTarget: string | undefined, graph: Att
 
 /**
  * Derives a strict `TargetScope` locked to the CIDR subnet or hostname and optional explicit port of `rawTarget`.
+ * @param relaxPolicy Sets `relaxPolicy` on the scope (`--no-probe-policy`); the caller is responsible for the target being authorized.
  * @throws {TypeError | Error} If `rawTarget` is an invalid URL or disallowed CIDR prefix.
  */
-export function buildTargetScopeFromInput(rawTarget: string): TargetScope {
+export function buildTargetScopeFromInput(rawTarget: string, relaxPolicy = false): TargetScope {
 	const normalized = normalizeTargetInput(rawTarget);
 	if (normalized.kind === "cidr") {
 		return {
@@ -81,6 +82,7 @@ export function buildTargetScopeFromInput(rawTarget: string): TargetScope {
 			allowedCidrs: [normalized.cidr.cidr],
 			allowedPorts: [],
 			allowSubdomains: false,
+			...(relaxPolicy ? { relaxPolicy: true } : {}),
 		};
 	}
 
@@ -94,6 +96,7 @@ export function buildTargetScopeFromInput(rawTarget: string): TargetScope {
 		allowedCidrs: [],
 		allowedPorts: explicitPort !== undefined && Number.isInteger(explicitPort) ? [explicitPort] : [],
 		allowSubdomains: false,
+		...(relaxPolicy ? { relaxPolicy: true } : {}),
 	};
 }
 
@@ -122,7 +125,7 @@ export function buildScanConfig(
 	return {
 		target: normalized.target,
 		...(normalized.kind === "cidr" ? { targetCidr: normalized.cidr.cidr } : {}),
-		scope: buildTargetScopeFromInput(target),
+		scope: buildTargetScopeFromInput(target, options.noProbePolicy === true),
 		noAi: options.noAi || llm === undefined,
 		noFuzz: options.noFuzz === true,
 		wordlistPath: options.wordlistPath,

@@ -39,6 +39,18 @@ describe("CLI config builders", () => {
 		const bareHost = buildTargetScopeFromInput("app.local");
 		expect(bareHost.allowedHosts).toEqual(["app.local"]);
 		expect(bareHost.allowedPorts).toEqual([]);
+		expect(bareHost.relaxPolicy).toBeUndefined();
+	});
+
+	it("sets relaxPolicy on the scope when --no-probe-policy is passed", () => {
+		expect(buildTargetScopeFromInput("192.168.56.130:8080", true).relaxPolicy).toBe(true);
+		expect(buildTargetScopeFromInput("app.example.com", true).relaxPolicy).toBe(true);
+		expect(buildTargetScopeFromInput("10.0.0.0/24", true).relaxPolicy).toBe(true);
+
+		const relaxed = buildScanConfig(parseCliArgs(["scan", "--target", "192.168.56.130", "--no-probe-policy"]), {});
+		expect(relaxed.scope.relaxPolicy).toBe(true);
+		const strict = buildScanConfig(parseCliArgs(["scan", "--target", "192.168.56.130"]), {});
+		expect(strict.scope.relaxPolicy).toBeUndefined();
 	});
 
 	it("builds ScanConfig that passes assertInScope for protocol-less IP and IP:port targets", () => {

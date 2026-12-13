@@ -173,7 +173,7 @@ async function runGraphVerifyPipeline(
 	else assertInScope(config.target, config.scope);
 
 	const mode = config.noAi || !config.llm ? "deterministic" : "ai-hybrid";
-	const collector = new MetricsCollector(config.target, mode);
+	const collector = new MetricsCollector(config.target, mode, config.scope.relaxPolicy === true);
 	const warnings: string[] = [];
 	const requestHeaders = buildHeadersWithCookies(config);
 	let graph = initialGraph;

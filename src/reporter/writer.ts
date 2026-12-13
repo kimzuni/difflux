@@ -38,6 +38,7 @@ const countSchema = z.number().int().nonnegative();
 const SavedMetricsSchema: z.ZodType<ScanMetrics> = z.object({
 	target: z.string(),
 	mode: z.enum(["deterministic", "ai-hybrid"]),
+	probePolicyBypassed: z.boolean().catch(false),
 	startedAt: z.string(),
 	finishedAt: z.string(),
 	totalDurationMs: z.number().nonnegative(),

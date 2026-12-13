@@ -45,6 +45,9 @@ describe("CLI argument parsing", () => {
 		expect(parsed.command).toBe("scan");
 		expect(parsed.targets).toEqual(["http://localhost:8080"]);
 		expect(parsed.noAi).toBe(true);
+		expect(parsed.noProbePolicy).toBe(false);
+		expect(parseCliArgs(["scan", "-t", "http://localhost", "--no-probe-policy"]).noProbePolicy).toBe(true);
+		expect(parseCliArgs(["verify", "-t", "http://localhost", "--no-probe-policy"]).noProbePolicy).toBe(true);
 		expect(parsed.noFuzz).toBe(true);
 		expect(parsed.wordlistPath).toBe("./custom-wordlist.txt");
 		expect(parsed.outputDir).toBe("./out");

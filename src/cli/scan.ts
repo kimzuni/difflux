@@ -17,6 +17,7 @@ import {
 	buildScanConfig,
 } from "./config.ts";
 import {
+	emitProbePolicyBypassWarning,
 	type ParsedCliOptions,
 } from "./options.ts";
 import {
@@ -59,6 +60,7 @@ async function runSingleScan(options: ParsedCliOptions, ctx: ScanCommandContext,
 			c.bold(`[difflux] Starting scan for ${config.target}`)
 			+ ` (mode=${config.noAi ? "deterministic" : "ai-hybrid"}, output=${config.outputDir}${cacheNote})`,
 		);
+		if (config.scope.relaxPolicy) await emitProbePolicyBypassWarning(ctx.useColor);
 	}
 	const result = await ctx.scanFn(config, {
 		onHostsStart: ctx.progress.onHostsStart,

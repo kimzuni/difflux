@@ -104,6 +104,16 @@ describe("probe dispatch gate", () => {
 		expect(fetchFn).toHaveBeenCalledTimes(MAX_ENDPOINT_REQUESTS + 1);
 	});
 
+	it("bypasses content policy and request caps for relaxPolicy scopes while still enforcing scope", async () => {
+		const scope: TargetScope = { ...createScope(), relaxPolicy: true };
+		const fetchFn = mock(() => Promise.resolve(new Response("ok")));
+		for (let index = 0; index < MAX_PARAMETER_REQUESTS + 3; index++) await sendScopedRequest(request, { scope, fetchFn });
+		await sendScopedRequest({ ...request, method: "DELETE", url: `${target}/delete/item` }, { scope, fetchFn });
+		await sendScopedRequest({ ...request, headers: { "X-Probe": "DROP TABLE items" } }, { scope, fetchFn });
+		expect(fetchFn).toHaveBeenCalledTimes(MAX_PARAMETER_REQUESTS + 5);
+		await rejects(sendScopedRequest({ ...request, url: "https://outside.test" }, { scope, fetchFn }), /scope/);
+	});
+
 	it("rate limits dispatch while excluding gate waits from response latency", async () => {
 		const scope = createScope();
 		const starts: number[] = [];

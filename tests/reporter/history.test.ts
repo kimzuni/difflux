@@ -43,6 +43,7 @@ const TEMP_DIR = join(tmpdir(), `difflux-history-test-${Date.now()}`);
 const BASE_METRICS: ScanMetrics = {
 	target: "http://192.168.56.114/",
 	mode: "deterministic",
+	probePolicyBypassed: false,
 	startedAt: "2026-12-12T00:00:00.000Z",
 	finishedAt: "2026-12-12T00:00:02.000Z",
 	totalDurationMs: 2_000,

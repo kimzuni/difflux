@@ -14,6 +14,7 @@ import {
 	type OutputMode,
 } from "@/types/index.ts";
 import {
+	createChalk,
 	getErrorMessage,
 } from "@/utils/index.ts";
 import {
@@ -44,6 +45,11 @@ export const DEFAULT_LLM_TIMEOUT_MS = 120_000;
 /** Default number of top TCP ports scanned by `nmap --top-ports` when no port flag is given. */
 export const DEFAULT_TOP_PORTS = 1_000;
 
+/** Grace period in milliseconds after the `--no-probe-policy` warning so the run can be interrupted before probing. */
+export const PROBE_POLICY_BYPASS_DELAY_MS = 1_000;
+
+let probePolicyBypassDelayMs = PROBE_POLICY_BYPASS_DELAY_MS;
+
 
 
 /** Top-level subcommands accepted by the CLI. */
@@ -55,6 +61,8 @@ export interface ParsedCliOptions {
 	/** Deduplicated `--target` values; `scan` accepts several, `verify` at most one, other commands none. */
 	targets: string[];
 	noAi: boolean;
+	/** Disable the probe content/method/payload policy and request caps (`--no-probe-policy`). */
+	noProbePolicy?: boolean;
 	noFuzz?: boolean;
 	wordlistPath?: string;
 	outputDir: string;
@@ -86,6 +94,7 @@ export interface ParsedCliOptions {
 export interface SharedFlagValues {
 	target?: string | string[];
 	ai?: boolean;
+	probePolicy?: boolean;
 	fuzz?: boolean;
 	wordlist?: string;
 	output?: string;
@@ -112,6 +121,17 @@ export interface SharedFlagValues {
 }
 
 
+
+/** Overrides the `--no-probe-policy` grace period for test runs only; the CLI keeps `PROBE_POLICY_BYPASS_DELAY_MS`. */
+export function setProbePolicyBypassDelayForTesting(delayMs: number): void {
+	probePolicyBypassDelayMs = Math.max(0, delayMs);
+}
+
+/** Prints the `--no-probe-policy` warning, then waits out the grace period so the operator can abort before any probe. */
+export async function emitProbePolicyBypassWarning(useColor: boolean): Promise<void> {
+	console.log(createChalk(useColor).yellow("[difflux] ⚠ --no-probe-policy: probe safety policy & request caps are DISABLED — use only on authorized targets."));
+	if (probePolicyBypassDelayMs > 0) await Bun.sleep(probePolicyBypassDelayMs);
+}
 
 /** Creates a default `ParsedCliOptions` record for `command`. */
 export function createDefaultOptions(command: CliCommand): ParsedCliOptions {

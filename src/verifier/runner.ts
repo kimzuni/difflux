@@ -71,6 +71,9 @@ function reservePermit(request: HttpRequestSpec, scope: TargetScope, parameter?:
 		budget = { counts: new Map(), limiter: new ConcurrencyLimiter(1), nextStart: 0 };
 		budgets.set(scope, budget);
 	}
+	if (scope.relaxPolicy) {
+		return budget;
+	}
 	const capKey = resolveRequestCapKey(url, request.body, parameter);
 	const parameterKey = `${capKey.endpoint}\u0000${capKey.parameter}`;
 	const endpointCount = budget.counts.get(capKey.endpoint) ?? 0;

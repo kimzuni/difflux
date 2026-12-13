@@ -64,6 +64,7 @@ function createMockScanResult(): OrchestratorResult {
 		metrics: {
 			target: "http://127.0.0.1:8080",
 			mode: "deterministic",
+			probePolicyBypassed: false,
 			startedAt: "2026-12-11T00:00:00.000Z",
 			finishedAt: "2026-12-11T00:00:01.000Z",
 			totalDurationMs: 100,
@@ -254,6 +255,18 @@ describe("CLI runner", () => {
 			expect(writes[1]?.slice(5)).toMatch(/^✔ Verify {2}probes=1, findings=1 \(\d+(?:\.\d)?m?s\)\n$/);
 			expect(logs.some((l) => l.includes("[CONFIRMED]"))).toBe(true);
 			expect(logs.some((l) => l.includes("[DONE] Findings=1 (Confirmed=1)"))).toBe(true);
+
+			logs.length = 0;
+			const verifyBypass = await runCli(["verify", "--target", "http://127.0.0.1:8080", "--no-probe-policy", "--no-color"], {
+				isTTY: false,
+				writeOut: () => undefined,
+				runVerifyFn: (cfg) => {
+					expect(cfg.scope.relaxPolicy).toBe(true);
+					return Promise.resolve(createMockVerifyResult());
+				},
+			});
+			expect(verifyBypass).toBe(0);
+			expect(logs.some((l) => l.includes("--no-probe-policy") && l.includes("DISABLED"))).toBe(true);
 
 			logs.length = 0;
 			warns.length = 0;

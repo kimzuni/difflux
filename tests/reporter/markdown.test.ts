@@ -22,6 +22,7 @@ import {
 const SAMPLE_METRICS: ScanMetrics = {
 	target: "http://app.local:8080",
 	mode: "ai-hybrid",
+	probePolicyBypassed: false,
 	startedAt: "2026-12-11T00:00:00.000Z",
 	finishedAt: "2026-12-11T00:00:05.000Z",
 	totalDurationMs: 5000,
@@ -164,6 +165,13 @@ describe("renderMarkdownReport", () => {
 		expect(md).toContain("No differentially verified findings were detected.");
 		expect(md).toContain("## Scanner & Service Matches");
 		expect(md).toContain("No scanner or service matches were detected.");
+	});
+
+	it("records probe policy status in the summary metadata", () => {
+		const graph = buildAttackSurfaceGraph({ target: "app.local:8080" });
+		expect(renderMarkdownReport({ graph, findings: [], metrics: SAMPLE_METRICS })).toContain("| Probe Policy | enforced |");
+		const bypassed = renderMarkdownReport({ graph, findings: [], metrics: { ...SAMPLE_METRICS, probePolicyBypassed: true } });
+		expect(bypassed).toContain("| Probe Policy | ⚠️ bypassed (`--no-probe-policy`) |");
 	});
 
 	it("renders per-host service overview for CIDR or multi-host scans", () => {

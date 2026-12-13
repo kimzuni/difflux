@@ -15,6 +15,11 @@ export interface TargetScope {
 	allowedPorts: number[];
 	/** Whether subdomains of `allowedHosts` are permitted. */
 	allowSubdomains: boolean;
+	/**
+	 * Bypasses the probe content/method/payload policy and per-endpoint request caps (`--no-probe-policy`);
+	 * the operator is responsible for the target being authorized. Scope enforcement (`assertInScope`) always still applies.
+	 */
+	relaxPolicy?: boolean;
 }
 
 /** OpenAI-compatible LLM endpoint settings for AI-assisted exploit planning. */

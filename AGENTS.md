@@ -103,7 +103,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── index.ts          # Public barrel re-exporting verifier modules
 │   │   ├── scope.ts          # Strict TargetScope & CIDR/redirect enforcement
 │   │   ├── safety.ts         # Destructive payload filter & concurrency limiter
-│   │   ├── policy.ts         # Unconditional request content, method & scope policy; `(endpoint + parameter)` cap keys
+│   │   ├── policy.ts         # Request content, method & scope policy (relaxable via `--no-probe-policy`); `(endpoint + parameter)` cap keys
 │   │   ├── runner.ts         # Shared request caps, execution evidence & catch-all finding gates
 │   │   ├── evidence.ts       # Captured evidence summaries & request metadata
 │   │   ├── baseline.ts       # Cached missing-path controls & conservative catch-all comparison
@@ -345,6 +345,7 @@ export function runScan(options: ScanOptions): void {
     2. **No Destructive or State-Mutating Payloads:** Block payloads containing destructive SQL statements (`DROP`, `DELETE`, `TRUNCATE`, `UPDATE`), destructive OS commands (`rm`, `mkfs`, `shutdown`, `reboot`), reverse shells, or file write/overwrite operations.
     3. **No Exploitation / Exfiltration:** Probes must stop at proving vulnerability existence via benign indicators; do not attempt data dumping, privilege escalation, or persistent modification.
     4. **Scope Enforcement:** Every probe URL and redirect target must pass `TargetScope` validation before execution.
+  - **Lab Override (`--no-probe-policy`):** Sets `TargetScope.relaxPolicy` to skip the content/method/payload checks and the per-endpoint request caps. By design there is **no automatic private-target check** — this is a responsibility boundary left to the operator, who must only run it against authorized systems (e.g. local VMs or a private lab); the README documents the warning. Scope enforcement (`assertInScope`, including host/port and redirect checks) is never bypassed, so probes can never cross to a different server even within the same subnet.
 
 ## 5. Build, Test & Verification Commands
 

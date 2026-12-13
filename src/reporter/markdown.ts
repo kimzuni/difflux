@@ -78,6 +78,7 @@ function renderSummarySection(input: ReportInput, differentialCount: number, sca
 		"| --- | --- |",
 		`| Target | \`${graph.target}\` |`,
 		`| Mode | \`${metrics.mode}\` |`,
+		`| Probe Policy | ${metrics.probePolicyBypassed ? "⚠️ bypassed (`--no-probe-policy`)" : "enforced"} |`,
 		`| Total Duration | ${metrics.totalDurationMs} ms |`,
 		`| Discovered Services | ${graph.services.length} |`,
 		`| Discovered Endpoints | ${graph.endpoints.length} |`,

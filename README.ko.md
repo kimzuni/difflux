@@ -162,6 +162,7 @@ bun run dev report --diff <이전-run-id>
 | `--no-cache`             | Recon·nuclei·검증·LLM 캐시 비활성화                       | `false`                |
 | `--cache-ttl <ms>`       | 캐시 파일별 유효 시간, 만료 시 삭제, `0`이면 캐시 안 함   | `3600000` (1h)         |
 | `--no-ai`                | LLM 호출 없이 결정론적 모드로만 실행                      | `false`                |
+| `--no-probe-policy`      | 안전장치·요청 상한 전체 해제 — 인가 대상 전용             | `false`                |
 | `--no-fuzz`              | 정찰 시 `ffuf` 경로 탐색 생략                             | `false`                |
 | `--wordlist <path>`      | `ffuf`에 전달할 커스텀 워드리스트 파일 경로               | `wordlists/common.txt` |
 | `-o, --output <dir>`     | 리포트, 메트릭, 템플릿 저장 경로                          | `./difflux-output`     |
@@ -180,6 +181,12 @@ bun run dev report --diff <이전-run-id>
 | `--no-color`             | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)  | `false`                |
 | `--show-all`             | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력   | `false`                |
 
+> [!CAUTION]
+> `--no-probe-policy`는 하드코딩된 안전장치를 전부 끕니다. 파괴적 페이로드 필터, 상태 변경 메서드/엔드포인트 차단,
+> 자격증명 제출 차단, 엔드포인트별 요청 상한이 모두 비활성화됩니다. **대상에 대한 자동 검사는 없으므로**, 인가된
+> 시스템(예: 로컬 VM·사설 랩)에만 사용할 책임은 전적으로 사용자에게 있습니다. `TargetScope` 잠금은 그대로 유지되어
+> 프로브가 대상 호스트를 벗어나지는 못하지만, 운영 환경이나 제3자 시스템에는 절대 사용하지 마세요.
+
 #### `verify`
 
 | 옵션                     | 설명                                                      | 기본값                |
@@ -188,6 +195,7 @@ bun run dev report --diff <이전-run-id>
 | `--graph [path]`         | 저장된 `graph.json` 대상 검증 (`Recon`·`Nuclei` 생략)     | `<output>/graph.json` |
 | `--template <path>`      | 로컬 Nuclei YAML 템플릿 경로                              | -                     |
 | `--no-ai`                | LLM 호출 없이 결정론적 모드로만 실행                      | `false`               |
+| `--no-probe-policy`      | 안전장치·요청 상한 전체 해제 — 인가 대상 전용             | `false`               |
 | `-o, --output <dir>`     | 리포트, 메트릭, 템플릿 저장 경로 (`--graph` 모드)         | `./difflux-output`    |
 | `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`                  |
 | `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`                  |

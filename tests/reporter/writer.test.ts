@@ -43,6 +43,7 @@ const TEMP_DIR = join(tmpdir(), `difflux-reporter-writer-test-${Date.now()}`);
 const SAMPLE_METRICS: ScanMetrics = {
 	target: "http://app.local:8080",
 	mode: "deterministic",
+	probePolicyBypassed: false,
 	startedAt: "2026-12-11T00:00:00.000Z",
 	finishedAt: "2026-12-11T00:00:01.000Z",
 	totalDurationMs: 1000,

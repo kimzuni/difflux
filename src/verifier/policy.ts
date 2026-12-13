@@ -44,9 +44,15 @@ export class ProbePolicyError extends Error {
 
 
 
-/** Validates scope, method, credentials, and payloads before a request can consume a permit. */
+/**
+ * Validates scope, method, credentials, and payloads before a request can consume a permit.
+ * When `scope.relaxPolicy` is set (`--no-probe-policy`) only the scope check runs; content checks are skipped.
+ */
 export function assertProbePolicy(request: HttpRequestSpec, scope: TargetScope): URL {
 	const url = assertInScope(request.url, scope);
+	if (scope.relaxPolicy) {
+		return url;
+	}
 	if (!ALLOWED_METHODS.has(request.method.toUpperCase())) {
 		throw new ProbePolicyError("state-mutating HTTP method");
 	}

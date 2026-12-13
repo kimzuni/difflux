@@ -36,6 +36,13 @@ describe("unconditional probe policy", () => {
 		expect(() => assertProbePolicy({ ...request, headers: { Authorization: "Bearer supplied-session" } }, scope)).not.toThrow();
 	});
 
+	it("skips content checks for relaxPolicy scopes but keeps scope enforcement", () => {
+		const relaxed: TargetScope = { ...scope, relaxPolicy: true };
+		expect(assertProbePolicy({ ...request, method: "DELETE", url: "https://app.test/delete/item" }, relaxed).hostname).toBe("app.test");
+		expect(() => assertProbePolicy({ ...request, method: "POST", body: "username=demo&password=guess" }, relaxed)).not.toThrow();
+		expect(() => assertProbePolicy({ ...request, url: "https://outside.test" }, relaxed)).toThrow(ScopeViolationError);
+	});
+
 	it("blocks state-changing methods, endpoints, actions, and method overrides", () => {
 		for (const method of ["PUT", "PATCH", "DELETE"] as const) {
 			expect(() => assertProbePolicy({ ...request, method }, scope)).toThrow(ProbePolicyError);

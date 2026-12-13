@@ -102,7 +102,7 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 	const mode = config.noAi || !config.llm ? "deterministic" : "ai-hybrid";
 	const scannerTimeoutMs = config.scannerTimeoutMs ?? DEFAULT_SCANNER_TIMEOUT_MS;
 	const log = deps.debugLog ?? createDebugLogger(config.outputMode === "verbose", console.error, shouldUseColor({ noColor: config.noColor }));
-	const collector = new MetricsCollector(config.target, mode);
+	const collector = new MetricsCollector(config.target, mode, config.scope.relaxPolicy === true);
 	const warnings: string[] = [];
 	const requestHeaders = buildHeadersWithCookies(config);
 	const loggedCmd = (stage: PipelineStage) => withCommandLogging(deps.runCmd ?? runSubprocess, log, stage);

@@ -88,6 +88,7 @@ function buildProgram(
 			command,
 			targets: Array.isArray(opts.target) ? opts.target : (opts.target ? [opts.target] : []),
 			noAi: opts.ai === false,
+			noProbePolicy: opts.probePolicy === false,
 			noFuzz: opts.fuzz === false,
 			wordlistPath: opts.wordlist,
 			outputDir,
@@ -118,6 +119,7 @@ function buildProgram(
 			.option("--no-cache", "Disable the Recon/nuclei/verify/LLM cache (no reads or writes)")
 			.option("--cache-ttl <ms>", "Cache item lifetime in ms; expired items are deleted, 0 disables caching", parseCacheTtl, DEFAULT_CACHE_TTL_MS)
 			.option("--no-ai", "Run in deterministic heuristic mode without LLM calls")
+			.option("--no-probe-policy", "Disable probe content/method/payload policy and request caps (authorized targets only; scope still enforced)")
 			.option("--no-fuzz", "Skip ffuf hidden path discovery during recon")
 			.option("--wordlist <path>", "Custom wordlist file path for ffuf discovery", parseWordlistPath)
 			.option("-o, --output <dir>", "Output directory for reports/templates", DEFAULT_OUTPUT_DIR)
@@ -141,6 +143,7 @@ function buildProgram(
 			.option("--graph [path]", "Verify endpoints from a saved graph.json (default: <output>/graph.json; skips Recon and Nuclei)", parseGraphPath)
 			.option("--template <path>", "Trusted local Nuclei YAML template path")
 			.option("--no-ai", "Run in deterministic heuristic mode without LLM calls")
+			.option("--no-probe-policy", "Disable probe content/method/payload policy and request caps (authorized targets only; scope still enforced)")
 			.option("-o, --output <dir>", "Output directory for reports/templates", DEFAULT_OUTPUT_DIR)
 			.option("--llm-timeout <ms>", "LLM API request timeout in ms", parsePositiveInt, DEFAULT_LLM_TIMEOUT_MS),
 	).action((opts: SharedFlagValues) => {

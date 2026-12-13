@@ -165,6 +165,7 @@ bun run dev report --diff <prev-run-id>
 | `--no-cache`             | Disable all caches: Recon, nuclei, verify, LLM (no reads/writes)   | `false`                |
 | `--cache-ttl <ms>`       | Per-file cache lifetime; expired files are deleted, `0` disables   | `3600000` (1h)         |
 | `--no-ai`                | Run deterministic mode only (skip LLM calls)                       | `false`                |
+| `--no-probe-policy`      | Disable the safety gate & request caps; authorized targets only    | `false`                |
 | `--no-fuzz`              | Skip `ffuf` hidden path discovery during recon                     | `false`                |
 | `--wordlist <path>`      | Custom wordlist file path for `ffuf`                               | `wordlists/common.txt` |
 | `-o, --output <dir>`     | Directory for reports, metrics, and templates                      | `./difflux-output`     |
@@ -183,6 +184,13 @@ bun run dev report --diff <prev-run-id>
 | `--no-color`             | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`                |
 | `--show-all`             | Show all discovered services and endpoints in terminal tree        | `false`                |
 
+> [!CAUTION]
+> `--no-probe-policy` turns off the hard-coded safety gate: the destructive-payload filter, the state-mutating
+> method/endpoint blocks, the credential-submission block, and the per-endpoint request caps are all disabled.
+> **There is no automatic target check** — you alone are responsible for running it only against systems you are
+> authorized to test (e.g. a local VM or private lab). The `TargetScope` lock still applies, so probes cannot
+> leave the target host, but never point this flag at production or third-party systems.
+
 #### `verify`
 
 | Flag                     | Description                                                        | Default               |
@@ -191,6 +199,7 @@ bun run dev report --diff <prev-run-id>
 | `--graph [path]`         | Verify endpoints from a saved `graph.json` (skips Recon & Nuclei)  | `<output>/graph.json` |
 | `--template <path>`      | Trusted local Nuclei YAML template path                            | -                     |
 | `--no-ai`                | Run deterministic mode only (skip LLM calls)                       | `false`               |
+| `--no-probe-policy`      | Disable the safety gate & request caps; authorized targets only    | `false`               |
 | `-o, --output <dir>`     | Directory for reports, metrics, and templates (`--graph` mode)     | `./difflux-output`    |
 | `--cookie <k=v>`         | Cookie header entry (repeatable)                                   | `[]`                  |
 | `--header <Key: Val>`    | Custom HTTP header (repeatable)                                    | `{}`                  |

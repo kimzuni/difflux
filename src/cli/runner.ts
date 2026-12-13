@@ -40,6 +40,7 @@ import {
 } from "./models.ts";
 import {
 	DIFFLUX_VERSION,
+	emitProbePolicyBypassWarning,
 } from "./options.ts";
 import {
 	createStageProgressReporter,
@@ -135,7 +136,10 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 				const note = options.graphPath
 					? ` using graph ${options.graphPath}`
 					: (options.templatePath ? ` using template ${options.templatePath}` : "");
-				if (!isQuiet) console.log(c.bold(`[difflux] Verifying ${config.target}${note}`));
+				if (!isQuiet) {
+					console.log(c.bold(`[difflux] Verifying ${config.target}${note}`));
+					if (config.scope.relaxPolicy) await emitProbePolicyBypassWarning(useColor);
+				}
 				const result = await verifyFn(config, options.templatePath, {
 					preloadedGraph,
 					onStageStart: progress.onStageStart,

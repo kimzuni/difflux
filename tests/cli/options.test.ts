@@ -2,6 +2,7 @@ import {
 	describe,
 	expect,
 	it,
+	spyOn,
 } from "bun:test";
 
 import {
@@ -14,13 +15,36 @@ import {
 	parseTopPorts,
 	parseVerifyTarget,
 	parseWordlistPath,
+	emitProbePolicyBypassWarning,
 	resolveNmapConfig,
 	resolveOutputMode,
+	setProbePolicyBypassDelayForTesting,
 } from "@/cli/index.ts";
 
 
 
 describe("CLI option parsers and normalizers", () => {
+	it("prints the --no-probe-policy warning and waits out the configurable grace period", async () => {
+		const logs: string[] = [];
+		const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => logs.push(args.join(" ")));
+		try {
+			setProbePolicyBypassDelayForTesting(15);
+			const start = performance.now();
+			await emitProbePolicyBypassWarning(false);
+			expect(performance.now() - start).toBeGreaterThanOrEqual(10);
+			expect(logs.some((l) => l.includes("--no-probe-policy") && l.includes("DISABLED"))).toBe(true);
+
+			logs.length = 0;
+			setProbePolicyBypassDelayForTesting(0);
+			const fastStart = performance.now();
+			await emitProbePolicyBypassWarning(false);
+			expect(performance.now() - fastStart).toBeLessThan(10);
+			expect(logs).toHaveLength(1);
+		} finally {
+			logSpy.mockRestore();
+		}
+	});
+
 	it("creates default options for a given CLI command", () => {
 		const defaults = createDefaultOptions("scan");
 		expect(defaults.command).toBe("scan");
