@@ -132,6 +132,11 @@ export const VulnerabilityFindingSchema: z.ZodType<VulnerabilityFinding> = z.obj
 	reproduction: FindingReproductionSchema.optional(),
 	evidence: VerificationEvidenceSchema.optional(),
 	toolEvidence: ToolEvidenceSchema.optional(),
+	classification: z.object({
+		cveIds: z.array(z.string()).optional(),
+		cweIds: z.array(z.string()).optional(),
+		cvssScore: z.number().optional(),
+	}).optional(),
 	nucleiTemplatePath: z.string().optional(),
 	detectedAt: z.number(),
 });

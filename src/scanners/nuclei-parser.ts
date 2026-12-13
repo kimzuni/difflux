@@ -3,6 +3,7 @@ import {
 } from "zod";
 
 import {
+	type FindingClassification,
 	type Severity,
 	type ToolEvidence,
 	type VerificationCriteria,
@@ -34,6 +35,11 @@ const NucleiLineSchema = z.object({
 		description: z.string().optional(),
 		remediation: z.string().optional(),
 		tags: z.union([z.array(z.string()), z.string()]).optional(),
+		classification: z.object({
+			"cve-id": z.union([z.array(z.string()), z.string()]).nullish(),
+			"cwe-id": z.union([z.array(z.string()), z.string()]).nullish(),
+			"cvss-score": z.number().nullish(),
+		}).nullish(),
 	}),
 	"host": z.string().optional(),
 	"matched-at": z.string().optional(),
@@ -66,6 +72,26 @@ function normalizeTemplateTags(raw?: string[] | string): string[] {
 	if (!raw) return [];
 	const items = Array.isArray(raw) ? raw : raw.split(",");
 	return items.map((t) => t.trim().toLowerCase()).filter(Boolean);
+}
+
+function normalizeIds(raw?: string[] | string | null): string[] {
+	if (!raw) return [];
+	const items = Array.isArray(raw) ? raw : raw.split(",");
+	return [...new Set(items.map((t) => t.trim().toUpperCase()).filter(Boolean))];
+}
+
+function buildClassification(item: NucleiLine): FindingClassification | undefined {
+	const c = item.info.classification;
+	if (!c) return undefined;
+	const cveIds = normalizeIds(c["cve-id"]);
+	const cweIds = normalizeIds(c["cwe-id"]);
+	const cvssScore = typeof c["cvss-score"] === "number" ? c["cvss-score"] : undefined;
+	if (cveIds.length === 0 && cweIds.length === 0 && cvssScore === undefined) return undefined;
+	return {
+		...(cveIds.length > 0 ? { cveIds } : {}),
+		...(cweIds.length > 0 ? { cweIds } : {}),
+		...(cvssScore !== undefined ? { cvssScore } : {}),
+	};
 }
 
 function parseRawResponse(raw: string): ParsedRawResponse {
@@ -159,6 +185,7 @@ export function parseNucleiJsonl(jsonl: string): VulnerabilityFinding[] {
 			remediation: nonEmpty(item.info.remediation),
 			source: "nuclei",
 			toolEvidence: buildNucleiToolEvidence(item, endpointUrl),
+			...(buildClassification(item) ? { classification: buildClassification(item) } : {}),
 			detectedAt: toEpochMs(item.timestamp) ?? Date.now(),
 		});
 	}

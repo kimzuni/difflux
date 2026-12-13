@@ -158,4 +158,31 @@ describe("parseNucleiJsonl", () => {
 			},
 		});
 	});
+
+	it("extracts CVE/CWE/CVSS classification metadata, normalizing array and string id forms", () => {
+		const [finding] = parseNucleiJsonl(JSON.stringify({
+			"template-id": "CVE-2021-41773",
+			"info": {
+				name: "Apache 2.4.49 Path Traversal",
+				severity: "high",
+				classification: { "cve-id": ["CVE-2021-41773"], "cwe-id": "CWE-22", "cvss-score": 7.5 },
+			},
+			"host": "http://app.local/",
+			"matched-at": "http://app.local/cgi-bin",
+		}));
+		expect(finding?.classification).toEqual({ cveIds: ["CVE-2021-41773"], cweIds: ["CWE-22"], cvssScore: 7.5 });
+	});
+
+	it("omits classification when the template carries no CVE/CWE/CVSS metadata", () => {
+		const [emptyClass] = parseNucleiJsonl(JSON.stringify({
+			"template-id": "misc",
+			"info": { name: "Misc", classification: { "cve-id": null, "cwe-id": [] } },
+			"host": "http://app.local/",
+			"matched-at": "http://app.local/x",
+		}));
+		expect(emptyClass?.classification).toBeUndefined();
+
+		const [noClass] = parseNucleiJsonl(JSON.stringify({ "template-id": "plain", "info": { name: "Plain" }, "matched-at": "http://app.local/y" }));
+		expect(noClass?.classification).toBeUndefined();
+	});
 });

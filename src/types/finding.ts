@@ -115,6 +115,13 @@ export interface ToolEvidence {
 	verificationCriteria: VerificationCriteria;
 }
 
+/** CVE/CWE identifiers and CVSS score extracted from a scanner template's classification metadata. */
+export interface FindingClassification {
+	cveIds?: string[];
+	cweIds?: string[];
+	cvssScore?: number;
+}
+
 /** Security finding produced by Nuclei scanning, heuristic probes, or AI exploit chains. */
 export interface VulnerabilityFinding {
 	id: string;
@@ -130,6 +137,7 @@ export interface VulnerabilityFinding {
 	reproduction?: FindingReproduction;
 	evidence?: VerificationEvidence;
 	toolEvidence?: ToolEvidence;
+	classification?: FindingClassification;
 	nucleiTemplatePath?: string;
 	/** Detection time as epoch milliseconds. */
 	detectedAt: number;

@@ -106,6 +106,13 @@ function renderFindingBlock(finding: VulnerabilityFinding, index: number): strin
 		`- **Endpoint**: \`${finding.endpointUrl}\``,
 	];
 
+	if (finding.classification) {
+		const { cveIds, cweIds, cvssScore } = finding.classification;
+		if (cveIds?.length) lines.push(`- **CVE**: ${cveIds.map((id) => `\`${id}\``).join(", ")}`);
+		if (cweIds?.length) lines.push(`- **CWE**: ${cweIds.map((id) => `\`${id}\``).join(", ")}`);
+		if (cvssScore !== undefined) lines.push(`- **CVSS Score**: \`${cvssScore}\``);
+	}
+
 	if (finding.parameter) {
 		lines.push(`- **Parameter**: \`${finding.parameter}\``);
 	}

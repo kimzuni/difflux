@@ -167,6 +167,26 @@ describe("renderMarkdownReport", () => {
 		expect(md).toContain("No scanner or service matches were detected.");
 	});
 
+	it("renders CVE, CWE, and CVSS classification lines for findings that carry them", () => {
+		const graph = buildAttackSurfaceGraph({ target: "app.local:8080" });
+		const finding: VulnerabilityFinding = {
+			id: "CVE-2021-41773",
+			title: "Apache Path Traversal",
+			severity: "high",
+			status: "Confirmed",
+			category: "path-traversal",
+			endpointUrl: "http://app.local:8080/cgi-bin",
+			description: "Path traversal",
+			source: "nuclei",
+			classification: { cveIds: ["CVE-2021-41773"], cweIds: ["CWE-22"], cvssScore: 7.5 },
+			detectedAt: Date.parse("2026-12-11T00:00:00.000Z"),
+		};
+		const md = renderMarkdownReport({ graph, findings: [finding], metrics: SAMPLE_METRICS });
+		expect(md).toContain("- **CVE**: `CVE-2021-41773`");
+		expect(md).toContain("- **CWE**: `CWE-22`");
+		expect(md).toContain("- **CVSS Score**: `7.5`");
+	});
+
 	it("renders the generated-at line as a local timestamp plus a UTC unix timestamp", () => {
 		const graph = buildAttackSurfaceGraph({ target: "app.local:8080" });
 		const md = renderMarkdownReport({ graph, findings: [], metrics: SAMPLE_METRICS });
