@@ -25,7 +25,7 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 
 /** Function signature compatible with Bun's native `fetch` for test injection. */
-export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+export type FetchLike = (url: string, init?: BunFetchRequestInit) => Promise<Response>;
 
 /** Options controlling scoped HTTP probe execution. */
 export interface ScopedHttpOptions {

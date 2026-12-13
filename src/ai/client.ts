@@ -143,6 +143,7 @@ export async function requestChatCompletion(
 				headers,
 				body: payload,
 				signal: AbortSignal.timeout(timeoutMs),
+				timeout: false,
 			});
 
 			if (!response.ok) {
