@@ -9,6 +9,10 @@ import {
 	type TargetScope,
 } from "@/types/index.ts";
 import {
+	ensureUrlScheme,
+	toTargetBaseUrl,
+} from "@/utils/index.ts";
+import {
 	assertValidScanCidr,
 	isCidrTargetInput,
 	type ParsedIpv4Cidr,
@@ -21,6 +25,11 @@ import {
 
 
 
+/** Default ports used to encode an explicit scheme into a protocol-less target. */
+const DEFAULT_SCHEME_PORTS: Record<string, string> = { "http:": "80", "https:": "443" };
+
+
+
 /** Normalized target descriptor distinguishing a single host/URL from an IPv4 CIDR subnet. */
 export type NormalizedTarget =
 	| { kind: "url"; target: string; rawTarget: string }
@@ -30,12 +39,28 @@ export type NormalizedTarget =
 
 /** Ensures `rawTarget` has an explicit scheme, defaulting bare hosts, IPs, or `host:port` values to `http://`. */
 export function normalizeTargetUrl(rawTarget: string): string {
-	const trimmed = rawTarget.trim();
-	return /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+	return ensureUrlScheme(rawTarget);
 }
 
 /**
- * Classifies and normalizes `rawTarget` as either a validated IPv4 CIDR (`/24`..`/32`) or a single HTTP(S) URL.
+ * Derives the protocol-less canonical target (`host[:port][/path][?query]`) from `rawTarget`. An explicit
+ * scheme is dropped but encoded as a port: an explicit port is kept, otherwise the scheme's default port
+ * (`http`→`80`, `https`→`443`) is filled in. Scheme-less inputs keep only an explicit port.
+ */
+function toCanonicalTarget(rawTarget: string): string {
+	const trimmed = rawTarget.trim();
+	const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed);
+	const parsed = new URL(ensureUrlScheme(trimmed));
+	const rawHost = parsed.hostname.replace(/^\[|\]$/g, "");
+	const host = rawHost.includes(":") ? `[${rawHost}]` : rawHost;
+	const port = parsed.port || (hasScheme ? (DEFAULT_SCHEME_PORTS[parsed.protocol] ?? "") : "");
+	const path = parsed.pathname === "/" ? "" : parsed.pathname.replace(/\/+$/, "");
+	return `${host}${port ? `:${port}` : ""}${path}${parsed.search}`;
+}
+
+/**
+ * Classifies and normalizes `rawTarget` as either a validated IPv4 CIDR (`/24`..`/32`) or a protocol-less
+ * single-host target (`host[:port][/path]`).
  * @throws {Error} If a CIDR input is malformed or broader than `/24`.
  */
 export function normalizeTargetInput(rawTarget: string): NormalizedTarget {
@@ -44,15 +69,15 @@ export function normalizeTargetInput(rawTarget: string): NormalizedTarget {
 		const cidr = assertValidScanCidr(trimmed);
 		return { kind: "cidr", target: cidr.cidr, rawTarget: trimmed, cidr };
 	}
-	return { kind: "url", target: normalizeTargetUrl(trimmed), rawTarget: trimmed };
+	return { kind: "url", target: toCanonicalTarget(trimmed), rawTarget: trimmed };
 }
 
 function canonicalTargetKey(rawTarget: string): string {
 	const normalized = normalizeTargetInput(rawTarget);
 	if (normalized.kind === "cidr") return normalized.cidr.cidr;
-	const parsed = new URL(normalized.target);
-	const path = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, "") : parsed.pathname;
-	return `${parsed.origin}${path}`.toLowerCase();
+	const parsed = new URL(toTargetBaseUrl(normalized.target));
+	const path = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, "") : "";
+	return `${parsed.host}${path}`.toLowerCase();
 }
 
 /**
@@ -86,7 +111,7 @@ export function buildTargetScopeFromInput(rawTarget: string, relaxPolicy = false
 		};
 	}
 
-	const parsed = new URL(normalized.target);
+	const parsed = new URL(ensureUrlScheme(normalized.target));
 	const hostname = parsed.hostname.toLowerCase();
 	const explicitPort = parsed.port ? Number.parseInt(parsed.port, 10) : undefined;
 

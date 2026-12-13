@@ -89,8 +89,8 @@ describe("multi-target scan", () => {
 			});
 			expect(code).toBe(1);
 			expect(configs.map((cfg) => [cfg.target, cfg.outputDir, cfg.targetCidr])).toEqual([
-				["http://1.1.1.1", join("out", "1-1-1-1"), undefined],
-				["http://2.2.2.2", join("out", "2-2-2-2"), undefined],
+				["1.1.1.1", join("out", "1-1-1-1"), undefined],
+				["2.2.2.2", join("out", "2-2-2-2"), undefined],
 				["192.168.0.0/24", join("out", "192-168-0-0-24"), "192.168.0.0/24"],
 			]);
 			expect(configs[0]?.scope.allowedHosts).toEqual(["1.1.1.1"]);

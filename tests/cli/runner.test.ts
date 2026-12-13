@@ -311,7 +311,7 @@ describe("CLI runner", () => {
 				let receivedVerifyGraph = false;
 				const verifyGraphExit = await runCli(["verify", "--graph", graphPath, "--no-ai", "--no-color"], {
 					runVerifyFn: (cfg, _tpl, deps) => {
-						expect(cfg.target).toBe("http://127.0.0.1:8080/");
+						expect(cfg.target).toBe("127.0.0.1:8080");
 						receivedVerifyGraph = Boolean(deps?.preloadedGraph);
 						return Promise.resolve({
 							...createMockVerifyResult(),

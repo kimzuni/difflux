@@ -123,6 +123,22 @@ export function buildOpenAiEndpoint(
 	}
 }
 
+/** Prepends `http://` to a scheme-less host, IP, `host:port`, or path target; existing schemes are kept. */
+export function ensureUrlScheme(target: string): string {
+	const trimmed = target.trim();
+	return /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+}
+
+/**
+ * Builds an HTTP(S) base URL from a protocol-less target (`host[:port][/path]`), inferring the scheme
+ * from the port: `443` yields `https://`, anything else `http://`. Non-web code keeps the bare target.
+ */
+export function toTargetBaseUrl(target: string): string {
+	const url = new URL(ensureUrlScheme(target));
+	if (url.port === "443") url.protocol = "https:";
+	return url.toString();
+}
+
 /** Checks whether `rawUrl` parses cleanly as an `http:` or `https:` URL. */
 export function isHttpUrl(rawUrl: string): boolean {
 	try {

@@ -16,6 +16,9 @@ import {
 	buildAttackSurfaceGraph,
 } from "@/graph/index.ts";
 import {
+	toTargetBaseUrl,
+} from "@/utils/index.ts";
+import {
 	assertInScope,
 	ScopeViolationError,
 } from "@/verifier/index.ts";
@@ -53,14 +56,19 @@ describe("CLI config builders", () => {
 		expect(strict.scope.relaxPolicy).toBeUndefined();
 	});
 
-	it("builds ScanConfig that passes assertInScope for protocol-less IP and IP:port targets", () => {
+	it("builds protocol-less ScanConfig targets that still resolve to in-scope base URLs", () => {
 		const ipConfig = buildScanConfig(parseCliArgs(["scan", "--target", "127.0.0.1:8080"]), {});
-		expect(ipConfig.target).toBe("http://127.0.0.1:8080");
-		expect(assertInScope(ipConfig.target, ipConfig.scope).toString()).toBe("http://127.0.0.1:8080/");
+		expect(ipConfig.target).toBe("127.0.0.1:8080");
+		expect(assertInScope(toTargetBaseUrl(ipConfig.target), ipConfig.scope).toString()).toBe("http://127.0.0.1:8080/");
 
 		const bareIpConfig = buildScanConfig(parseCliArgs(["scan", "--target", "127.0.0.1"]), {});
-		expect(bareIpConfig.target).toBe("http://127.0.0.1");
-		expect(assertInScope(bareIpConfig.target, bareIpConfig.scope).hostname).toBe("127.0.0.1");
+		expect(bareIpConfig.target).toBe("127.0.0.1");
+		expect(assertInScope(toTargetBaseUrl(bareIpConfig.target), bareIpConfig.scope).hostname).toBe("127.0.0.1");
+
+		// An explicit scheme is dropped but encoded as its default port; the base URL re-infers https from :443.
+		expect(normalizeTargetInput("https://example.com").target).toBe("example.com:443");
+		expect(toTargetBaseUrl("example.com:443")).toBe("https://example.com/");
+		expect(normalizeTargetInput("http://example.com:8080").target).toBe("example.com:8080");
 
 		const normalizedCidr = normalizeTargetInput("192.168.56.114/24");
 		expect(normalizedCidr.kind).toBe("cidr");
@@ -69,7 +77,7 @@ describe("CLI config builders", () => {
 		const normalizedPathUrl = normalizeTargetInput("192.168.56.114/secret");
 		expect(normalizedPathUrl).toEqual({
 			kind: "url",
-			target: "http://192.168.56.114/secret",
+			target: "192.168.56.114/secret",
 			rawTarget: "192.168.56.114/secret",
 		});
 

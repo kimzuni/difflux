@@ -28,6 +28,7 @@ import {
 	runSubprocess,
 	shouldUseColor,
 	type SubprocessRunner,
+	toTargetBaseUrl,
 	withCommandLogging,
 } from "@/utils/index.ts";
 import {
@@ -170,7 +171,7 @@ async function runGraphVerifyPipeline(
 ): Promise<VerifyPipelineResult> {
 	const rawCidr = config.targetCidr ?? (isCidrTargetInput(config.target) ? config.target : undefined);
 	if (rawCidr) assertValidScanCidr(rawCidr);
-	else assertInScope(config.target, config.scope);
+	else assertInScope(toTargetBaseUrl(config.target), config.scope);
 
 	const mode = config.noAi || !config.llm ? "deterministic" : "ai-hybrid";
 	const collector = new MetricsCollector(config.target, mode, config.scope.relaxPolicy === true);
@@ -225,8 +226,8 @@ export async function runVerifyPipeline(
 		return runGraphVerifyPipeline(config, deps.preloadedGraph, deps, log);
 	}
 
-	const targetUrl = assertInScope(config.target, config.scope);
-	const graph = buildAttackSurfaceGraph({ target: targetUrl.toString(), endpoints: [buildSeedEndpoint(targetUrl.toString())] });
+	const targetUrl = assertInScope(toTargetBaseUrl(config.target), config.scope);
+	const graph = buildAttackSurfaceGraph({ target: config.target, endpoints: [buildSeedEndpoint(targetUrl.toString())] });
 
 	if (templatePath?.trim()) {
 		deps.onStageStart?.("Verify");

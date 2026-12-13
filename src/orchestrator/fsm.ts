@@ -24,6 +24,7 @@ import {
 	createDebugLogger,
 	runSubprocess,
 	shouldUseColor,
+	toTargetBaseUrl,
 	withCommandLogging,
 } from "@/utils/index.ts";
 import {
@@ -97,8 +98,8 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 	const parsedCidr = rawCidr ? assertValidScanCidr(rawCidr) : undefined;
 	const targetCidr = parsedCidr?.cidr;
 	const isSubnetRange = Boolean(parsedCidr && parsedCidr.prefix < 32);
-	const targetUrl = targetCidr ? undefined : assertInScope(config.target, config.scope);
-	const displayTarget = targetCidr ?? targetUrl!.toString();
+	const targetUrl = targetCidr ? undefined : assertInScope(toTargetBaseUrl(config.target), config.scope);
+	const displayTarget = targetCidr ?? config.target;
 	const mode = config.noAi || !config.llm ? "deterministic" : "ai-hybrid";
 	const scannerTimeoutMs = config.scannerTimeoutMs ?? DEFAULT_SCANNER_TIMEOUT_MS;
 	const log = deps.debugLog ?? createDebugLogger(config.outputMode === "verbose", console.error, shouldUseColor({ noColor: config.noColor }));
