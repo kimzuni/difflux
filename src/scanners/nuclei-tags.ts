@@ -19,6 +19,12 @@ export const DEFAULT_MAX_DAST_URLS = 20;
 /** Default cap on HTTP(S) app-root target URLs (root + 1st-level sub-app roots) passed to `runNucleiScan`. */
 export const DEFAULT_MAX_NUCLEI_HTTP_URLS = 5;
 
+/**
+ * Nuclei tags for non-destructive default/weak credential templates, routed only under `--no-probe-policy`
+ * (lab use). Both spellings are passed since templates match on `default-login`; unmatched tags are harmless.
+ */
+export const DEFAULT_LOGIN_NUCLEI_TAGS = ["default-login", "default-logins"];
+
 const NON_APP_ROOT_SEGMENTS = new Set(["docs", "doc", "examples", "example", "assets", "static", "images", "img", "css", "js", "fonts", "media"]);
 
 

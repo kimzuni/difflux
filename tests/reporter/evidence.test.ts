@@ -93,6 +93,7 @@ describe("renderFindingEvidenceSection", () => {
 				probeRequest: { method: "POST", url: "http://app.local:8080/login", headers: {}, body: "user=guest&q=dfx<b>1</b>" },
 				probeResponse: { status: 200, bodyLength: 110, latencyMs: 11, structureHash: "h2", headers: {} },
 				diff: { statusDelta: 0, lengthDelta: 10, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: true, unencodedReflection: true, matchedIndicators: ["dfx<b>1</b>"] },
+				curlCommand: "curl -sS -i -X POST 'http://app.local:8080/login' --data-raw 'user=guest&q=dfx<b>1</b>'",
 			},
 		});
 		expect(renderFindingEvidenceSection(finding).join("\n")).toContain("| Request Body | `user=guest&q=baseline` | `user=guest&q=dfx<b>1</b>` | — |");
@@ -103,6 +104,7 @@ describe("renderFindingEvidenceSection", () => {
 				probeRequest: { method: "GET", url: "http://app.local:8080/search?q=dfx", headers: {} },
 				probeResponse: { status: 200, bodyLength: 104, latencyMs: 10, structureHash: "h1", headers: {} },
 				diff: { statusDelta: 0, lengthDelta: 4, latencyDeltaMs: 0, structureHashChanged: false, reflectionMatched: false, unencodedReflection: false, matchedIndicators: [] },
+				curlCommand: "curl -sS -i 'http://app.local:8080/search?q=dfx'",
 			},
 		})).join("\n");
 		expect(getOnly).not.toContain("| Request Body |");

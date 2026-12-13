@@ -139,4 +139,28 @@ describe("Scan stage nuclei item cache", () => {
 			await rm(dir, { recursive: true, force: true });
 		}
 	});
+
+	it("routes nuclei default-login tags only when probe policy is relaxed (--no-probe-policy)", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "difflux-default-login-"));
+		const run = async (relaxPolicy: boolean): Promise<string[][]> => {
+			const commands: string[][] = [];
+			const runCmd = (cmd: string[]) => {
+				commands.push(cmd);
+				return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+			};
+			const config = { ...makeConfig(dir), cache: undefined, scope: { ...makeConfig(dir).scope, relaxPolicy } };
+			await runScanStage(GRAPH, { config, targetUrl: new URL("http://app.local/"), scannerTimeoutMs: 1_000, runCmd, log: () => undefined, warnings: [] });
+			return commands.filter((cmd) => cmd[0] === "nuclei" && !cmd.includes("-ut") && !cmd.includes("-dast"));
+		};
+		try {
+			const relaxedTags = (await run(true)).flatMap((cmd) => cmd[cmd.indexOf("-tags") + 1]?.split(",") ?? []);
+			expect(relaxedTags).toContain("default-login");
+			expect(relaxedTags).toContain("default-logins");
+			const defaultTags = (await run(false)).flatMap((cmd) => cmd[cmd.indexOf("-tags") + 1]?.split(",") ?? []);
+			expect(defaultTags).not.toContain("default-login");
+			expect(defaultTags).not.toContain("default-logins");
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
 });

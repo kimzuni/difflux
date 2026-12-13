@@ -6,6 +6,7 @@ import {
 	buildNonHttpTargetPlans,
 	buildNucleiHttpTargets,
 	buildParameterizedDastUrls,
+	DEFAULT_LOGIN_NUCLEI_TAGS,
 	extractServiceMetadataFindings,
 	type NucleiScanResult,
 	resolveNucleiTags,
@@ -121,14 +122,17 @@ export async function runScanStage(graph: AttackSurfaceGraph, ctx: ScanStageCont
 	const headerKey = { headers: config.headers, cookies: [...config.cookies].sort() };
 	const baseHttpTargets = ctx.targetUrl ? [ctx.targetUrl.toString()] : discoverHttpBaseUrls(undefined, graph.services, config.scope);
 
+	const extraHttpTags = config.scope.relaxPolicy ? DEFAULT_LOGIN_NUCLEI_TAGS : [];
 	const httpTargets = buildNucleiHttpTargets(baseHttpTargets, graph.endpoints, undefined, config.scope);
-	const tags = resolveNucleiTags(graph.technologies, graph.services, []);
+	const tags = resolveNucleiTags(graph.technologies, graph.services, extraHttpTags);
 	const httpItems = httpTargets.map((target) => ({ target, key: { kind: "http", target, tags, ...headerKey } }));
 	if (httpItems.length === 0) log("Scan", "skipped nuclei HTTP scan (0 HTTP targets)");
+	else if (extraHttpTags.length > 0) log("Scan", "default-login templates enabled (--no-probe-policy)");
 	const http = await runCachedNucleiItems(cache, "HTTP", httpItems, (missed) => runNucleiScan(missed.map((m) => m.target), {
 		timeoutMs: scannerTimeoutMs,
 		technologies: graph.technologies,
 		services: graph.services,
+		tags: extraHttpTags,
 		headers: config.headers,
 		cookies: config.cookies,
 		runCmd,
