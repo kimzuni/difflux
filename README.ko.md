@@ -173,8 +173,8 @@ bun run dev report --diff <이전-run-id>
 | `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`                   |
 | `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`                   |
 | `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                                  | `5`                    |
-| `--timeout <ms>`         | HTTP 요청 타임아웃 (ms)                                   | `10000`                |
-| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)                    | `120000`               |
+| `--http-timeout <ms>`    | HTTP 요청 타임아웃 (ms)                                   | `10000`                |
+| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)                    | `none`                 |
 | `--llm-timeout <ms>`     | LLM API 요청 타임아웃 (ms)                                | `120000`               |
 | `-v, --verbose`          | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력 | `false`                |
 | `-q, --quiet`            | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력         | `false`                |
@@ -200,8 +200,8 @@ bun run dev report --diff <이전-run-id>
 | `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`                  |
 | `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`                  |
 | `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                                  | `5`                   |
-| `--timeout <ms>`         | HTTP 요청 타임아웃 (ms)                                   | `10000`               |
-| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)                    | `120000`              |
+| `--http-timeout <ms>`    | HTTP 요청 타임아웃 (ms)                                   | `10000`               |
+| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)                    | `none`                |
 | `--llm-timeout <ms>`     | LLM API 요청 타임아웃 (ms)                                | `120000`              |
 | `-v, --verbose`          | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력 | `false`               |
 | `-q, --quiet`            | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력         | `false`               |
@@ -221,15 +221,15 @@ bun run dev report --diff <이전-run-id>
 
 #### `doctor`
 
-| 옵션             | 설명               | 기본값  |
-| ---------------- | ------------------ | ------- |
-| `--timeout <ms>` | 점검 타임아웃 (ms) | `10000` |
+| 옵션                  | 설명               | 기본값  |
+| --------------------- | ------------------ | ------- |
+| `--http-timeout <ms>` | 점검 타임아웃 (ms) | `10000` |
 
 #### `models`
 
-| 옵션             | 설명               | 기본값  |
-| ---------------- | ------------------ | ------- |
-| `--timeout <ms>` | 요청 타임아웃 (ms) | `10000` |
+| 옵션                  | 설명               | 기본값  |
+| --------------------- | ------------------ | ------- |
+| `--http-timeout <ms>` | 요청 타임아웃 (ms) | `10000` |
 
 ## Docker
 

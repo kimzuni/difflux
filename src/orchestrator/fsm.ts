@@ -63,10 +63,6 @@ import {
 
 
 
-const DEFAULT_SCANNER_TIMEOUT_MS = 120_000;
-
-
-
 /** Optional dependency overrides for testing or extending the FSM pipeline. */
 export interface OrchestratorDependencies extends ReconDependencies {
 	fetchFn?: FetchLike;
@@ -101,7 +97,7 @@ export async function runScanPipeline(_config: ScanConfig, deps: OrchestratorDep
 	const targetUrl = targetCidr ? undefined : assertInScope(toTargetBaseUrl(config.target), config.scope);
 	const displayTarget = targetCidr ?? config.target;
 	const mode = config.noAi || !config.llm ? "deterministic" : "ai-hybrid";
-	const scannerTimeoutMs = config.scannerTimeoutMs ?? DEFAULT_SCANNER_TIMEOUT_MS;
+	const scannerTimeoutMs = config.scannerTimeoutMs;
 	const log = deps.debugLog ?? createDebugLogger(config.outputMode === "verbose", console.error, shouldUseColor({ noColor: config.noColor }));
 	const collector = new MetricsCollector(config.target, mode, config.scope.relaxPolicy === true);
 	const warnings: string[] = [];

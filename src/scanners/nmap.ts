@@ -22,7 +22,7 @@ import {
 
 /** Options controlling `runNmapScan` execution and test mocking. */
 export interface NmapScanOptions {
-	/** Subprocess timeout in milliseconds (default: `60000`). */
+	/** Subprocess timeout in milliseconds; omit to run without a timeout. */
 	timeoutMs?: number;
 	/** Optional port specification passed to nmap `-p` (e.g., `"80,443,8080"` or `"-"`). */
 	ports?: string;
@@ -175,7 +175,7 @@ export async function runNmapScan(
 	targetHost: string,
 	options: NmapScanOptions = {},
 ): Promise<NmapScanResult> {
-	const timeoutMs = options.timeoutMs ?? 60_000;
+	const timeoutMs = options.timeoutMs;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const safeScripts = resolveSafeNmapScripts(options.scripts);
 	const args = ["nmap", "-sV", "-Pn", "--open", "-oX", "-"];

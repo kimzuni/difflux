@@ -36,9 +36,6 @@ export const DEFAULT_CONCURRENCY = 5;
 /** Default timeout in milliseconds for outbound HTTP probes. */
 export const DEFAULT_TIMEOUT_MS = 10_000;
 
-/** Default timeout in milliseconds for external scanner subprocesses (`nmap`, `ffuf`, `katana`, `nuclei`). */
-export const DEFAULT_SCANNER_TIMEOUT_MS = 120_000;
-
 /** Default timeout in milliseconds for LLM `/v1/chat/completions` requests. */
 export const DEFAULT_LLM_TIMEOUT_MS = 120_000;
 
@@ -71,8 +68,8 @@ export interface ParsedCliOptions {
 	concurrency: number;
 	/** Timeout in milliseconds for outbound HTTP probes. */
 	timeoutMs: number;
-	/** Timeout in milliseconds for external scanner subprocesses. */
-	scannerTimeoutMs: number;
+	/** Timeout in milliseconds for external scanner subprocesses; `undefined` runs them without a timeout. */
+	scannerTimeoutMs?: number;
 	/** Timeout in milliseconds for LLM `/v1/chat/completions` requests. */
 	llmTimeoutMs: number;
 	outputMode: OutputMode;
@@ -101,7 +98,7 @@ export interface SharedFlagValues {
 	cookie?: string[];
 	header?: Record<string, string>;
 	concurrency?: number;
-	timeout?: number;
+	httpTimeout?: number;
 	scannerTimeout?: number;
 	llmTimeout?: number;
 	verbose?: boolean;
@@ -144,7 +141,6 @@ export function createDefaultOptions(command: CliCommand): ParsedCliOptions {
 		headers: {},
 		concurrency: DEFAULT_CONCURRENCY,
 		timeoutMs: DEFAULT_TIMEOUT_MS,
-		scannerTimeoutMs: DEFAULT_SCANNER_TIMEOUT_MS,
 		llmTimeoutMs: DEFAULT_LLM_TIMEOUT_MS,
 		outputMode: "default",
 		noColor: false,

@@ -24,6 +24,13 @@ describe("subprocess runner", () => {
 		const res = await runSubprocess(["sleep", "5"], 40);
 		expect(res.timedOut).toBe(true);
 	});
+
+	it("runs without a timeout when timeoutMs is omitted", async () => {
+		const res = await runSubprocess(["echo", "no-timeout"]);
+		expect(res.exitCode).toBe(0);
+		expect(res.timedOut).toBe(false);
+		expect(res.stdout.trim()).toBe("no-timeout");
+	});
 });
 
 describe("evaluateSubprocessResult", () => {

@@ -70,7 +70,7 @@ export interface FfufScanOptions {
 	maxTimeSec?: number;
 	/** File extensions passed to `ffuf -e` (defaults to `DEFAULT_FFUF_EXTENSIONS`; pass `[]` to omit). */
 	extensions?: readonly string[];
-	/** Subprocess hard timeout in milliseconds (default: `(maxTimeSec + 15) * 1000`). */
+	/** Subprocess hard timeout in milliseconds; omit to run without a timeout. */
 	timeoutMs?: number;
 	/** Custom HTTP headers forwarded via `-H`. */
 	headers?: Record<string, string>;
@@ -207,8 +207,7 @@ export async function runFfufScan(
 ): Promise<FfufScanResult> {
 	const whichFn = options.whichFn ?? Bun.which.bind(Bun);
 	const runCmd = options.runCmd ?? runSubprocess;
-	const maxTimeSec = options.maxTimeSec ?? DEFAULT_FFUF_MAX_TIME_SEC;
-	const timeoutMs = options.timeoutMs ?? (maxTimeSec + 15) * 1_000;
+	const timeoutMs = options.timeoutMs;
 
 	if (options.wordlistPath?.trim()) {
 		await ensureWordlistFile({

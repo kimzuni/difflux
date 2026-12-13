@@ -31,7 +31,7 @@ const discoveryXmlParser = new XMLParser({
 
 /** Options controlling `discoverAliveHosts` execution and test mocking. */
 export interface HostDiscoveryOptions {
-	/** Subprocess timeout in milliseconds (default: `60000`). */
+	/** Subprocess timeout in milliseconds; omit to run without a timeout. */
 	timeoutMs?: number;
 	/** Optional set of local interface IPs to exclude from discovered hosts (defaults to `getLocalInterfaceIps()`). */
 	localIps?: ReadonlySet<string>;
@@ -121,7 +121,7 @@ export async function discoverAliveHosts(
 	options: HostDiscoveryOptions = {},
 ): Promise<HostDiscoveryResult> {
 	const validated = assertValidScanCidr(cidr);
-	const timeoutMs = options.timeoutMs ?? 60_000;
+	const timeoutMs = options.timeoutMs;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const localIps = options.localIps ?? getLocalInterfaceIps();
 	const args = ["nmap", "-sn", "-oX", "-", validated.cidr];

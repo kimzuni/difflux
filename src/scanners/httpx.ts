@@ -22,8 +22,6 @@ import {
 
 
 
-const DEFAULT_HTTPX_TIMEOUT_MS = 60_000;
-
 const HttpxLineSchema = z.object({
 	url: z.string().optional(),
 	input: z.string().optional(),
@@ -50,7 +48,7 @@ export interface HttpxProbeResult {
 export interface HttpxScanOptions {
 	/** Optional `TargetScope` enforced on every target URL before invoking `httpx`. */
 	scope?: TargetScope;
-	/** Subprocess timeout in milliseconds (default: `60000`). */
+	/** Subprocess timeout in milliseconds; omit to run without a timeout. */
 	timeoutMs?: number;
 	headers?: Record<string, string>;
 	cookies?: string[];
@@ -157,7 +155,7 @@ export async function runHttpxScan(
 		};
 	}
 
-	const timeoutMs = options.timeoutMs ?? DEFAULT_HTTPX_TIMEOUT_MS;
+	const timeoutMs = options.timeoutMs;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const args = buildHttpxArgs(scopedUrls, options);
 

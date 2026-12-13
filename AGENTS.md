@@ -61,7 +61,7 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── helpers.ts        # Shared error, string/slug, shell-quoting, snippet, header & CLI-flag helpers
 │   │   ├── item-cache.ts     # Hash-named per-target cache dirs (`meta.json`, namespaces), item-level TTL store & pruner
 │   │   ├── json.ts           # Markdown fence stripper, JSONL & LLM JSON parsers
-│   │   └── spawn.ts          # Timeout-bounded Bun.spawn runner, verbose command logger & warning evaluator
+│   │   └── spawn.ts          # Optional-timeout Bun.spawn runner, verbose command logger & warning evaluator
 │   ├── orchestrator/         # FSM pipeline & scan metrics collector + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting orchestrator modules
 │   │   ├── cache.ts          # Run-level Recon cache (`<target hash>/recon/<options hash>.json`, prune, replay)
@@ -324,7 +324,7 @@ export function runScan(options: ScanOptions): void {
 
 - Always pass arguments as string arrays to `Bun.spawn([...])`—never interpolate user input into shell strings (`sh -c`) to prevent command injection.
 - Every outbound HTTP request in `verifier/` MUST pass through `assertInScope(targetUrl, allowedScope)` before calling `fetch`.
-- Enforce timeouts and max concurrency limits on all `fetch` and `Bun.spawn` calls.
+- Enforce max concurrency limits on all `fetch` and `Bun.spawn` calls. Outbound external requests (`fetch` for LLM and HTTP probes) always carry a timeout; external tool subprocesses (`Bun.spawn` for `nmap`, `ffuf`, `katana`, `nuclei`, `httpx`) apply a timeout only when one is explicitly passed (`--scanner-timeout`) and otherwise run to completion.
 
 ### Error Handling
 

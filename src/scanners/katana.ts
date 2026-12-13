@@ -18,7 +18,7 @@ import {
 
 /** Options controlling `runKatanaScan` execution and test mocking. */
 export interface KatanaScanOptions {
-	/** Subprocess timeout in milliseconds (default: `60000`). */
+	/** Subprocess timeout in milliseconds; omit to run without a timeout. */
 	timeoutMs?: number;
 	/** Optional crawl depth passed to katana `-d`. */
 	depth?: number;
@@ -187,7 +187,7 @@ export async function runKatanaScan(
 		return { endpoints: [], warnings: [] };
 	}
 
-	const timeoutMs = options.timeoutMs ?? 60_000;
+	const timeoutMs = options.timeoutMs;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const args = ["katana", "-jsonl", "-silent"];
 	for (const seed of seeds) {

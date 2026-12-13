@@ -21,7 +21,6 @@ import {
 	DEFAULT_CONCURRENCY,
 	DEFAULT_LLM_TIMEOUT_MS,
 	DEFAULT_OUTPUT_DIR,
-	DEFAULT_SCANNER_TIMEOUT_MS,
 	DEFAULT_TIMEOUT_MS,
 	DEFAULT_TOP_PORTS,
 	DIFFLUX_VERSION,
@@ -58,8 +57,8 @@ function attachRequestOptions(cmd: Command): Command {
 		.option("--cookie <name=value>", "Cookie to include in requests (repeatable)", collectCookies, [])
 		.option("--header <Key: Value>", "Custom HTTP header to include in requests (repeatable)", collectHeaders, {})
 		.option("--concurrency <n>", "Max concurrent requests", parsePositiveInt, DEFAULT_CONCURRENCY)
-		.option("--timeout <ms>", "HTTP request timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS)
-		.option("--scanner-timeout <ms>", "External scanner subprocess timeout in ms", parsePositiveInt, DEFAULT_SCANNER_TIMEOUT_MS)
+		.option("--http-timeout <ms>", "HTTP request timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS)
+		.option("--scanner-timeout <ms>", "External scanner subprocess timeout in ms (default: no timeout)", parsePositiveInt)
 		.option("-v, --verbose", "Print detailed [debug][Stage] logs and final tree summary")
 		.option("-q, --quiet", "Suppress progress and tree output; emit only warnings/errors and [DONE]")
 		.option("--no-color", "Disable ANSI color output")
@@ -95,8 +94,8 @@ function buildProgram(
 			cookies: opts.cookie ?? [],
 			headers: opts.header ?? {},
 			concurrency: opts.concurrency ?? DEFAULT_CONCURRENCY,
-			timeoutMs: opts.timeout ?? DEFAULT_TIMEOUT_MS,
-			scannerTimeoutMs: opts.scannerTimeout ?? DEFAULT_SCANNER_TIMEOUT_MS,
+			timeoutMs: opts.httpTimeout ?? DEFAULT_TIMEOUT_MS,
+			scannerTimeoutMs: opts.scannerTimeout,
 			llmTimeoutMs: opts.llmTimeout ?? DEFAULT_LLM_TIMEOUT_MS,
 			outputMode: resolveOutputMode(opts),
 			noColor: opts.color === false,
@@ -178,7 +177,7 @@ function buildProgram(
 	program
 		.command("doctor")
 		.description("Check local scanner binaries (nmap, ffuf, katana, nuclei) and LLM endpoint connectivity")
-		.option("--timeout <ms>", "Check timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS)
+		.option("--http-timeout <ms>", "Check timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS)
 		.action((opts: SharedFlagValues) => {
 			onParsed?.(toOptions("doctor", opts));
 		});
@@ -186,7 +185,7 @@ function buildProgram(
 	program
 		.command("models")
 		.description("List available models from the configured LLM endpoint")
-		.option("--timeout <ms>", "Request timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS)
+		.option("--http-timeout <ms>", "Request timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS)
 		.action((opts: SharedFlagValues) => {
 			onParsed?.(toOptions("models", opts));
 		});

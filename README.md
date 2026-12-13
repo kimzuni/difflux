@@ -176,8 +176,8 @@ bun run dev report --diff <prev-run-id>
 | `--cookie <k=v>`         | Cookie header entry (repeatable)                                   | `[]`                   |
 | `--header <Key: Val>`    | Custom HTTP header (repeatable)                                    | `{}`                   |
 | `--concurrency <n>`      | Max concurrent outbound HTTP probes                                | `5`                    |
-| `--timeout <ms>`         | HTTP request timeout in ms                                         | `10000`                |
-| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms                          | `120000`               |
+| `--http-timeout <ms>`    | HTTP request timeout in ms                                         | `10000`                |
+| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms                          | `none`                 |
 | `--llm-timeout <ms>`     | LLM API request timeout in ms                                      | `120000`               |
 | `-v, --verbose`          | Print `[debug][Stage]` logs to stderr and final tree summary       | `false`                |
 | `-q, --quiet`            | Suppress progress and tree; emit only warnings/errors and `[DONE]` | `false`                |
@@ -204,8 +204,8 @@ bun run dev report --diff <prev-run-id>
 | `--cookie <k=v>`         | Cookie header entry (repeatable)                                   | `[]`                  |
 | `--header <Key: Val>`    | Custom HTTP header (repeatable)                                    | `{}`                  |
 | `--concurrency <n>`      | Max concurrent outbound HTTP probes                                | `5`                   |
-| `--timeout <ms>`         | HTTP request timeout in ms                                         | `10000`               |
-| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms                          | `120000`              |
+| `--http-timeout <ms>`    | HTTP request timeout in ms                                         | `10000`               |
+| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms                          | `none`                |
 | `--llm-timeout <ms>`     | LLM API request timeout in ms                                      | `120000`              |
 | `-v, --verbose`          | Print `[debug][Stage]` logs to stderr and final tree summary       | `false`               |
 | `-q, --quiet`            | Suppress progress and tree; emit only warnings/errors and `[DONE]` | `false`               |
@@ -225,15 +225,15 @@ bun run dev report --diff <prev-run-id>
 
 #### `doctor`
 
-| Flag             | Description         | Default |
-| ---------------- | ------------------- | ------- |
-| `--timeout <ms>` | Check timeout in ms | `10000` |
+| Flag                  | Description         | Default |
+| --------------------- | ------------------- | ------- |
+| `--http-timeout <ms>` | Check timeout in ms | `10000` |
 
 #### `models`
 
-| Flag             | Description           | Default |
-| ---------------- | --------------------- | ------- |
-| `--timeout <ms>` | Request timeout in ms | `10000` |
+| Flag                  | Description           | Default |
+| --------------------- | --------------------- | ------- |
+| `--http-timeout <ms>` | Request timeout in ms | `10000` |
 
 ## Docker
 

@@ -46,7 +46,7 @@ export interface ScanStageContext {
 	config: ScanConfig;
 	/** Single URL target; `undefined` for CIDR scans. */
 	targetUrl?: URL;
-	scannerTimeoutMs: number;
+	scannerTimeoutMs?: number;
 	runCmd: SubprocessRunner;
 	log: DebugLogger;
 	warnings: string[];

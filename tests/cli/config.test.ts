@@ -100,7 +100,8 @@ describe("CLI config builders", () => {
 		expect(config.noColor).toBe(true);
 		expect(config.scope.allowedHosts).toEqual(["localhost"]);
 		expect(config.scope.allowedPorts).toEqual([8080]);
-		expect(config.scannerTimeoutMs).toBe(120000);
+		expect(config.scannerTimeoutMs).toBeUndefined();
+		expect(buildScanConfig(parseCliArgs(["scan", "--target", "http://localhost:8080", "--scanner-timeout", "5000"]), {}).scannerTimeoutMs).toBe(5000);
 		expect(config.llmTimeoutMs).toBe(120000);
 		expect(config.nmap).toEqual({ mode: "top-ports", topPorts: 1000 });
 		expect(config.llm).toBeUndefined();

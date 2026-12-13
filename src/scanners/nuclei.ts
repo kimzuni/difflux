@@ -44,7 +44,7 @@ export type NucleiLog = (message: string, durationMs?: number) => void;
 
 /** Shared subprocess and template directory options for Nuclei runners. */
 export interface NucleiBaseOptions {
-	/** Subprocess timeout in milliseconds (default: `120000`). */
+	/** Subprocess timeout in milliseconds; omit to run without a timeout. */
 	timeoutMs?: number;
 	/** Directory checked for cached Nuclei templates before running `nuclei -ut` (default: `~/nuclei-templates`). */
 	templatesDir?: string;
@@ -94,7 +94,7 @@ async function readTemplateDirEntries(dir: string): Promise<Set<string>> {
 
 async function ensureNucleiTemplates(
 	templatesDir: string,
-	timeoutMs: number,
+	timeoutMs: number | undefined,
 	runCmd: SubprocessRunner,
 	log: NucleiLog = () => undefined,
 ): Promise<string[]> {
@@ -121,7 +121,7 @@ async function executeNucleiCommand(
 	label: string,
 	tags: string[],
 	bootstrapWarnings: string[],
-	timeoutMs: number,
+	timeoutMs: number | undefined,
 	runCmd: SubprocessRunner,
 	report: { kind: string; target: string; log?: NucleiLog },
 ): Promise<NucleiScanResult> {
@@ -146,7 +146,7 @@ export async function runNucleiScan(targetUrl: string | string[], options: Nucle
 	const tags = resolveNucleiTags(options.technologies ?? [], options.services ?? [], options.tags ?? []);
 	if (targets.length === 0) return { findings: [], tags, warnings: [] };
 
-	const timeoutMs = options.timeoutMs ?? 120_000;
+	const timeoutMs = options.timeoutMs;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const templatesDir = options.templatesDir ?? join(homedir(), "nuclei-templates");
 	const bootstrapWarnings = options.templatePath?.trim() ? [] : await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd, options.log);
@@ -173,7 +173,7 @@ export async function runNucleiNetworkScan(services: ServiceNode[], options: Nuc
 		return { findings: [], tags, warnings: [] };
 	}
 
-	const timeoutMs = options.timeoutMs ?? 120_000;
+	const timeoutMs = options.timeoutMs;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const templatesDir = options.templatesDir ?? join(homedir(), "nuclei-templates");
 	const bootstrapWarnings = await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd, options.log);
@@ -209,7 +209,7 @@ export async function runNucleiDastUrls(targets: string[], options: NucleiDastSc
 		return { findings: [], tags, warnings: [] };
 	}
 
-	const timeoutMs = options.timeoutMs ?? 120_000;
+	const timeoutMs = options.timeoutMs;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const templatesDir = options.templatesDir ?? join(homedir(), "nuclei-templates");
 	const bootstrapWarnings = await ensureNucleiTemplates(templatesDir, timeoutMs, runCmd, options.log);

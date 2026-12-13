@@ -84,7 +84,7 @@ async function pruneExpiredCache(config: ScanConfig, log: DebugLogger): Promise<
 	if (removed > 0) log("Recon", `Recon cache pruned ${removed} expired or invalid file(s) in ${config.cache.dir}`);
 }
 
-function runReconNmap(targetHost: string, config: ScanConfig, scannerTimeoutMs: number, deps: ReconDependencies, log: DebugLogger) {
+function runReconNmap(targetHost: string, config: ScanConfig, scannerTimeoutMs: number | undefined, deps: ReconDependencies, log: DebugLogger) {
 	const nmap = config.nmap;
 	if (nmap?.mode === "skip") {
 		log("Recon", `skipped nmap for ${targetHost} (--skip-nmap)`);
@@ -98,7 +98,7 @@ function runReconNmap(targetHost: string, config: ScanConfig, scannerTimeoutMs: 
 async function runWebDiscoveryForUrls(
 	httpBaseUrls: string[],
 	config: ScanConfig,
-	scannerTimeoutMs: number,
+	scannerTimeoutMs: number | undefined,
 	deps: ReconDependencies,
 	log: DebugLogger,
 ): Promise<{ endpoints: EndpointNode[]; warnings: string[] }> {
@@ -152,7 +152,7 @@ async function runWebDiscoveryForUrls(
 }
 
 /** Executes the chained `nmap -> ffuf -> katana` recon stage for a single `targetUrl`. */
-export async function runReconStage(targetUrl: URL, config: ScanConfig, scannerTimeoutMs: number, rawDeps: ReconDependencies = {}): Promise<ReconStageResult> {
+export async function runReconStage(targetUrl: URL, config: ScanConfig, scannerTimeoutMs: number | undefined, rawDeps: ReconDependencies = {}): Promise<ReconStageResult> {
 	const log = resolveReconLogger(config, rawDeps);
 	const deps = withReconCommandLogging(rawDeps, log);
 	const startMs = performance.now();
@@ -170,7 +170,7 @@ export async function runReconStage(targetUrl: URL, config: ScanConfig, scannerT
 }
 
 /** Discovers alive hosts within `cidr` (`nmap -sn`), skips portless hosts, and runs `ffuf -> katana` on HTTP services. */
-export async function runCidrReconStage(cidr: string, config: ScanConfig, scannerTimeoutMs: number, rawDeps: ReconDependencies = {}): Promise<ReconStageResult> {
+export async function runCidrReconStage(cidr: string, config: ScanConfig, scannerTimeoutMs: number | undefined, rawDeps: ReconDependencies = {}): Promise<ReconStageResult> {
 	const log = resolveReconLogger(config, rawDeps);
 	const deps = withReconCommandLogging(rawDeps, log);
 	const warnings: string[] = [];

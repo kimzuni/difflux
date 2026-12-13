@@ -22,13 +22,9 @@ import {
 
 
 
-const DEFAULT_VALIDATE_TIMEOUT_MS = 15_000;
-
-
-
 /** Options for validating a Nuclei YAML template file via `nuclei -validate -t <path>`. */
 export interface ValidateTemplateOptions {
-	/** Subprocess timeout in milliseconds (default: `15000`). */
+	/** Subprocess timeout in milliseconds; omit to run without a timeout. */
 	timeoutMs?: number;
 	/** Optional subprocess runner override for deterministic unit tests. */
 	runCmd?: SubprocessRunner;
@@ -54,7 +50,7 @@ export async function validateNucleiTemplate(
 	filePath: string,
 	options: ValidateTemplateOptions = {},
 ): Promise<TemplateValidationResult> {
-	const timeoutMs = options.timeoutMs ?? DEFAULT_VALIDATE_TIMEOUT_MS;
+	const timeoutMs = options.timeoutMs;
 	const runCmd = options.runCmd ?? runSubprocess;
 	const args = ["nuclei", "-validate", "-duc", "-t", filePath];
 

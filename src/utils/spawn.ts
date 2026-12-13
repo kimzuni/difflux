@@ -14,16 +14,16 @@ export interface SubprocessResult {
 }
 
 /** Injectable subprocess runner signature for deterministic unit tests. */
-export type SubprocessRunner = (cmd: string[], timeoutMs: number) => Promise<SubprocessResult>;
+export type SubprocessRunner = (cmd: string[], timeoutMs?: number) => Promise<SubprocessResult>;
 
 
 
 /**
- * Executes an external binary using `Bun.spawn` with a hard timeout and no shell interpolation.
+ * Executes an external binary using `Bun.spawn` with no shell interpolation.
  * @param cmd Binary name and argument vector passed directly to `Bun.spawn`.
- * @param timeoutMs Maximum runtime in milliseconds before the process is killed.
+ * @param timeoutMs Maximum runtime in milliseconds before the process is killed; omit to run without a timeout.
  */
-export async function runSubprocess(cmd: string[], timeoutMs: number): Promise<SubprocessResult> {
+export async function runSubprocess(cmd: string[], timeoutMs?: number): Promise<SubprocessResult> {
 	const proc = Bun.spawn(cmd, {
 		stdin: "ignore",
 		stdout: "pipe",
@@ -31,10 +31,12 @@ export async function runSubprocess(cmd: string[], timeoutMs: number): Promise<S
 	});
 
 	let timedOut = false;
-	const timer = setTimeout(() => {
-		timedOut = true;
-		proc.kill();
-	}, timeoutMs);
+	const timer = timeoutMs === undefined
+		? undefined
+		: setTimeout(() => {
+				timedOut = true;
+				proc.kill();
+			}, timeoutMs);
 
 	try {
 		const [stdout, stderr, exitCode] = await Promise.all([
@@ -44,7 +46,7 @@ export async function runSubprocess(cmd: string[], timeoutMs: number): Promise<S
 		]);
 		return { exitCode, stdout, stderr, timedOut };
 	} finally {
-		clearTimeout(timer);
+		if (timer !== undefined) clearTimeout(timer);
 	}
 }
 
@@ -53,7 +55,7 @@ export function evaluateSubprocessResult(
 	toolName: string,
 	target: string,
 	res: SubprocessResult,
-	timeoutMs: number,
+	timeoutMs?: number,
 ): { warnings: string[]; hasUsableOutput: boolean } {
 	const warnings: string[] = [];
 	if (res.timedOut) {

@@ -231,7 +231,7 @@ export async function runVerifyPipeline(
 
 	if (templatePath?.trim()) {
 		deps.onStageStart?.("Verify");
-		const res = await runNucleiScan(targetUrl.toString(), { templatePath: templatePath.trim(), timeoutMs: config.scannerTimeoutMs ?? 120_000, headers: config.headers, cookies: config.cookies, runCmd: withCommandLogging(deps.runCmd ?? runSubprocess, log, "Verify"), log: log.bind(undefined, "Verify") });
+		const res = await runNucleiScan(targetUrl.toString(), { templatePath: templatePath.trim(), timeoutMs: config.scannerTimeoutMs, headers: config.headers, cookies: config.cookies, runCmd: withCommandLogging(deps.runCmd ?? runSubprocess, log, "Verify"), log: log.bind(undefined, "Verify") });
 		const filtered = await filterVerificationFindings(res.findings, { scope: config.scope, timeoutMs: config.timeoutMs, fetchFn: deps.fetchFn }, log.bind(undefined, "Verify"));
 		deps.onStageComplete?.("Verify", `findings=${res.findings.length}`);
 		return { graph, findings: filtered.findings, warnings: [...res.warnings, ...filtered.warnings] };

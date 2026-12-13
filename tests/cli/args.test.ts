@@ -31,7 +31,7 @@ describe("CLI argument parsing", () => {
 			"--header=X-Custom: value",
 			"--concurrency",
 			"8",
-			"--timeout",
+			"--http-timeout",
 			"15000",
 			"--scanner-timeout",
 			"180000",
@@ -164,11 +164,11 @@ describe("CLI argument parsing", () => {
 		const reportDiff = parseCliArgs(["report", "--diff", "run_1", "run_2"]);
 		expect(reportDiff.reportDiff).toEqual(["run_1", "run_2"]);
 
-		const doctorParsed = parseCliArgs(["doctor", "--timeout", "3000"]);
+		const doctorParsed = parseCliArgs(["doctor", "--http-timeout", "3000"]);
 		expect(doctorParsed.command).toBe("doctor");
 		expect(doctorParsed.timeoutMs).toBe(3000);
 
-		const modelsParsed = parseCliArgs(["models", "--timeout", "4000"]);
+		const modelsParsed = parseCliArgs(["models", "--http-timeout", "4000"]);
 		expect(modelsParsed.command).toBe("models");
 		expect(modelsParsed.timeoutMs).toBe(4000);
 
@@ -196,17 +196,17 @@ describe("CLI argument parsing", () => {
 
 		const doctorHelp = parseCliArgs(["help", "doctor"]);
 		expect(doctorHelp.command).toBe("help");
-		expect(doctorHelp.helpText).toContain("--timeout");
+		expect(doctorHelp.helpText).toContain("--http-timeout");
 		expect(doctorHelp.helpText).not.toContain("--no-ai");
 
 		const modelsHelp = parseCliArgs(["models", "--help"]);
 		expect(modelsHelp.command).toBe("help");
-		expect(modelsHelp.helpText).toContain("--timeout");
+		expect(modelsHelp.helpText).toContain("--http-timeout");
 
 		expect(parseCliArgs(["--version"]).command).toBe("version");
 		expect(getUsageText()).toContain("difflux");
 		expect(getUsageText("scan")).toContain("--full-ports");
-		expect(getUsageText("models")).toContain("--timeout");
+		expect(getUsageText("models")).toContain("--http-timeout");
 	});
 
 	it("throws on missing target, unknown flags, invalid numbers, or malformed headers", () => {
