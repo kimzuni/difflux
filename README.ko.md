@@ -2,29 +2,14 @@
 
 [English](./README.md) | **한국어**
 
-실제 HTTP Baseline 응답과 차분(Differential)을 비교해 오탐을 걸러내고, 확정된 취약점을 재사용 가능한
-[Nuclei](https://github.com/projectdiscovery/nuclei) v3 YAML 템플릿으로 컴파일하는 블랙박스 웹 보안 진단 CLI입니다.
-
-`difflux`는 `nmap`, `ffuf`, `katana`, `httpx`, `nuclei` 결과를 하나의 공격 표면 그래프로 정리한 뒤, 정상 응답과
-실제 프로브 응답의 차이를 확인해 확정된 건만 리포트와 Nuclei YAML 템플릿으로 남깁니다.
-
 > [!CAUTION]
-> 본인이 소유하거나 서면으로 사전 허가를 받은 대상에만 `difflux`를 실행하세요.
+> 본인 소유이거나 사전 허가를 받은 등 테스트 권한이 있는 대상에만 사용하세요.
+> 이에 대한 책임은 모두 사용자 본인에게 있습니다.
 
-## 빠른 시작
-
-```bash
-bun install
-bun run dev doctor
-bun run dev scan --target example.com --no-ai
-```
-
-단일 번들로 빌드해서 실행할 수도 있습니다.
-
-```bash
-bun run build
-bun dist/index.js scan --target example.com --no-ai
-```
+`difflux`는 블랙박스 기반 취약점 스캔 CLI 도구입니다.
+`nmap`, `ffuf`, `katana`, `httpx`, `nuclei`를 하나의 공격 표면 그래프로 합치고,
+모든 프로브를 기록된 HTTP 기준 응답과 비교해 오탐을 걸러내고, 확정된 결과를 재실행 가능한
+[Nuclei](https://github.com/projectdiscovery/nuclei) v3 템플릿으로 컴파일합니다.
 
 ## 동작 방식
 
@@ -58,267 +43,204 @@ flowchart TD
 	compile -.-> recheck
 ```
 
-1. **정찰 및 그래프 구성**: `nmap`(허용된 비파괴적 NSE 스크립트 및 `/24`–`/32` CIDR 호스트 탐색) 결과에 `ffuf`
-   숨은 경로 탐색과 `katana` 크롤링을 연계해 중복·정적 파일을 제거하고, `httpx -tech-detect` 기술 스택
-   핑거프린팅(미설치 시 자동 폴백)과 HTML 페이지 컨텍스트(`<title>`, `generator`, 폼)를 병합해 `graph.json`으로
-   저장합니다.
-2. **하이브리드 스캔 및 차분 HTTP 검증**: 기술 스택 기반 `nuclei (-tags)`, 비-HTTP `network/`·`ssl/` 스캔, 파라미터
-   엔드포인트 대상 `nuclei -dast`를 차분 HTTP 검증기와 병행합니다. 비인코딩 HTML 특수문자 반사, 접두사 기반 SSTI,
-   명시적 오류 지표, 응답 지연이 확인된 경우에만 보수적으로 `Confirmed`로 승격하며, 이스케이프/영숫자 반사나 오류
-   지표 없는 단순 `500` 전이는 `Suspected`로 분류합니다.
-3. **Nuclei YAML 컴파일**: 확정된 단일 요청이나 다단계 토큰·쿠키 체인을 `templates/difflux-*.yaml`로 저장하고,
-   `nuclei -validate -duc`로 문법까지 확인합니다.
-4. **코드 레벨 가드레일**: 모든 아웃바운드 요청과 리다이렉트는 `assertInScope`(호스트, 서브도메인, `/24`–`/32`
-   CIDR, 포트, IP 우회 차단), `assertNonDestructivePayload`, HTTP 전용 LLM 경계, 동시성 제한을 거칩니다.
+- **정찰 → 그래프** — `nmap` → `ffuf` → `katana`(선택적 `httpx` 핑거프린팅 포함)를
+  엔드포인트, 파라미터, 기술 스택으로 중복 제거한 `graph.json`으로 병합합니다.
+- **스캔 → 검증** — 기술 태그 `nuclei`와 차분 프로브를 결합하며,
+  측정 가능한 신호가 있을 때만 `Confirmed`로 승격하고 soft-404, 영향 없는 반사는 `False Positives`로 걸러냅니다.
+- **컴파일 → 리포트** — 확정된 결과를 `nuclei -validate`로 검증한 v3 템플릿으로 만들고,
+  재현 가능한 `curl` PoC와 기준 응답 대비 근거를 `report.md`에 담습니다.
+- **안전장치** — 엄격한 스코프 잠금, 비파괴 페이로드 필터, 엔드포인트별 요청 상한, 동시성 제한을
+  모두 코드로 강제합니다.
+
+선택적 **하이브리드 모드**는 OpenAI 호환 엔드포인트(로컬 Ollama 또는 클라우드)를 연결해 LLM이 앱 로직/IDOR/인증 우회 가설을 제안하게 합니다.
+만약 없을 경우 완전 결정론적 휴리스틱(`--no-ai`)으로 동작합니다.
+
+## 설치
+
+먼저 이 저장소를 다운로드합니다.
+
+### Docker
+
+```bash
+docker compose run --rm difflux --help
+```
+
+### with Bun
+
+이 경우에는 `nuclei` 등 `difflux`에서 사용되는 도구를 직접 설치해야 합니다.
+
+```bash
+bun install
+bun difflux doctor  # 스캐너 바이너리 + LLM 연결 확인
+bun difflux --help
+```
+
+### Binary Build with Bun
+
+바이너리로 직접 빌드하여 사용할 수 있습니다.
+`dist` 폴더 하위에 저장됩니다.
+
+```bash
+bun install
+bun run build:amd64
+bun run build:arm64
+```
 
 ## 사용법
 
-### 결정론적 모드 (`--no-ai`)
-
-LLM 없이 `nmap`, `ffuf`, `katana`, `httpx`, 기술 스택 기반 `nuclei`, 기본 차분 프로브만으로 실행합니다.
-
-```bash
-bun run dev scan --target example.com --no-ai
-```
-
-`nmap` 포트 스캔 없이 특정 포트 하나만 빠르게 점검할 때는 `--skip-nmap`을 함께 지정합니다.
-
-```bash
-bun run dev scan --target localhost:8080 --skip-nmap --no-ai
-```
-
-### 서브넷 스캔 (IPv4 CIDR `/24`–`/32`)
-
-인가된 `/24`–`/32` IPv4 CIDR을 지정하면 `nmap -sn`으로 활성 호스트를 먼저 탐색하고, 로컬 인터페이스 IP와 열린
-포트가 없는 호스트를 자동 제외한 뒤 통합 리포트와 호스트별 터미널 트리로 출력합니다.
-
-```bash
-bun run dev scan --target 192.168.56.0/24 --no-ai
-```
-
-기본 터미널 트리는 `Confirmed`·`Suspected` 결과가 있는 항목만 표시하며, 탐지된 모든 호스트·서비스·엔드포인트를
-보려면 `--show-all`을 함께 지정합니다.
-
-스캔 없이 활성 호스트만 확인하려면 `--ping-only`를 지정하세요. 호스트를 한 줄에 하나씩 출력하고 종료하므로, 원하는
-호스트를 골라 해당 대상으로 `scan`을 다시 실행할 수 있습니다.
-
-```bash
-bun run dev scan --target 192.168.56.0/24 --ping-only
-```
-
-### 하이브리드 모드 (Ollama / OpenAI 호환 API)
-
-OpenAI 호환 `/v1/chat/completions` 엔드포인트를 연결하면 다단계 인증·토큰 체이닝 가설까지 함께 검증합니다.
-
-```bash
-export LLM_BASE_URL="http://localhost:11434"
-export LLM_MODEL="qwen2.5:14b"
-export LLM_API_KEY="sk-..." # 로컬 Ollama 사용 시 생략 가능
-
-bun run dev scan --target example.com
-```
-
 > [!NOTE]
-> `LLM_BASE_URL`이 비어 있거나 연결에 실패해도 스캔을 멈추지 않고 `--no-ai` 모드로 자동 전환됩니다.
-
-### 패치 후 재검증 (`verify`) 및 정찰 결과(`graph.json`) 재사용
-
-컴파일된 템플릿으로 빠르게 재검증하거나, 저장된 `graph.json`을 불러와 `nmap`·`ffuf`·`katana`·`httpx` 단계를
-모두 생략하고(이미 핑거프린팅된 기술 스택·컨텍스트 재사용) 검증만 다시 실행할 수 있습니다.
+> 명령어는 편의를 위해 `difflux`로 작성합니다.
+> 사용법에 따라 적절하게 바꿔 사용하세요.
 
 ```bash
-# 로컬 Nuclei 템플릿 데이터베이스 수동 업데이트(nuclei -ut)
-bun run dev update --templates
+# 결정론적 스캔 (LLM 호출 없음)
+difflux scan --target example.com --no-ai
 
-# 재스캔: Recon/nuclei/프로브/LLM 결과를 캐시(<output>/cache, TTL 1시간)에서 재사용, --no-cache 지정 시 전부 새로 수행
-bun run dev scan --target localhost:8080
-bun run dev scan --target 10.0.0.5 --target 192.168.56.0/24 --cache-ttl 600000
+# nmap 없이 단일 포트만 점검
+difflux scan --target localhost:8080 --skip-nmap --no-ai
 
-# Recon과 Nuclei 모두 생략 후 Verify(휴리스틱·LLM) -> Compile -> Report만 단독 실행
-bun run dev verify --graph ./difflux-output/graph.json
+# 하이브리드 모드: OpenAI 호환 엔드포인트 지정
+LLM_BASE_URL=http://localhost:11434 LLM_MODEL=qwen2.5:14b difflux scan --target example.com
 
-# 스캔 없이 저장된 graph.json + report.json으로 최종 터미널 트리 재출력 / 이력 조회 / 비교
-bun run dev report --show-all
-bun run dev report --list
-bun run dev report --diff <이전-run-id>
+# 서브넷 스윕 (IPv4 /24–/32): 활성 호스트 탐색 후 하나의 리포트로 병합
+difflux scan --target 192.168.56.0/24 --no-ai
+difflux scan --target 192.168.56.0/24 --ping-only   # 활성 호스트만 출력 후 종료
+
+# 저장된 그래프에서 엔드포인트 재검증 (Recon~Nuclei 생략)
+difflux verify --graph ./difflux-output/graph.json
+
+# 리포트 및 히스토리 (스캔 없음)
+difflux report --list                # <output>/history/ 아래 아카이브 목록
+difflux report --diff <prev-run-id>  # 과거 실행과 최신 실행 비교
+
+# 로컬 Nuclei 템플릿 DB 갱신 (nuclei -ut)
+difflux update --templates
 ```
 
-- **캐시**: 대상 호스트별 해시 이름 디렉터리에 저장됩니다. Recon은 실행·옵션 단위로, nuclei 대상·서비스, 검증 프로브,
-  LLM 플랜은 항목 단위로 캐시되어 새로 생기거나 바뀐 항목만 다시 검사합니다. 파일마다 TTL이 따로 적용되고,
-  타임아웃·실패가 있었던 결과는 캐시하지 않습니다.
-- **`--target` 없이 `--graph` 사용**: `graph.json`에서 `TargetScope`를 복원하며, 다른 `--target`을 주면 오류가 납니다.
-- **`update --templates`**: 로컬 Nuclei 템플릿 데이터베이스를 갱신합니다(`nuclei -ut`). `scan --update template`은
-  스캔 전에 동일한 갱신을 먼저 수행합니다.
+## CLI 옵션
 
-### CLI 옵션
+### 최상위
 
-#### 최상위 (Top-Level)
+| 옵션            | 설명          | 기본값 |
+| --------------- | ------------- | ------ |
+| `-v, --version` | CLI 버전 출력 | -      |
+| `-h, --help`    | 도움말 출력   | -      |
 
-| 옵션            | 설명            | 기본값 |
-| --------------- | --------------- | ------ |
-| `-v, --version` | CLI 버전 출력   | -      |
-| `-h, --help`    | 도움말 출력     | -      |
+### `scan`
 
-#### `scan`
-
-| 옵션                      | 설명                                                      | 기본값                 |
-| ------------------------- | --------------------------------------------------------- | ---------------------- |
-| `-t, --target <target>`   | 대상 호스트, IP, `host:port`, URL, CIDR (반복 지정 가능)  | -                      |
-| `--no-cache`              | Recon·nuclei·검증·LLM 캐시 비활성화                       | `false`                |
-| `--cache-ttl <ms>`        | 캐시 파일별 유효 시간, 만료 시 삭제, `0`이면 캐시 안 함   | `3600000` (1h)         |
-| `--no-ai`                 | LLM 호출 없이 결정론적 모드로만 실행                      | `false`                |
-| `--no-probe-policy`       | 안전장치·요청 상한 전체 해제 — 인가 대상 전용             | `false`                |
-| `--no-fuzz`               | 정찰 시 `ffuf` 경로 탐색 생략                             | `false`                |
-| `-w, --wordlist <path>`   | `ffuf`에 전달할 커스텀 워드리스트 파일 경로               | `wordlists/common.txt` |
-| `-o, --output <dir>`      | 리포트, 메트릭, 템플릿 저장 경로                          | `./difflux-output`     |
-| `--top-ports [n]`         | `nmap` 상위 `n`개 포트 스캔                               | `1000`                 |
-| `--full-ports`            | `nmap -p-` 전체 65,535포트 스캔                           | `false`                |
-| `-p, --ports <spec>`      | `nmap -p` 포트 지정 (예: `80,443`, `1-1000`)              | -                      |
-| `--skip-nmap`             | `nmap` 생략, 대상 URL 단일 포트만 점검                    | `false`                |
-| `--ping-only`             | CIDR 활성 호스트만 식별 후 종료                           | `false`                |
-| `--update <target>`       | 스캔 전에 리소스 업데이트 (지원: `template`)              | -                      |
-| `-b, --cookie <k=v>`      | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`                   |
-| `-H, --header <Key: Val>` | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`                   |
-| `-c, --concurrency <n>`   | 동시 HTTP 프로브 최대 수                                  | `5`                    |
-| `--http-timeout <ms>`     | HTTP 요청 타임아웃 (ms)                                   | `10000`                |
-| `--scanner-timeout <ms>`  | 외부 스캐너 서브프로세스 타임아웃 (ms)                    | `none`                 |
-| `--llm-timeout <ms>`      | LLM API 요청 타임아웃 (ms)                                | `120000`               |
-| `-v, --verbose`           | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력 | `false`                |
-| `-q, --quiet`             | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력         | `false`                |
-| `--no-color`              | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)  | `false`                |
-| `-a, --show-all`          | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력   | `false`                |
+| 옵션                      | 설명                                                                  | 기본값                 |
+| ------------------------- | --------------------------------------------------------------------- | ---------------------- |
+| `-t, --target <target>`   | 대상 호스트, IP, `host:port`, URL, CIDR (`/24`–`/32`). 반복 지정 가능 | -                      |
+| `--no-cache`              | 캐시 읽기/쓰기 비활성화                                               | `false`                |
+| `--cache-ttl <ms>`        | 캐시 유효 시간, 만료 시 삭제, `0`이면 비활성화                        | `3600000` (1h)         |
+| `--no-ai`                 | LLM 호출 없이 결정론적 모드로만 실행                                  | `false`                |
+| `--no-probe-policy`       | 안전장치, 요청 상한 해제                                              | `false`                |
+| `--no-fuzz`               | 정찰 시 `ffuf` 기반 경로 탐색 과정 생략                               | `false`                |
+| `-w, --wordlist <path>`   | `ffuf`에 전달할 커스텀 워드리스트 파일 경로                           | `wordlists/common.txt` |
+| `-o, --output <dir>`      | 리포트/메트릭/템플릿 저장 디렉터리                                    | `./difflux-output`     |
+| `--top-ports [n]`         | `nmap`으로 상위 `n`개 포트 스캔                                       | `1000`                 |
+| `--full-ports`            | `nmap -p-`로 전체 TCP 포트 스캔                                       | `false`                |
+| `-p, --ports <spec>`      | `nmap -p` 포트 지정 (예: `80,443`, `1-1000`)                          | -                      |
+| `--skip-nmap`             | `nmap` 생략, `<target>`에서 구성된 포트만 점검                        | `false`                |
+| `--ping-only`             | `nmap` 기반 CIDR의 활성 호스트만 탐색                                 | `false`                |
+| `--update <target>`       | 스캔 전 리소스 업데이트                                               | -                      |
+| `-b, --cookie <k=v>`      | 쿠키 헤더 항목 (반복 지정 가능)                                       | `[]`                   |
+| `-H, --header <Key: Val>` | 커스텀 HTTP 헤더 (반복 지정 가능)                                     | `{}`                   |
+| `-c, --concurrency <n>`   | 동시 아웃바운드 HTTP 프로브 최대 수                                   | `5`                    |
+| `--http-timeout <ms>`     | HTTP 요청 타임아웃 (ms)                                               | `10000`                |
+| `--scanner-timeout <ms>`  | 외부 스캐너 서브프로세스 타임아웃 (ms)                                | `none`                 |
+| `--llm-timeout <ms>`      | LLM API 요청 타임아웃 (ms)                                            | `120000`               |
+| `-v, --verbose`           | `[1234-12-34 12:34:56][Stage]` 로그(stderr)와 최종 트리 요약 출력     | `false`                |
+| `-q, --quiet`             | 진행 및 결과 트리 생략, 경고/오류와 `[DONE]`만 출력                   | `false`                |
+| `--no-color`              | ANSI 컬러 출력 비활성화 (`NO_COLOR`/non-TTY 자동 감지)                | `false`                |
+| `-a, --show-all`          | 결과 없는 서비스 및 엔드포인트까지 터미널 트리에 모두 출력            | `false`                |
 
 > [!CAUTION]
-> `--no-probe-policy`는 하드코딩된 안전장치를 전부 끕니다. 파괴적 페이로드 필터, 상태 변경 메서드/엔드포인트 차단,
-> 자격증명 제출 차단, 엔드포인트별 요청 상한이 모두 비활성화됩니다. **대상에 대한 자동 검사는 없으므로**, 인가된
-> 시스템(예: 로컬 VM·사설 랩)에만 사용할 책임은 전적으로 사용자에게 있습니다. `TargetScope` 잠금은 그대로 유지되어
-> 프로브가 대상 호스트를 벗어나지는 못하지만, 운영 환경이나 제3자 시스템에는 절대 사용하지 마세요.
+> `--no-probe-policy`는 안전장치를 비활성화합니다.
+> 파괴적 페이로드 필터, 상태 변경 메서드/엔드포인트 차단, 자격 증명 제출 차단, 엔드포인트별 요청 상한이 모두 비활성화됩니다.
+> 자동 대상 검사가 없으므로, 테스트 권한이 있는 시스템(로컬 VM이나 사설 랩 등)에만 사용하세요.
+> 단, `<target>` 범위에서 벗어난 프로브는 여전히 차단됩니다.
 
-#### `verify`
+### `verify`
 
-| 옵션                      | 설명                                                       | 기본값                |
-| ------------------------- | ---------------------------------------------------------- | --------------------- |
-| `-t, --target <target>`   | 대상 호스트, IP, `host:port`, URL (`--graph` 시 생략 가능) | -                     |
-| `-g, --graph [path]`      | 저장된 `graph.json` 대상 검증 (`Recon`·`Nuclei` 생략)      | `<output>/graph.json` |
-| `--no-ai`                 | LLM 호출 없이 결정론적 모드로만 실행                       | `false`               |
-| `--no-probe-policy`       | 안전장치·요청 상한 전체 해제 — 인가 대상 전용              | `false`               |
-| `-o, --output <dir>`      | 리포트, 메트릭, 템플릿 저장 경로 (`--graph` 모드)          | `./difflux-output`    |
-| `-b, --cookie <k=v>`      | 요청에 넣을 쿠키 (여러 번 지정 가능)                       | `[]`                  |
-| `-H, --header <Key: Val>` | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)                | `{}`                  |
-| `-c, --concurrency <n>`   | 동시 HTTP 프로브 최대 수                                   | `5`                   |
-| `--http-timeout <ms>`     | HTTP 요청 타임아웃 (ms)                                    | `10000`               |
-| `--scanner-timeout <ms>`  | 외부 스캐너 서브프로세스 타임아웃 (ms)                     | `none`                |
-| `--llm-timeout <ms>`      | LLM API 요청 타임아웃 (ms)                                 | `120000`              |
-| `-v, --verbose`           | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력  | `false`               |
-| `-q, --quiet`             | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력          | `false`               |
-| `--no-color`              | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)   | `false`               |
-| `-a, --show-all`          | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력    | `false`               |
+| 옵션                      | 설명                                                                  | 기본값                |
+| ------------------------- | --------------------------------------------------------------------- | --------------------- |
+| `-t, --target <target>`   | `--graph` 시 생략 가능                                                | -                     |
+| `-g, --graph [path]`      | 저장된 데이터 기반 엔드포인트 검증                                    | `<output>/graph.json` |
+| `--no-ai`                 | LLM 호출 없이 결정론적 모드로만 실행                                  | `false`               |
+| `--no-probe-policy`       | 안전장치, 요청 상한 해제                                              | `false`               |
+| `-o, --output <dir>`      | 리포트/메트릭/템플릿 저장 디렉터리 (`--graph` 모드)                   | `./difflux-output`    |
+| `-b, --cookie <k=v>`      | 쿠키 헤더 항목 (반복 지정 가능)                                       | `[]`                  |
+| `-H, --header <Key: Val>` | 커스텀 HTTP 헤더 (반복 지정 가능)                                     | `{}`                  |
+| `-c, --concurrency <n>`   | 동시 아웃바운드 HTTP 프로브 최대 수                                   | `5`                   |
+| `--http-timeout <ms>`     | HTTP 요청 타임아웃 (ms)                                               | `10000`               |
+| `--scanner-timeout <ms>`  | 외부 스캐너 서브프로세스 타임아웃 (ms)                                | `none`                |
+| `--llm-timeout <ms>`      | LLM API 요청 타임아웃 (ms)                                            | `120000`              |
+| `-v, --verbose`           | `[1234-12-34 12:34:56][Stage]` 로그(stderr)와 최종 트리 요약 출력     | `false`               |
+| `-q, --quiet`             | 진행 및 결과 트리 생략, 경고/오류와 `[DONE]`만 출력                   | `false`               |
+| `--no-color`              | ANSI 컬러 출력 비활성화 (`NO_COLOR`/non-TTY 자동 감지)                | `false`               |
+| `-a, --show-all`          | 결과 없는 서비스 및 엔드포인트까지 터미널 트리에 모두 출력            | `false`               |
 
-#### `report`
+### `report`
 
-| 옵션                   | 설명                                                          | 기본값             |
-| ---------------------- | ------------------------------------------------------------- | ------------------ |
-| `[run]`                | 과거 실행 ID (`history/<id>`) 또는 디렉터리 경로 (위치 인자)  | `latest`           |
-| `-o, --output <dir>`   | `graph.json`, `report.json`, `history/`가 저장된 디렉터리     | `./difflux-output` |
-| `-l, --list`           | `<output>/history/`에 백업된 스캔 이력 목록 출력              | `false`            |
-| `-d, --diff <runs...>` | 두 실행 결과 비교 (`<prev> [curr]`, `curr` 생략 시 최신 비교) | -                  |
-| `-a, --show-all`       | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력       | `false`            |
-| `--no-color`           | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)      | `false`            |
+| 옵션                   | 설명                                                               | 기본값             |
+| ---------------------- | ------------------------------------------------------------------ | ------------------ |
+| `[run]`                | 아카이브된 실행 ID (`history/<id>`) 또는 디렉터리 경로 (위치 인자) | `latest`           |
+| `-o, --output <dir>`   | `graph.json`, `report.json`, `history/`가 저장된 디렉터리          | `./difflux-output` |
+| `-l, --list`           | `<output>/history/`의 아카이브된 실행 목록 출력                    | `false`            |
+| `-d, --diff <runs...>` | 두 실행 비교 (`<prev> [curr]`. `curr` 기본값은 `latest`)           | -                  |
+| `--no-color`           | ANSI 컬러 출력 비활성화 (`NO_COLOR`/non-TTY 자동 감지)             | `false`            |
+| `-a, --show-all`       | 결과 없는 서비스 및 엔드포인트까지 터미널 트리에 모두 출력         | `false`            |
 
-#### `doctor`
+### `doctor` / `models`
 
-| 옵션                  | 설명               | 기본값  |
-| --------------------- | ------------------ | ------- |
-| `--http-timeout <ms>` | 점검 타임아웃 (ms) | `10000` |
+| 옵션                  | 설명                      | 기본값  |
+| --------------------- | ------------------------- | ------- |
+| `--http-timeout <ms>` | 점검 / 요청 타임아웃 (ms) | `10000` |
 
-#### `models`
+### `update`
 
-| 옵션                  | 설명               | 기본값  |
-| --------------------- | ------------------ | ------- |
-| `--http-timeout <ms>` | 요청 타임아웃 (ms) | `10000` |
+| 옵션                     | 설명                                                   | 기본값  |
+| ------------------------ | ------------------------------------------------------ | ------- |
+| `--templates`            | 로컬 Nuclei 템플릿 DB 업데이트 (`nuclei -ut`)          | -       |
+| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)                 | `none`  |
+| `-v, --verbose`          | `[debug][Update]` 로그(stderr) 출력                    | `false` |
+| `-q, --quiet`            | 진행 생략, 경고/오류와 `[DONE]`만 출력                 | `false` |
+| `--no-color`             | ANSI 컬러 출력 비활성화 (`NO_COLOR`/non-TTY 자동 감지) | `false` |
 
-#### `update`
+## 환경변수
 
-| 옵션                     | 설명                                               | 기본값  |
-| ------------------------ | -------------------------------------------------- | ------- |
-| `--templates`            | 로컬 Nuclei 템플릿 데이터베이스 갱신(`nuclei -ut`) | -       |
-| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)             | `none`  |
-| `-v, --verbose`          | stderr에 `[debug][Update]` 로그 출력               | `false` |
-| `-q, --quiet`            | 진행 표시 억제, 경고/오류와 `[DONE]`만 출력        | `false` |
-| `--no-color`             | ANSI 색상 비활성화(`NO_COLOR`/비 TTY도 반영)       | `false` |
+하이브리드 AI 모드는 `LLM_BASE_URL`이 설정된 경우에만 자동 활성화됩니다.
 
-## Docker
+| 변수                      | 용도                                                            | 기본값        |
+| ------------------------- | --------------------------------------------------------------- | ------------- |
+| `LLM_BASE_URL`            | OpenAI 호환 base URL                                            | - (`--no-ai`) |
+| `LLM_MODEL`               | 하이브리드 플래닝에 사용할 모델 이름                            | `gpt-4o-mini` |
+| `LLM_API_KEY`             | LLM 엔드포인트 API 키                                           | -             |
+| `DIFFLUX_NO_UPDATE_CHECK` | 임의의 값 구성 시 최신 릴리스 확인 생략                         | -             |
+| `NO_COLOR`                | 임의의 값 구성 시 ANSI 컬러 출력 비활성화 (`--no-color`와 동일) | -             |
 
-간편 구성을 위해 `nmap`, `ffuf`, `katana`, `httpx`, `nuclei`가 포함된 `kimzuni/difflux:latest` 이미지를 제공합니다.
-
-### Docker Compose
-
-```bash
-docker compose run --rm difflux doctor
-docker compose run --rm difflux scan --target example.com --no-ai
-docker compose run --rm difflux scan --target localhost:8080 --skip-nmap --no-ai
-```
-
-`docker-compose.yml`은 `kimzuni/difflux:latest` 이미지를 사용하며 `.env` 파일이 있으면 자동으로 불러옵니다.
-결과물은 `./difflux-output`(`/app/difflux-output`)에 저장되고, `./wordlists`(`/app/wordlists`)에 `common.txt`가
-없으면 내장 기본 파일이 자동 생성되며, Nuclei 템플릿은 `nuclei-templates` 볼륨에 유지됩니다.
-
-### Docker CLI
-
-```bash
-docker run --rm --network host \
-  -v "$(pwd)/difflux-output:/app/difflux-output" \
-  kimzuni/difflux:latest scan --target example.com --no-ai
-```
-
-하이브리드 AI 모드를 쓰려면 `--env-file .env` 옵션을 함께 전달합니다.
-
-오프라인 환경 등에서 Nuclei 템플릿을 이미지에 미리 포함해 빌드하려면 (기본값은 이미지 용량을 줄이기 위해 비활성화)
-`docker build` 시 `--build-arg PRELOAD_NUCLEI_TEMPLATES=true`를 지정하세요.
-
-> [!NOTE]
-> `docker-compose.yml`은 기본적으로 `host.docker.internal`을 지원합니다. Linux에서 호스트의 `localhost`나 로컬
-> VM에 직접 접근하려면 `network_mode: host` 주석을 해제(`extra_hosts` 제거)하거나 `docker run --network host`를
-> 사용하세요.
+최신 릴리스 확인 결과는 캐시되어 1시간 내 재실행 시 확인이 생략됩니다.
+더 새로운 버전이 배포된 경우 알림을 출력합니다.
 
 ## 결과물 구조
 
 ```text
 difflux-output/
 ├── graph.json               # 저장된 AttackSurfaceGraph (verify --graph로 재사용)
-├── cache/<target-hash>/     # meta.json + recon/(실행 단위), nuclei/ verify/ llm/(항목 단위), TTL 적용
-├── report.md                # 심각도순 리포트, 차분 근거, 재현용 curl, 대응 방안
-├── report.json              # 자동화 연동용 JSON 리포트
-├── metrics.json             # 단계별 소요 시간, 프로브·가설 수, 토큰 사용량, 오탐 통계
-├── history/                 # 실행별 자동 백업 (<target>_<YYYYMMDD-HHmmss>/)
-├── templates/
-│   └── difflux-*.yaml       # Confirmed 결과에서 생성·검증된 Nuclei v3 템플릿
-└── .update-check.json       # 최신 릴리스 확인 캐시 (1시간마다 갱신)
+├── cache/<target-hash>/     # recon/ (실행별), nuclei/ verify/ llm/ (항목별), TTL 적용
+├── report.md                # 심각도순 결과, 차분 근거, curl PoC, 대응 방안
+├── report.json              # 구조화된 JSON 리포트
+├── metrics.json             # 스테이지 시간, 프로브/가설 수, 토큰 사용량, 오탐 통계
+├── history/                 # 실행별 타임스탬프 아카이브 (<target>_<YYYYMMDD-HHmmss>/)
+├── templates/               # Confirmed 결과용 검증된 Nuclei v3 템플릿 (difflux-*.yaml)
+└── .update-check.json       # 최신 릴리스 확인 캐시 (매시간 갱신)
 ```
 
-> [!NOTE]
-> 실행할 때마다(`--help`/`--version` 제외) GitHub 최신 릴리스를 확인해 새 버전이 있으면 한 줄로 알려줍니다. 결과는
-> 반복 요청을 막기 위해 `<output>/.update-check.json`에 1시간 동안 캐시되며, 중간에 오류가 나면 조용히 넘어갑니다.
-> `DIFFLUX_NO_UPDATE_CHECK`에 비어 있지 않은 값을 설정하거나 `-q`/`--quiet`를 사용하면 체크 자체를 건너뜁니다.
-
-## 요구 사항
-
-- [Bun](https://bun.sh) `>= 1.4.5`
-- `PATH`에 설치된 바이너리:
-  + `nmap`
-  + `ffuf` (선택, `--no-fuzz`로 생략 가능)
-  + `katana`
-  + `httpx` (선택, 기술 스택 핑거프린팅 및 Nuclei 태그 라우팅)
-  + `nuclei`
-
-`bun run dev doctor`로 바이너리 설치 여부와 `LLM_BASE_URL` 연결 상태를 확인할 수 있고, `bun run dev models`로
-연결된 서버의 모델 목록만 출력할 수 있습니다.
-
-## 개발 명령어
+## 개발 및 기여
 
 ```bash
-bun run test         # 단위 및 통합 테스트
-bun run typecheck    # 타입 체크
-bun run lint:eslint  # ESLint 검사
+bun run dev <cmd>    # 소스에서 CLI 실행
+bun run check        # 타입 체크 + 테스트 + 린트
 bun run build        # dist/index.js 번들 빌드
 ```
