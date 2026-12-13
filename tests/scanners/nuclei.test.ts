@@ -116,8 +116,6 @@ describe("nuclei targeted scanner", () => {
 			"exposure,express,misconfig,nginx,nodejs",
 			"-etags",
 			"wp-plugin,wp-theme,brute,bruteforce,dos,fuzz",
-			"-mhe",
-			"10",
 			"-H",
 			"Authorization: Bearer tok",
 			"-H",
@@ -141,7 +139,7 @@ describe("nuclei targeted scanner", () => {
 		});
 		expect(capturedCmds).toEqual([
 			["nuclei", "-ut", "-silent"],
-			["nuclei", "-jsonl", "-silent", "-duc", "-u", "http://app.local:8080", "-etags", "wp-plugin,wp-theme,brute,bruteforce,dos,fuzz", "-mhe", "10"],
+			["nuclei", "-jsonl", "-silent", "-duc", "-u", "http://app.local:8080", "-etags", "wp-plugin,wp-theme,brute,bruteforce,dos,fuzz"],
 		]);
 		expect(res.warnings).toEqual([]);
 		expect(logged).toEqual([
@@ -265,8 +263,8 @@ describe("nuclei targeted scanner", () => {
 		});
 
 		expect(capturedCmds).toEqual([
-			["nuclei", "-jsonl", "-silent", "-duc", "-nh", "-t", "network/", "-t", "ssl/", "-tags", "ftp,ssl", "-etags", "brute,bruteforce", "-mhe", "10", "-u", "192.168.56.114:21"],
-			["nuclei", "-jsonl", "-silent", "-duc", "-nh", "-t", "network/", "-tags", "ssh", "-etags", "brute,bruteforce", "-mhe", "10", "-u", "192.168.56.114:22"],
+			["nuclei", "-jsonl", "-silent", "-duc", "-nh", "-t", "network/", "-t", "ssl/", "-tags", "ftp,ssl", "-etags", "brute,bruteforce", "-u", "192.168.56.114:21"],
+			["nuclei", "-jsonl", "-silent", "-duc", "-nh", "-t", "network/", "-tags", "ssh", "-etags", "brute,bruteforce", "-u", "192.168.56.114:22"],
 		]);
 		expect(netRes.warnings).toEqual([]);
 		expect(netRes.findings).toHaveLength(2);
