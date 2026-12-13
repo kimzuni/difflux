@@ -85,6 +85,29 @@ describe("renderFindingEvidenceSection", () => {
 		expect(output).toContain("```bash\ncurl -sS -i 'http://app.local:8080/search?q=dfx%3Cb%3E1%3C%2Fb%3E'\n```");
 	});
 
+	it("adds a Request Body row carrying the actual body sent during the scan for non-GET probes", () => {
+		const finding = makeFinding({
+			evidence: {
+				baselineRequest: { method: "POST", url: "http://app.local:8080/login", headers: {}, body: "user=guest&q=baseline" },
+				baseline: { status: 200, bodyLength: 100, latencyMs: 10, structureHash: "h1", headers: {} },
+				probeRequest: { method: "POST", url: "http://app.local:8080/login", headers: {}, body: "user=guest&q=dfx<b>1</b>" },
+				probeResponse: { status: 200, bodyLength: 110, latencyMs: 11, structureHash: "h2", headers: {} },
+				diff: { statusDelta: 0, lengthDelta: 10, latencyDeltaMs: 1, structureHashChanged: true, reflectionMatched: true, unencodedReflection: true, matchedIndicators: ["dfx<b>1</b>"] },
+			},
+		});
+		expect(renderFindingEvidenceSection(finding).join("\n")).toContain("| Request Body | `user=guest&q=baseline` | `user=guest&q=dfx<b>1</b>` | — |");
+
+		const getOnly = renderFindingEvidenceSection(makeFinding({
+			evidence: {
+				baseline: { status: 200, bodyLength: 100, latencyMs: 10, structureHash: "h1", headers: {} },
+				probeRequest: { method: "GET", url: "http://app.local:8080/search?q=dfx", headers: {} },
+				probeResponse: { status: 200, bodyLength: 104, latencyMs: 10, structureHash: "h1", headers: {} },
+				diff: { statusDelta: 0, lengthDelta: 4, latencyDeltaMs: 0, structureHashChanged: false, reflectionMatched: false, unencodedReflection: false, matchedIndicators: [] },
+			},
+		})).join("\n");
+		expect(getOnly).not.toContain("| Request Body |");
+	});
+
 	it("summarizes legacy evidence without explicit verdict or baselineRequest across reflection, delta, and indicator cases", () => {
 		const reflectedLegacy = makeFinding({
 			status: "Suspected",

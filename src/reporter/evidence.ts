@@ -61,11 +61,14 @@ function renderComparisonTable(evidence: VerificationEvidence): string[] {
 	const structureDelta = diff.structureHashChanged ? "Changed" : "Unchanged";
 	const baselineType = getHeaderCaseInsensitive(baseline.headers, "content-type");
 	const probeType = evidence.contentType ?? getHeaderCaseInsensitive(probeResponse.headers, "content-type");
+	const bodyCell = (body?: string): string => (body ? inlineCode(body.slice(0, 250), true) : "N/A");
+	const hasRequestBody = Boolean(baselineRequest?.body) || Boolean(probeRequest.body);
 
 	return [
 		"| Metric | Baseline | Probe | Delta |",
 		"| --- | --- | --- | --- |",
 		`| Request | ${baseReqCell} | ${probeReqCell} | — |`,
+		...(hasRequestBody ? [`| Request Body | ${bodyCell(baselineRequest?.body)} | ${bodyCell(probeRequest.body)} | — |`] : []),
 		`| HTTP Status | \`${baseline.status}\` | \`${probeResponse.status}\` | \`${formatSignedDelta(diff.statusDelta)}\` |`,
 		`| Content-Type | ${baselineType === undefined ? "N/A" : inlineCode(baselineType, true)} | ${probeType === undefined ? "N/A" : inlineCode(probeType, true)} | — |`,
 		`| Body Length | \`${baseline.bodyLength} B\` | \`${probeResponse.bodyLength} B\` | \`${formatSignedDelta(diff.lengthDelta, "B")}\` |`,
