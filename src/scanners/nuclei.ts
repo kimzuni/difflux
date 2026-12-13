@@ -156,7 +156,7 @@ export async function runNucleiScan(targetUrl: string | string[], options: Nucle
 	if (options.templatePath?.trim()) args.push("-t", options.templatePath.trim());
 	else {
 		if (tags.length > 0) args.push("-tags", tags.join(","));
-		args.push("-etags", EXCLUDED_HTTP_TAGS, "-timeout", "5", "-retries", "0", "-c", "50", "-mhe", "10");
+		args.push("-etags", EXCLUDED_HTTP_TAGS, "-mhe", "10");
 	}
 	appendHeaderFlags(args, options.headers, options.cookies);
 
@@ -188,7 +188,7 @@ export async function runNucleiNetworkScan(services: ServiceNode[], options: Nuc
 		const args = ["nuclei", "-jsonl", "-silent", "-duc", "-nh"];
 		for (const tplPath of plan.templatePaths) args.push("-t", tplPath);
 		if (plan.tags.length > 0) args.push("-tags", plan.tags.join(","));
-		args.push("-etags", EXCLUDED_NETWORK_TAGS, "-timeout", "3", "-retries", "0", "-c", "50", "-mhe", "10", "-u", plan.target);
+		args.push("-etags", EXCLUDED_NETWORK_TAGS, "-mhe", "10", "-u", plan.target);
 		const res = await executeNucleiCommand(args, plan.target, tags, [], timeoutMs, runCmd, { kind: "network/ssl", target: plan.target, log: options.log });
 		findings.push(...res.findings);
 		warnings.push(...res.warnings);
