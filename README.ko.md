@@ -161,32 +161,32 @@ bun run dev report --diff <이전-run-id>
 
 #### `scan`
 
-| 옵션                     | 설명                                                      | 기본값                 |
-| ------------------------ | --------------------------------------------------------- | ---------------------- |
-| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL, CIDR (반복 지정 가능)  | -                      |
-| `--no-cache`             | Recon·nuclei·검증·LLM 캐시 비활성화                       | `false`                |
-| `--cache-ttl <ms>`       | 캐시 파일별 유효 시간, 만료 시 삭제, `0`이면 캐시 안 함   | `3600000` (1h)         |
-| `--no-ai`                | LLM 호출 없이 결정론적 모드로만 실행                      | `false`                |
-| `--no-probe-policy`      | 안전장치·요청 상한 전체 해제 — 인가 대상 전용             | `false`                |
-| `--no-fuzz`              | 정찰 시 `ffuf` 경로 탐색 생략                             | `false`                |
-| `--wordlist <path>`      | `ffuf`에 전달할 커스텀 워드리스트 파일 경로               | `wordlists/common.txt` |
-| `-o, --output <dir>`     | 리포트, 메트릭, 템플릿 저장 경로                          | `./difflux-output`     |
-| `--top-ports [n]`        | `nmap` 상위 `n`개 포트 스캔                               | `1000`                 |
-| `--full-ports`           | `nmap -p-` 전체 65,535포트 스캔                           | `false`                |
-| `--ports <spec>`         | `nmap -p` 포트 지정 (예: `80,443`, `1-1000`)              | -                      |
-| `--skip-nmap`            | `nmap` 생략, 대상 URL 단일 포트만 점검                    | `false`                |
-| `--ping-only`            | CIDR 활성 호스트만 식별 후 종료                           | `false`                |
-| `--update <target>`      | 스캔 전에 리소스 업데이트 (지원: `template`)              | -                      |
-| `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`                   |
-| `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`                   |
-| `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                                  | `5`                    |
-| `--http-timeout <ms>`    | HTTP 요청 타임아웃 (ms)                                   | `10000`                |
-| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)                    | `none`                 |
-| `--llm-timeout <ms>`     | LLM API 요청 타임아웃 (ms)                                | `120000`               |
-| `-v, --verbose`          | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력 | `false`                |
-| `-q, --quiet`            | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력         | `false`                |
-| `--no-color`             | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)  | `false`                |
-| `--show-all`             | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력   | `false`                |
+| 옵션                      | 설명                                                      | 기본값                 |
+| ------------------------- | --------------------------------------------------------- | ---------------------- |
+| `-t, --target <target>`   | 대상 호스트, IP, `host:port`, URL, CIDR (반복 지정 가능)  | -                      |
+| `--no-cache`              | Recon·nuclei·검증·LLM 캐시 비활성화                       | `false`                |
+| `--cache-ttl <ms>`        | 캐시 파일별 유효 시간, 만료 시 삭제, `0`이면 캐시 안 함   | `3600000` (1h)         |
+| `--no-ai`                 | LLM 호출 없이 결정론적 모드로만 실행                      | `false`                |
+| `--no-probe-policy`       | 안전장치·요청 상한 전체 해제 — 인가 대상 전용             | `false`                |
+| `--no-fuzz`               | 정찰 시 `ffuf` 경로 탐색 생략                             | `false`                |
+| `-w, --wordlist <path>`   | `ffuf`에 전달할 커스텀 워드리스트 파일 경로               | `wordlists/common.txt` |
+| `-o, --output <dir>`      | 리포트, 메트릭, 템플릿 저장 경로                          | `./difflux-output`     |
+| `--top-ports [n]`         | `nmap` 상위 `n`개 포트 스캔                               | `1000`                 |
+| `--full-ports`            | `nmap -p-` 전체 65,535포트 스캔                           | `false`                |
+| `-p, --ports <spec>`      | `nmap -p` 포트 지정 (예: `80,443`, `1-1000`)              | -                      |
+| `--skip-nmap`             | `nmap` 생략, 대상 URL 단일 포트만 점검                    | `false`                |
+| `--ping-only`             | CIDR 활성 호스트만 식별 후 종료                           | `false`                |
+| `--update <target>`       | 스캔 전에 리소스 업데이트 (지원: `template`)              | -                      |
+| `-b, --cookie <k=v>`      | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`                   |
+| `-H, --header <Key: Val>` | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`                   |
+| `-c, --concurrency <n>`   | 동시 HTTP 프로브 최대 수                                  | `5`                    |
+| `--http-timeout <ms>`     | HTTP 요청 타임아웃 (ms)                                   | `10000`                |
+| `--scanner-timeout <ms>`  | 외부 스캐너 서브프로세스 타임아웃 (ms)                    | `none`                 |
+| `--llm-timeout <ms>`      | LLM API 요청 타임아웃 (ms)                                | `120000`               |
+| `-v, --verbose`           | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력 | `false`                |
+| `-q, --quiet`             | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력         | `false`                |
+| `--no-color`              | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)  | `false`                |
+| `-a, --show-all`          | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력   | `false`                |
 
 > [!CAUTION]
 > `--no-probe-policy`는 하드코딩된 안전장치를 전부 끕니다. 파괴적 페이로드 필터, 상태 변경 메서드/엔드포인트 차단,
@@ -196,34 +196,34 @@ bun run dev report --diff <이전-run-id>
 
 #### `verify`
 
-| 옵션                     | 설명                                                      | 기본값                |
-| ------------------------ | --------------------------------------------------------- | --------------------- |
-| `-t, --target <target>`  | 대상 호스트, IP, `host:port`, URL (`--graph` 시 생략 가능)| -                     |
-| `--graph [path]`         | 저장된 `graph.json` 대상 검증 (`Recon`·`Nuclei` 생략)     | `<output>/graph.json` |
-| `--no-ai`                | LLM 호출 없이 결정론적 모드로만 실행                      | `false`               |
-| `--no-probe-policy`      | 안전장치·요청 상한 전체 해제 — 인가 대상 전용             | `false`               |
-| `-o, --output <dir>`     | 리포트, 메트릭, 템플릿 저장 경로 (`--graph` 모드)         | `./difflux-output`    |
-| `--cookie <k=v>`         | 요청에 넣을 쿠키 (여러 번 지정 가능)                      | `[]`                  |
-| `--header <Key: Val>`    | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)               | `{}`                  |
-| `--concurrency <n>`      | 동시 HTTP 프로브 최대 수                                  | `5`                   |
-| `--http-timeout <ms>`    | HTTP 요청 타임아웃 (ms)                                   | `10000`               |
-| `--scanner-timeout <ms>` | 외부 스캐너 서브프로세스 타임아웃 (ms)                    | `none`                |
-| `--llm-timeout <ms>`     | LLM API 요청 타임아웃 (ms)                                | `120000`              |
-| `-v, --verbose`          | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력 | `false`               |
-| `-q, --quiet`            | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력         | `false`               |
-| `--no-color`             | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)  | `false`               |
-| `--show-all`             | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력   | `false`               |
+| 옵션                      | 설명                                                       | 기본값                |
+| ------------------------- | ---------------------------------------------------------- | --------------------- |
+| `-t, --target <target>`   | 대상 호스트, IP, `host:port`, URL (`--graph` 시 생략 가능) | -                     |
+| `-g, --graph [path]`      | 저장된 `graph.json` 대상 검증 (`Recon`·`Nuclei` 생략)      | `<output>/graph.json` |
+| `--no-ai`                 | LLM 호출 없이 결정론적 모드로만 실행                       | `false`               |
+| `--no-probe-policy`       | 안전장치·요청 상한 전체 해제 — 인가 대상 전용              | `false`               |
+| `-o, --output <dir>`      | 리포트, 메트릭, 템플릿 저장 경로 (`--graph` 모드)          | `./difflux-output`    |
+| `-b, --cookie <k=v>`      | 요청에 넣을 쿠키 (여러 번 지정 가능)                       | `[]`                  |
+| `-H, --header <Key: Val>` | 요청에 넣을 커스텀 헤더 (여러 번 지정 가능)                | `{}`                  |
+| `-c, --concurrency <n>`   | 동시 HTTP 프로브 최대 수                                   | `5`                   |
+| `--http-timeout <ms>`     | HTTP 요청 타임아웃 (ms)                                    | `10000`               |
+| `--scanner-timeout <ms>`  | 외부 스캐너 서브프로세스 타임아웃 (ms)                     | `none`                |
+| `--llm-timeout <ms>`      | LLM API 요청 타임아웃 (ms)                                 | `120000`              |
+| `-v, --verbose`           | `[debug][Stage]` 상세 로그(stderr) 및 최종 트리 요약 출력  | `false`               |
+| `-q, --quiet`             | 진행 요약·트리 생략, 경고/오류 및 `[DONE]`만 출력          | `false`               |
+| `--no-color`              | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)   | `false`               |
+| `-a, --show-all`          | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력    | `false`               |
 
 #### `report`
 
-| 옵션                 | 설명                                                          | 기본값             |
-| -------------------- | ------------------------------------------------------------- | ------------------ |
-| `[run]`              | 과거 실행 ID (`history/<id>`) 또는 디렉터리 경로 (위치 인자)  | `latest`           |
-| `-o, --output <dir>` | `graph.json`, `report.json`, `history/`가 저장된 디렉터리     | `./difflux-output` |
-| `--list`             | `<output>/history/`에 백업된 스캔 이력 목록 출력              | `false`            |
-| `--diff <runs...>`   | 두 실행 결과 비교 (`<prev> [curr]`, `curr` 생략 시 최신 비교) | -                  |
-| `--show-all`         | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력       | `false`            |
-| `--no-color`         | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)      | `false`            |
+| 옵션                   | 설명                                                          | 기본값             |
+| ---------------------- | ------------------------------------------------------------- | ------------------ |
+| `[run]`                | 과거 실행 ID (`history/<id>`) 또는 디렉터리 경로 (위치 인자)  | `latest`           |
+| `-o, --output <dir>`   | `graph.json`, `report.json`, `history/`가 저장된 디렉터리     | `./difflux-output` |
+| `-l, --list`           | `<output>/history/`에 백업된 스캔 이력 목록 출력              | `false`            |
+| `-d, --diff <runs...>` | 두 실행 결과 비교 (`<prev> [curr]`, `curr` 생략 시 최신 비교) | -                  |
+| `-a, --show-all`       | 결과 없는 서비스·엔드포인트까지 터미널 트리에 모두 출력       | `false`            |
+| `--no-color`           | ANSI 컬러 출력 비활성화 (`NO_COLOR` / non-TTY 자동 감지)      | `false`            |
 
 #### `doctor`
 

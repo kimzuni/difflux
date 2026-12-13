@@ -164,32 +164,32 @@ bun run dev report --diff <prev-run-id>
 
 #### `scan`
 
-| Flag                     | Description                                                        | Default                |
-| ------------------------ | ------------------------------------------------------------------ | ---------------------- |
-| `-t, --target <target>`  | Host, IP, `host:port`, URL, or CIDR (`/24`–`/32`); repeatable      | -                      |
-| `--no-cache`             | Disable all caches: Recon, nuclei, verify, LLM (no reads/writes)   | `false`                |
-| `--cache-ttl <ms>`       | Per-file cache lifetime; expired files are deleted, `0` disables   | `3600000` (1h)         |
-| `--no-ai`                | Run deterministic mode only (skip LLM calls)                       | `false`                |
-| `--no-probe-policy`      | Disable the safety gate & request caps; authorized targets only    | `false`                |
-| `--no-fuzz`              | Skip `ffuf` hidden path discovery during recon                     | `false`                |
-| `--wordlist <path>`      | Custom wordlist file path for `ffuf`                               | `wordlists/common.txt` |
-| `-o, --output <dir>`     | Directory for reports, metrics, and templates                      | `./difflux-output`     |
-| `--top-ports [n]`        | Scan top `n` ports with `nmap`                                     | `1000`                 |
-| `--full-ports`           | Scan all 65,535 TCP ports via `nmap -p-`                           | `false`                |
-| `--ports <spec>`         | Explicit `nmap -p` port spec (e.g., `80,443`, `1-1000`)            | -                      |
-| `--skip-nmap`            | Skip `nmap` and inspect only the target port                       | `false`                |
-| `--ping-only`            | Discover a CIDR's alive hosts only                                 | `false`                |
-| `--update <target>`      | Update resources before scanning (supported: `template`)           | -                      |
-| `--cookie <k=v>`         | Cookie header entry (repeatable)                                   | `[]`                   |
-| `--header <Key: Val>`    | Custom HTTP header (repeatable)                                    | `{}`                   |
-| `--concurrency <n>`      | Max concurrent outbound HTTP probes                                | `5`                    |
-| `--http-timeout <ms>`    | HTTP request timeout in ms                                         | `10000`                |
-| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms                          | `none`                 |
-| `--llm-timeout <ms>`     | LLM API request timeout in ms                                      | `120000`               |
-| `-v, --verbose`          | Print `[debug][Stage]` logs to stderr and final tree summary       | `false`                |
-| `-q, --quiet`            | Suppress progress and tree; emit only warnings/errors and `[DONE]` | `false`                |
-| `--no-color`             | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`                |
-| `--show-all`             | Show all discovered services and endpoints in terminal tree        | `false`                |
+| Flag                      | Description                                                        | Default                |
+| ------------------------- | ------------------------------------------------------------------ | ---------------------- |
+| `-t, --target <target>`   | Host, IP, `host:port`, URL, or CIDR (`/24`–`/32`); repeatable      | -                      |
+| `--no-cache`              | Disable all caches: Recon, nuclei, verify, LLM (no reads/writes)   | `false`                |
+| `--cache-ttl <ms>`        | Per-file cache lifetime; expired files are deleted, `0` disables   | `3600000` (1h)         |
+| `--no-ai`                 | Run deterministic mode only (skip LLM calls)                       | `false`                |
+| `--no-probe-policy`       | Disable the safety gate & request caps; authorized targets only    | `false`                |
+| `--no-fuzz`               | Skip `ffuf` hidden path discovery during recon                     | `false`                |
+| `-w, --wordlist <path>`   | Custom wordlist file path for `ffuf`                               | `wordlists/common.txt` |
+| `-o, --output <dir>`      | Directory for reports, metrics, and templates                      | `./difflux-output`     |
+| `--top-ports [n]`         | Scan top `n` ports with `nmap`                                     | `1000`                 |
+| `--full-ports`            | Scan all 65,535 TCP ports via `nmap -p-`                           | `false`                |
+| `-p, --ports <spec>`      | Explicit `nmap -p` port spec (e.g., `80,443`, `1-1000`)            | -                      |
+| `--skip-nmap`             | Skip `nmap` and inspect only the target port                       | `false`                |
+| `--ping-only`             | Discover a CIDR's alive hosts only                                 | `false`                |
+| `--update <target>`       | Update resources before scanning (supported: `template`)           | -                      |
+| `-b, --cookie <k=v>`      | Cookie header entry (repeatable)                                   | `[]`                   |
+| `-H, --header <Key: Val>` | Custom HTTP header (repeatable)                                    | `{}`                   |
+| `-c, --concurrency <n>`   | Max concurrent outbound HTTP probes                                | `5`                    |
+| `--http-timeout <ms>`     | HTTP request timeout in ms                                         | `10000`                |
+| `--scanner-timeout <ms>`  | External scanner subprocess timeout in ms                          | `none`                 |
+| `--llm-timeout <ms>`      | LLM API request timeout in ms                                      | `120000`               |
+| `-v, --verbose`           | Print `[debug][Stage]` logs to stderr and final tree summary       | `false`                |
+| `-q, --quiet`             | Suppress progress and tree; emit only warnings/errors and `[DONE]` | `false`                |
+| `--no-color`              | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`                |
+| `-a, --show-all`          | Show all discovered services and endpoints in terminal tree        | `false`                |
 
 > [!CAUTION]
 > `--no-probe-policy` turns off the hard-coded safety gate: the destructive-payload filter, the state-mutating
@@ -200,34 +200,34 @@ bun run dev report --diff <prev-run-id>
 
 #### `verify`
 
-| Flag                     | Description                                                        | Default               |
-| ------------------------ | ------------------------------------------------------------------ | --------------------- |
-| `-t, --target <target>`  | Target host, IP, `host:port`, or URL (optional with `--graph`)     | -                     |
-| `--graph [path]`         | Verify endpoints from a saved `graph.json` (skips Recon & Nuclei)  | `<output>/graph.json` |
-| `--no-ai`                | Run deterministic mode only (skip LLM calls)                       | `false`               |
-| `--no-probe-policy`      | Disable the safety gate & request caps; authorized targets only    | `false`               |
-| `-o, --output <dir>`     | Directory for reports, metrics, and templates (`--graph` mode)     | `./difflux-output`    |
-| `--cookie <k=v>`         | Cookie header entry (repeatable)                                   | `[]`                  |
-| `--header <Key: Val>`    | Custom HTTP header (repeatable)                                    | `{}`                  |
-| `--concurrency <n>`      | Max concurrent outbound HTTP probes                                | `5`                   |
-| `--http-timeout <ms>`    | HTTP request timeout in ms                                         | `10000`               |
-| `--scanner-timeout <ms>` | External scanner subprocess timeout in ms                          | `none`                |
-| `--llm-timeout <ms>`     | LLM API request timeout in ms                                      | `120000`              |
-| `-v, --verbose`          | Print `[debug][Stage]` logs to stderr and final tree summary       | `false`               |
-| `-q, --quiet`            | Suppress progress and tree; emit only warnings/errors and `[DONE]` | `false`               |
-| `--no-color`             | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`               |
-| `--show-all`             | Show all discovered services and endpoints in terminal tree        | `false`               |
+| Flag                      | Description                                                        | Default               |
+| ------------------------- | ------------------------------------------------------------------ | --------------------- |
+| `-t, --target <target>`   | Target host, IP, `host:port`, or URL (optional with `--graph`)     | -                     |
+| `-g, --graph [path]`      | Verify endpoints from a saved `graph.json` (skips Recon & Nuclei)  | `<output>/graph.json` |
+| `--no-ai`                 | Run deterministic mode only (skip LLM calls)                       | `false`               |
+| `--no-probe-policy`       | Disable the safety gate & request caps; authorized targets only    | `false`               |
+| `-o, --output <dir>`      | Directory for reports, metrics, and templates (`--graph` mode)     | `./difflux-output`    |
+| `-b, --cookie <k=v>`      | Cookie header entry (repeatable)                                   | `[]`                  |
+| `-H, --header <Key: Val>` | Custom HTTP header (repeatable)                                    | `{}`                  |
+| `-c, --concurrency <n>`   | Max concurrent outbound HTTP probes                                | `5`                   |
+| `--http-timeout <ms>`     | HTTP request timeout in ms                                         | `10000`               |
+| `--scanner-timeout <ms>`  | External scanner subprocess timeout in ms                          | `none`                |
+| `--llm-timeout <ms>`      | LLM API request timeout in ms                                      | `120000`              |
+| `-v, --verbose`           | Print `[debug][Stage]` logs to stderr and final tree summary       | `false`               |
+| `-q, --quiet`             | Suppress progress and tree; emit only warnings/errors and `[DONE]` | `false`               |
+| `--no-color`              | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`               |
+| `-a, --show-all`          | Show all discovered services and endpoints in terminal tree        | `false`               |
 
 #### `report`
 
-| Flag                 | Description                                                         | Default            |
-| -------------------- | ------------------------------------------------------------------- | ------------------ |
-| `[run]`              | Archived run ID (`history/<id>`) or directory path (positional)     | `latest`           |
-| `-o, --output <dir>` | Directory containing saved `graph.json`, `report.json`, `history/`  | `./difflux-output` |
-| `--list`             | List archived scan runs under `<output>/history/`                   | `false`            |
-| `--diff <runs...>`   | Compare two runs (`<prev> [curr]`; defaults `curr` to latest)       | -                  |
-| `--show-all`         | Show all discovered services and endpoints in terminal tree         | `false`            |
-| `--no-color`         | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)      | `false`            |
+| Flag                   | Description                                                        | Default            |
+| ---------------------- | ------------------------------------------------------------------ | ------------------ |
+| `[run]`                | Archived run ID (`history/<id>`) or directory path (positional)    | `latest`           |
+| `-o, --output <dir>`   | Directory containing saved `graph.json`, `report.json`, `history/` | `./difflux-output` |
+| `-l, --list`           | List archived scan runs under `<output>/history/`                  | `false`            |
+| `-d, --diff <runs...>` | Compare two runs (`<prev> [curr]`; defaults `curr` to latest)      | -                  |
+| `-a, --show-all`       | Show all discovered services and endpoints in terminal tree        | `false`            |
+| `--no-color`           | Disable ANSI color output (also respects `NO_COLOR` / non-TTY)     | `false`            |
 
 #### `doctor`
 

@@ -66,6 +66,40 @@ describe("CLI argument parsing", () => {
 		expect(parsed.nmap).toEqual({ mode: "top-ports", topPorts: 1000 });
 	});
 
+	it("parses short aliases for request, scan, verify, and report flags", () => {
+		const scan = parseCliArgs([
+			"scan",
+			"-t",
+			"http://localhost",
+			"-H",
+			"X-A: 1",
+			"-b",
+			"sid=abc",
+			"-c",
+			"9",
+			"-w",
+			"./list.txt",
+			"-p",
+			"80,443",
+			"-a",
+		]);
+		expect(scan.headers).toEqual({ "X-A": "1" });
+		expect(scan.cookies).toEqual(["sid=abc"]);
+		expect(scan.concurrency).toBe(9);
+		expect(scan.wordlistPath).toBe("./list.txt");
+		expect(scan.nmap).toEqual({ mode: "custom", ports: "80,443" });
+		expect(scan.showAll).toBe(true);
+
+		const verify = parseCliArgs(["verify", "-g", "./out/graph.json"]);
+		expect(verify.graphPath).toBe("./out/graph.json");
+
+		const reportList = parseCliArgs(["report", "-l"]);
+		expect(reportList.reportList).toBe(true);
+		const reportDiff = parseCliArgs(["report", "-d", "run_1", "run_2", "-a"]);
+		expect(reportDiff.reportDiff).toEqual(["run_1", "run_2"]);
+		expect(reportDiff.showAll).toBe(true);
+	});
+
 	it("parses short -v/-q output flags and rejects --verbose with --quiet", () => {
 		expect(parseCliArgs(["-v"]).command).toBe("version");
 

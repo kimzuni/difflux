@@ -55,15 +55,15 @@ function collectScanTargets(raw: string, previous: string[] = []): string[] {
 
 function attachRequestOptions(cmd: Command): Command {
 	return cmd
-		.option("--cookie <name=value>", "Cookie to include in requests (repeatable)", collectCookies, [])
-		.option("--header <Key: Value>", "Custom HTTP header to include in requests (repeatable)", collectHeaders, {})
-		.option("--concurrency <n>", "Max concurrent requests", parsePositiveInt, DEFAULT_CONCURRENCY)
+		.option("-b, --cookie <name=value>", "Cookie to include in requests (repeatable)", collectCookies, [])
+		.option("-H, --header <Key: Value>", "Custom HTTP header to include in requests (repeatable)", collectHeaders, {})
+		.option("-c, --concurrency <n>", "Max concurrent requests", parsePositiveInt, DEFAULT_CONCURRENCY)
 		.option("--http-timeout <ms>", "HTTP request timeout in ms", parsePositiveInt, DEFAULT_TIMEOUT_MS)
 		.option("--scanner-timeout <ms>", "External scanner subprocess timeout in ms (default: no timeout)", parsePositiveInt)
 		.option("-v, --verbose", "Print detailed [debug][Stage] logs and final tree summary")
 		.option("-q, --quiet", "Suppress progress and tree output; emit only warnings/errors and [DONE]")
 		.option("--no-color", "Disable ANSI color output")
-		.option("--show-all", "Show all discovered services and endpoints in terminal tree");
+		.option("-a, --show-all", "Show all discovered services and endpoints in terminal tree");
 }
 
 function buildProgram(
@@ -122,12 +122,12 @@ function buildProgram(
 			.option("--no-ai", "Run in deterministic heuristic mode without LLM calls")
 			.option("--no-probe-policy", "Disable probe content/method/payload policy and request caps (authorized targets only; scope still enforced)")
 			.option("--no-fuzz", "Skip ffuf hidden path discovery during recon")
-			.option("--wordlist <path>", "Custom wordlist file path for ffuf discovery", parseWordlistPath)
+			.option("-w, --wordlist <path>", "Custom wordlist file path for ffuf discovery", parseWordlistPath)
 			.option("-o, --output <dir>", "Output directory for reports/templates", DEFAULT_OUTPUT_DIR)
 			.option("--llm-timeout <ms>", "LLM API request timeout in ms", parsePositiveInt, DEFAULT_LLM_TIMEOUT_MS)
 			.option("--top-ports [count]", `Scan top N common ports with nmap (default: ${DEFAULT_TOP_PORTS})`, parseTopPorts)
 			.option("--full-ports", "Scan all 65,535 TCP ports with nmap (-p-)")
-			.option("--ports <spec>", "Explicit nmap port specification (e.g., 80,443,8080 or 1-1000)", parsePortSpec)
+			.option("-p, --ports <spec>", "Explicit nmap port specification (e.g., 80,443,8080 or 1-1000)", parsePortSpec)
 			.option("--skip-nmap", "Skip nmap port scanning and inspect only the target URL port")
 			.option("--ping-only", "For a CIDR target, only discover and print alive hosts (no scan)")
 			.option("--update <target>", "Update resources before scanning (supported: template)", parseUpdateTarget),
@@ -143,7 +143,7 @@ function buildProgram(
 			.command("verify")
 			.description("Verify a target using a differential probe or saved graph.json")
 			.option("-t, --target <target>", "Target host, IP, host:port, or URL (optional when --graph is set)", parseScanTarget)
-			.option("--graph [path]", "Verify endpoints from a saved graph.json (default: <output>/graph.json; skips Recon and Nuclei)", parseGraphPath)
+			.option("-g, --graph [path]", "Verify endpoints from a saved graph.json (default: <output>/graph.json; skips Recon and Nuclei)", parseGraphPath)
 			.option("--no-ai", "Run in deterministic heuristic mode without LLM calls")
 			.option("--no-probe-policy", "Disable probe content/method/payload policy and request caps (authorized targets only; scope still enforced)")
 			.option("-o, --output <dir>", "Output directory for reports/templates", DEFAULT_OUTPUT_DIR)
@@ -163,9 +163,9 @@ function buildProgram(
 		.description("Re-render saved reports, list archived history runs, or diff two runs without scanning")
 		.argument("[run]", "Archived run ID (from history/) or directory path (default: latest)")
 		.option("-o, --output <dir>", "Output directory containing graph.json, report.json, and history/", DEFAULT_OUTPUT_DIR)
-		.option("--list", "List archived scan runs under <output>/history/")
-		.option("--diff <runs...>", "Compare two runs (<prev> [curr]; defaults curr to latest)")
-		.option("--show-all", "Show all discovered services and endpoints in terminal tree")
+		.option("-l, --list", "List archived scan runs under <output>/history/")
+		.option("-d, --diff <runs...>", "Compare two runs (<prev> [curr]; defaults curr to latest)")
+		.option("-a, --show-all", "Show all discovered services and endpoints in terminal tree")
 		.option("--no-color", "Disable ANSI color output")
 		.action((run: string | undefined, opts: SharedFlagValues) => {
 			if (opts.list && opts.diff) {
