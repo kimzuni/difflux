@@ -6,3 +6,4 @@ export * from "./options.ts";
 export * from "./progress.ts";
 export * from "./runner.ts";
 export * from "./scan.ts";
+export * from "./version-check.ts";

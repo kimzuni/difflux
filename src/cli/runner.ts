@@ -53,6 +53,10 @@ import {
 import {
 	runScanCommand,
 } from "./scan.ts";
+import {
+	checkForUpdate,
+	RELEASES_PAGE_URL,
+} from "./version-check.ts";
 
 
 
@@ -76,6 +80,15 @@ async function runTemplateUpdate(
 	return warnings;
 }
 
+/** Prints a one-line notice when a newer release exists; silent when up to date, quiet, or the check fails. */
+async function emitUpdateNotice(options: ParsedCliOptions, checkFn: typeof checkForUpdate, useColor: boolean): Promise<void> {
+	if (options.outputMode === "quiet") return;
+	const latest = await checkFn(options.outputDir, DIFFLUX_VERSION);
+	if (!latest) return;
+	const c = createChalk(useColor);
+	console.log(`${c.yellow("[difflux]")} A new version is available: v${DIFFLUX_VERSION} → v${latest} ${c.dim(`(${RELEASES_PAGE_URL})`)}`);
+}
+
 
 
 /** Optional handler overrides for testing `runCli` subcommand routing without spawning external tools. */
@@ -86,6 +99,7 @@ export interface CliRunnerDependencies {
 	discoverHostsFn?: typeof discoverScanTargetHosts;
 	runVerifyFn?: typeof runVerifyPipeline;
 	updateNucleiTemplatesFn?: typeof updateNucleiTemplates;
+	checkForUpdateFn?: typeof checkForUpdate;
 	syncBundledWordlistFn?: typeof syncBundledWordlist;
 	/** Optional stdout stream writer override for testing live stage progress output. */
 	writeOut?: (chunk: string) => void;
@@ -108,6 +122,7 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 	const discoverHostsFn = deps.discoverHostsFn ?? discoverScanTargetHosts;
 	const verifyFn = deps.runVerifyFn ?? runVerifyPipeline;
 	const updateTemplatesFn = deps.updateNucleiTemplatesFn ?? updateNucleiTemplates;
+	const checkForUpdateFn = deps.checkForUpdateFn ?? checkForUpdate;
 	const syncWordlistFn = deps.syncBundledWordlistFn ?? syncBundledWordlist;
 	const writeOut = deps.writeOut ?? process.stdout.write.bind(process.stdout);
 	const isTTY = deps.isTTY ?? Boolean(process.stdout.isTTY);
@@ -121,6 +136,10 @@ export async function runCli(argv: string[], deps: CliRunnerDependencies = {}): 
 		const isQuiet = options.outputMode === "quiet";
 		const progress = createStageProgressReporter(options.outputMode === "default", isTTY, useColor, writeOut, deps.spinnerIntervalMs ?? DEFAULT_SPINNER_INTERVAL_MS);
 		flushProgress = progress.flushOnError;
+
+		if (options.command !== "help" && options.command !== "version") {
+			await emitUpdateNotice(options, checkForUpdateFn, useColor);
+		}
 
 		switch (options.command) {
 			case "help":

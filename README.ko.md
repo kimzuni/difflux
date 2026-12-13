@@ -291,9 +291,15 @@ difflux-output/
 ├── report.json              # 자동화 연동용 JSON 리포트
 ├── metrics.json             # 단계별 소요 시간, 프로브·가설 수, 토큰 사용량, 오탐 통계
 ├── history/                 # 실행별 자동 백업 (<target>_<YYYYMMDD-HHmmss>/)
-└── templates/
-    └── difflux-*.yaml       # Confirmed 결과에서 생성·검증된 Nuclei v3 템플릿
+├── templates/
+│   └── difflux-*.yaml       # Confirmed 결과에서 생성·검증된 Nuclei v3 템플릿
+└── .update-check.json       # 최신 릴리스 확인 캐시 (1시간마다 갱신)
 ```
+
+> [!NOTE]
+> 실행할 때마다(`--help`/`--version` 제외) GitHub 최신 릴리스를 확인해 새 버전이 있으면 한 줄로 알려줍니다. 결과는
+> 반복 요청을 막기 위해 `<output>/.update-check.json`에 1시간 동안 캐시되며, 중간에 오류가 나면 조용히 넘어갑니다.
+> `DIFFLUX_NO_UPDATE_CHECK`에 비어 있지 않은 값을 설정하거나 `-q`/`--quiet`를 사용하면 체크 자체를 건너뜁니다.
 
 ## 요구 사항
 

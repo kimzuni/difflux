@@ -46,7 +46,8 @@ Keep this directory map synchronized whenever new submodules are added or split:
 │   │   ├── options.ts        # Shared CLI constants, flag types, parsers & normalizers
 │   │   ├── progress.ts       # Live stage progress reporter & result tree printer
 │   │   ├── runner.ts         # Subcommand routing (`runCli`)
-│   │   └── scan.ts           # `scan` command runner for single or repeatable `--target` values
+│   │   ├── scan.ts           # `scan` command runner for single or repeatable `--target` values
+│   │   └── version-check.ts  # Cached (1h, `<output>/.update-check.json`) GitHub latest-release update notice
 │   ├── types/                # Domain interfaces split by concern + `index.ts` barrel
 │   │   ├── index.ts          # Public barrel re-exporting domain types
 │   │   ├── config.ts         # TargetScope, LLMConfig, ScanConfig, ValidationResult

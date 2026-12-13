@@ -295,9 +295,16 @@ difflux-output/
 ├── report.json              # Structured JSON report
 ├── metrics.json             # Stage timings, probe/hypothesis counts, token usage, FP stats
 ├── history/                 # Timestamped per-run archives (<target>_<YYYYMMDD-HHmmss>/)
-└── templates/
-    └── difflux-*.yaml       # Validated Nuclei v3 templates for Confirmed findings
+├── templates/
+│   └── difflux-*.yaml       # Validated Nuclei v3 templates for Confirmed findings
+└── .update-check.json       # Cached latest-release check (refreshed hourly)
 ```
+
+> [!NOTE]
+> On each run (except `--help`/`--version`), `difflux` checks the latest GitHub release and prints a one-line notice
+> when a newer version exists. The result is cached in `<output>/.update-check.json` for an hour to avoid repeated
+> requests, and any failure is ignored silently. Set `DIFFLUX_NO_UPDATE_CHECK` to any non-empty value, or pass
+> `-q`/`--quiet`, to skip the check entirely.
 
 ## Requirements
 

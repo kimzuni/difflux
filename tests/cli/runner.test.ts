@@ -165,6 +165,29 @@ describe("CLI runner", () => {
 		expect(scanRan).toBe(true);
 	});
 
+	it("prints an update notice when a newer version is available and suppresses it when quiet", async () => {
+		const logs: string[] = [];
+		const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+			logs.push(args.map(String).join(" "));
+		});
+		try {
+			await runCli(["scan", "-t", "http://127.0.0.1:8080", "--no-ai", "--no-color"], {
+				runScanFn: () => Promise.resolve(createMockScanResult()),
+				checkForUpdateFn: () => Promise.resolve("9.9.9"),
+			});
+			expect(logs.some((l) => l.includes("A new version is available") && l.includes("v9.9.9"))).toBe(true);
+
+			logs.length = 0;
+			await runCli(["scan", "-t", "http://127.0.0.1:8080", "--no-ai", "--no-color", "-q"], {
+				runScanFn: () => Promise.resolve(createMockScanResult()),
+				checkForUpdateFn: () => Promise.resolve("9.9.9"),
+			});
+			expect(logs.some((l) => l.includes("A new version is available"))).toBe(false);
+		} finally {
+			logSpy.mockRestore();
+		}
+	});
+
 	it("scan --ping-only prints discovered hosts and skips the scan pipeline", async () => {
 		const logs: string[] = [];
 		const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
