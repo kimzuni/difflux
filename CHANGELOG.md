@@ -1,3 +1,33 @@
+# [0.2.0](https://github.com/kimzuni/difflux/compare/v0.1.0...v0.2.0) (2026-12-14)
+
+
+* feat(cli)!: add update subcommand and remove custom --template flag ([456953a](https://github.com/kimzuni/difflux/commit/456953a8bd1eb1071b8354d4a8c6d499b8af1a37))
+* feat(cli)!: remove default scanner timeout and rename --timeout to --http-timeout ([5ab4343](https://github.com/kimzuni/difflux/commit/5ab43439e48a6cbff8504bac4e873d2641398336))
+
+
+### Bug Fixes
+
+* disable fetch idle timeout so custom timeout applies ([e0c8d71](https://github.com/kimzuni/difflux/commit/e0c8d712381694d8af04a3cb704a22a7d89450ae))
+* **scan:** remove restrictive nuclei timeout, retries, and concurrency flags ([3e3bb2e](https://github.com/kimzuni/difflux/commit/3e3bb2ea4b34026b66734c6d3ff2d8930e28a447))
+
+
+### Features
+
+* **cli:** add --no-probe-policy flag to bypass target IP range checks ([e7bf5f0](https://github.com/kimzuni/difflux/commit/e7bf5f0d26d8bb0b2261f134cdc3e08de4b45d2f))
+* **cli:** add non-blocking update check with quiet and env opt-out ([48972d6](https://github.com/kimzuni/difflux/commit/48972d677546f976132de1e9ba86ab8520d0120b))
+* **cli:** add short flags for common CLI options ([3ccf404](https://github.com/kimzuni/difflux/commit/3ccf404722cfbda2db5a1b3ed29fa12f177b2c74))
+* **reporter:** show local time + unix timestamp and store report times as epoch ms ([290ccb2](https://github.com/kimzuni/difflux/commit/290ccb2dd89bd7121837978515d991493a4bcd19))
+* **report:** record CVE/CWE classification and references from nuclei findings ([372747e](https://github.com/kimzuni/difflux/commit/372747ed3d41e13f5da9db392a0874cf81579911))
+* **report:** show Request Body row in comparison table when present ([52fc402](https://github.com/kimzuni/difflux/commit/52fc4022e7f8de655f18b7daa7e1a5c7289665c3))
+* **scan:** add --ping-only option for host discovery only ([dcdb1ea](https://github.com/kimzuni/difflux/commit/dcdb1ea4b2cbaa12de4d87010c668577de2836ef))
+* **scan:** enable default-login nuclei templates under --no-probe-policy ([09c49b7](https://github.com/kimzuni/difflux/commit/09c49b77c3a0a1e96b39980900b88cacb15f6176))
+
+
+### BREAKING CHANGES
+
+* The `--template` flag has been removed; use `difflux update` to manage nuclei templates.
+* Scanner subprocesses no longer enforce a default timeout when omitted, and `--timeout` has been renamed to `--http-timeout`.
+
 # [0.1.0](https://github.com/kimzuni/difflux/compare/v0.0.0...v0.1.0) (2026-12-12)
 
 
